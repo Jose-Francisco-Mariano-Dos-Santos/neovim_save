@@ -45,10 +45,6 @@ return {
       { "<leader>snd", function() Snacks.notifier.hide() end, desc = "Fechar Todas" },
       { "<leader>snm", "<cmd>messages<cr>", desc = "Mensagens (:messages)" },
     },
-    init = function()
-      vim.o.winborder = "rounded"
-      require("custom.ui").setup()
-    end,
   },
 
   {

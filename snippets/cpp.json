@@ -1,0 +1,12 @@
+{
+  "Fast IO": {
+    "prefix": "fastio",
+    "description": "Entrada/saída rápida (competitivo)",
+    "body": ["std::ios::sync_with_stdio(false);","std::cin.tie(nullptr);"]
+  },
+  "Range for": {
+    "prefix": "forr",
+    "description": "for baseado em range",
+    "body": ["for (${1:const auto&} ${2:item} : ${3:container}) {","\t$0","}"]
+  }
+}

@@ -1,0 +1,50 @@
+# Projeto C++20 com CMake, GoogleTest e compile_commands.json (para o clangd)
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.20)
+project({{_ask:Projeto_}} LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_executable(${PROJECT_NAME} src/main.cpp)
+target_include_directories(${PROJECT_NAME} PRIVATE include)
+target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
+
+include(FetchContent)
+FetchContent_Declare(googletest URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip)
+FetchContent_MakeAvailable(googletest)
+enable_testing()
+add_executable(tests tests/test_main.cpp)
+target_link_libraries(tests GTest::gtest_main)
+include(GoogleTest)
+gtest_discover_tests(tests)
+EOF,
+  include(),
+  src(
+    main.cpp: <<<EOF
+#include <print>
+
+int main() {
+    std::println("Olá, {{_ask:Projeto_}}!");
+    return 0;
+}
+EOF
+  ),
+  tests(
+    test_main.cpp: <<<EOF
+#include <gtest/gtest.h>
+
+TEST(Exemplo, Soma) {
+    EXPECT_EQ(1 + 1, 2);
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+build/
+.cache/
+compile_commands.json
+EOF
+)

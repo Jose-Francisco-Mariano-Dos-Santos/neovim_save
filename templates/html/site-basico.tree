@@ -1,0 +1,34 @@
+# Site estático HTML/CSS/JS — abra o index.html e use <leader>Ws (Live Server)
+# @no-header
+{{_ask:Projeto_}}(
+  index.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{_ask:Projeto_}}</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>{{_ask:Projeto_}}</h1>
+    <p>Edite e salve: o navegador recarrega sozinho.</p>
+  </main>
+  <script src="js/main.js" type="module"></script>
+</body>
+</html>
+EOF,
+  css(
+    style.css: <<<EOF
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
+.container { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem; }
+EOF
+  ),
+  js(
+    main.js: <<<EOF
+console.log("{{_ask:Projeto_}} carregado");
+EOF
+  )
+)

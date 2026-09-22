@@ -1,0 +1,17 @@
+{
+  "Spring REST controller": {
+    "prefix": "restcontroller",
+    "description": "Controller REST do Spring Boot",
+    "body": [
+      "@RestController",
+      "@RequestMapping(\"/${1:api}\")",
+      "public class ${TM_FILENAME_BASE} {",
+      "",
+      "\t@GetMapping",
+      "\tpublic ${2:String} ${3:listar}() {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ]
+  }
+}

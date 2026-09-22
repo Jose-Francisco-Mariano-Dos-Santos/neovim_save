@@ -1,0 +1,79 @@
+# Projeto Java 21 com Maven + JUnit 5 (rode com <leader>rr / teste com <leader>rt)
+# @no-header
+{{_ask:Projeto_}}(
+  pom.xml: <<<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>{{_ask:GroupId_}}</groupId>
+  <artifactId>{{_ask:Projeto_}}</artifactId>
+  <version>0.1.0</version>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <exec.mainClass>app.Main</exec.mainClass>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.11.0</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.4.1</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+EOF,
+  src(
+    main(java(app(
+      Main.java: <<<EOF
+package app;
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Olá, {{_ask:Projeto_}}!");
+    }
+}
+EOF
+    ))),
+    test(java(app(
+      MainTest.java: <<<EOF
+package app;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class MainTest {
+    @Test
+    void soma() {
+        assertEquals(2, 1 + 1);
+    }
+}
+EOF
+    )))
+  ),
+  .gitignore: <<<EOF
+target/
+.idea/
+*.iml
+EOF
+)

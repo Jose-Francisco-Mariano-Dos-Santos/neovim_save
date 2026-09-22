@@ -1,0 +1,733 @@
+------------------------------------------------------------------
+-- TEMPLATES
+--
+-- Pasta: ~/.config/nvim/templates/<categoria>/<nome>
+--   * arquivo comum (ex: cpp/main_hello.cpp) -> template de ARQUIVO
+--   * arquivo .tree (ex: projects/react.tree) -> template de ESTRUTURA (manifesto)
+--
+-- Uso (nada depende de um arquivo base aberto):
+--   :Template        escolhe um template e cria arquivo/estrutura onde você quiser
+--                    (se o buffer atual for um arquivo novo e vazio, aplica nele)
+--   :TemplateApply   aplica um template de arquivo no buffer atual
+--   :TemplateExport  seleciona pastas/arquivos e gera um .tree com eles
+--
+-- Variáveis no conteúdo:
+--   {{_date_}} {{_author_}} {{_email_}} {{_file_name_}} {{_upper_file_}}
+--   {{_camel_file_}} {{_cursor_}} (posição final do cursor)
+--   {{_variable_}}          pergunta toda vez
+--   {{_ask:Nome_}}          pergunta uma vez por nome
+--   {{_lua:expressão_}}     avalia Lua (ambiente isolado)
+--
+-- Manifesto (.tree):
+--   # @no-header                 (opcional) não gera cabeçalho de autor
+--   pasta(
+--     arquivo.ext,               arquivo vazio (+ cabeçalho)
+--     outro.ext: <<<EOF
+--     conteúdo literal
+--     EOF,
+--     sub( ... ),
+--     !npm install,              executa comando na pasta atual
+--     ?bin:git                   verifica dependência (bin/npm/pip/cargo/apt/plugin)
+--   )
+------------------------------------------------------------------
+local uteis = require("custom.uteis")
+local trim = uteis.trim
+
+local M = {}
+M.dir = vim.fn.stdpath("config") .. "/templates"
+
+local CURSOR = "\2CURSOR\2"
+local unpack = unpack or table.unpack
+
+---------------------------------------------------------------
+-- 1) Motor de expansão de variáveis
+---------------------------------------------------------------
+local named_var_cache = {}
+
+local function to_camel(str)
+  local parts = {}
+  local up = true
+  for idx = 1, #str do
+    local c = str:sub(idx, idx)
+    if c == "_" or c == "-" then
+      up = true
+    else
+      parts[#parts + 1] = up and c:upper() or c
+      up = false
+    end
+  end
+  return table.concat(parts)
+end
+
+-- {{_ask:Nome_}} -> pergunta UMA vez por nome distinto
+local function expand_asks(content)
+  return (content:gsub("{{_ask:([%w_%-]+)_}}", function(var_name)
+    if named_var_cache[var_name] == nil then
+      local ok_input, answer = pcall(vim.fn.input, "Valor para '" .. var_name .. "' (Enter = não definido): ")
+      if not ok_input or answer == "" then
+        answer = "não definido"
+      end
+      named_var_cache[var_name] = answer
+    end
+    return named_var_cache[var_name]
+  end))
+end
+
+local function expand_template_vars(content, file_name)
+  local cfg = uteis.get_author_config()
+  local base_name = vim.fn.fnamemodify(file_name, ":t:r")
+  local camel_name = to_camel(base_name)
+
+  local vars = {
+    date_ = os.date("%Y-%m-%d %H:%M:%S"),
+    author_ = cfg.author,
+    email_ = cfg.email,
+    file_name_ = base_name,
+    upper_file_ = string.upper(base_name),
+    camel_file_ = camel_name,
+    camel_case_file_ = camel_name,
+    cursor_ = CURSOR,
+  }
+
+  -- Uma única varredura para todas as variáveis estáticas
+  content = content:gsub("{{_([%w_]+_)}}", function(key)
+    local value = vars[key]
+    if value ~= nil then
+      return value
+    end
+    return "{{_" .. key .. "}}"
+  end)
+
+  -- {{_variable_}} -> pergunta TODA vez
+  content = content:gsub("{{_variable_}}", function()
+    return vim.fn.input("Variable name: ", "")
+  end)
+
+  content = expand_asks(content)
+
+  -- {{_lua:expressão_}} com ambiente isolado
+  content = content:gsub("{{_lua:(.-)_}}", function(expr)
+    local fn = load("return " .. expr, "template_lua", "t", {})
+    if not fn then
+      return "{{_lua:" .. expr .. "_}}"
+    end
+    local success, result = pcall(fn)
+    return success and tostring(result) or ("{{_lua:" .. expr .. "_}}")
+  end)
+
+  return content
+end
+
+--- Remove o marcador de cursor e devolve {linha, coluna} (1-based linha, 0-based coluna)
+local function take_cursor(lines)
+  for i, line in ipairs(lines) do
+    local s = line:find(CURSOR, 1, true)
+    if s then
+      lines[i] = line:sub(1, s - 1) .. line:sub(s + #CURSOR)
+      return { i, s - 1 }
+    end
+  end
+end
+
+---------------------------------------------------------------
+-- 2) Header por extensão
+---------------------------------------------------------------
+local header_styles = {
+  c = { "// ", "" },
+  cpp = { "// ", "" },
+  h = { "// ", "" },
+  hpp = { "// ", "" },
+  java = { "// ", "" },
+  js = { "// ", "" },
+  ts = { "// ", "" },
+  rs = { "// ", "" },
+  go = { "// ", "" },
+  py = { "# ", "" },
+  lua = { "-- ", "" },
+  sh = { "# ", "" },
+  bash = { "# ", "" },
+  md = { "<!-- ", " -->" },
+  html = { "<!-- ", " -->" },
+}
+
+local function make_header(file_name)
+  local ext = vim.fn.fnamemodify(file_name, ":e"):lower()
+  local style = header_styles[ext]
+  if not style then
+    return "" -- json, xml, yaml, etc.: comentário quebraria o arquivo
+  end
+  local cfg = uteis.get_author_config()
+  local prefix, suffix = unpack(style)
+  return table.concat({
+    prefix .. "Autor: " .. cfg.author .. suffix,
+    prefix .. "Email: " .. cfg.email .. suffix,
+    prefix .. "Data: " .. os.date("%Y-%m-%d") .. suffix,
+    prefix .. "Arquivo: " .. file_name .. suffix,
+    "",
+    "",
+  }, "\n")
+end
+
+local function write_file(path, text)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local out = io.open(path, "w")
+  if not out then
+    vim.notify("Falha ao criar: " .. path, vim.log.levels.ERROR)
+    return false
+  end
+  out:write(text)
+  out:close()
+  return true
+end
+
+---------------------------------------------------------------
+-- 3) Parser do manifesto (.tree)
+---------------------------------------------------------------
+--- @return string[]? created arquivos criados (nil em erro)
+local function process_structure(input, base_path)
+  local created = {}
+  local with_header = not input:find("@no-header", 1, true)
+
+  local function create_file(dir, name, raw_body)
+    local path = dir .. "/" .. name
+    local body = expand_template_vars(raw_body or "", name):gsub(CURSOR, "")
+    if write_file(path, (with_header and make_header(name) or "") .. body .. "\n") then
+      created[#created + 1] = path
+    end
+  end
+
+  -- {{_ask:...}} vale também em nomes de pastas/arquivos
+  input = expand_asks(input)
+
+  -- Protege blocos <<<TAG ... TAG antes de normalizar espaços
+  local content_store = {}
+  local block_id = 0
+  -- %f[^%w_]: a tag só fecha o bloco como palavra inteira (EOFError não fecha EOF)
+  input = input:gsub("<<<([%w_]+)[ \t]*\r?\n(.-)\r?\n[ \t]*%1%f[^%w_][ \t]*", function(_, inner)
+    block_id = block_id + 1
+    local key = "\1C" .. block_id .. "\1"
+    content_store[key] = inner
+    return key
+  end)
+
+  local i = 1
+  local len = #input
+
+  local function skip_whitespace()
+    local _, e = input:find("^%s+", i)
+    if e then
+      i = e + 1
+    end
+  end
+
+  -- Aceita qualquer nome sem espaço/vírgula/parênteses/dois-pontos
+  -- (ex: [id].tsx, +page.svelte, @types, .env.example)
+  local function parse_name()
+    skip_whitespace()
+    local s, e = input:find("^[^%s,():\1]+", i)
+    if not s then
+      return nil
+    end
+    i = e + 1
+    return input:sub(s, e)
+  end
+
+  local BYTE_LPAREN, BYTE_RPAREN, BYTE_COMMA = 40, 41, 44
+
+  local function parse_until_delim()
+    skip_whitespace()
+    local start = i
+    local depth = 0
+    while i <= len do
+      local b = string.byte(input, i)
+      if b == BYTE_LPAREN then
+        depth = depth + 1
+      elseif b == BYTE_RPAREN then
+        if depth == 0 then
+          break
+        end
+        depth = depth - 1
+      elseif b == BYTE_COMMA and depth == 0 then
+        break
+      end
+      i = i + 1
+    end
+    return trim(input:sub(start, i - 1))
+  end
+
+  local function parse_content_ref()
+    local m = input:match("^\1C%d+\1", i)
+    if m then
+      i = i + #m
+      return content_store[m]
+    end
+    return nil
+  end
+
+  local function parse_node(current_path)
+    skip_whitespace()
+    if i > len then
+      return
+    end
+
+    local sigil = input:sub(i, i)
+
+    if sigil == "!" then
+      i = i + 1
+      local cmd = parse_until_delim()
+      if cmd ~= "" then
+        uteis.run_async(cmd, current_path, cmd)
+      end
+      return
+    end
+
+    if sigil == "?" then
+      i = i + 1
+      local spec = parse_until_delim()
+      if spec ~= "" then
+        local ok, msg = uteis.check_dependency(spec)
+        vim.notify(msg, ok and vim.log.levels.INFO or vim.log.levels.WARN)
+      end
+      return
+    end
+
+    local name = parse_name()
+    if not name then
+      error("Nome esperado na posição " .. i)
+    end
+
+    skip_whitespace()
+
+    if i <= len and input:sub(i, i) == "(" then
+      i = i + 1
+      local new_path = current_path .. "/" .. name
+      vim.fn.mkdir(new_path, "p")
+
+      while true do
+        skip_whitespace()
+        if i > len then
+          error("Parêntese de fechamento esperado")
+        end
+        if input:sub(i, i) == ")" then
+          i = i + 1
+          break
+        end
+        if input:sub(i, i) == "," then
+          i = i + 1
+          skip_whitespace()
+          if i <= len and input:sub(i, i) == ")" then
+            i = i + 1
+            break
+          end
+        end
+        parse_node(new_path)
+      end
+      return
+    end
+
+    if i <= len and input:sub(i, i) == ":" then
+      i = i + 1
+      skip_whitespace()
+      create_file(current_path, name, parse_content_ref() or "")
+      return
+    end
+
+    create_file(current_path, name, "")
+  end
+
+  -- Remove comentários de linha inteira e normaliza espaços
+  input = input
+    :gsub("\r\n", "\n")
+    :gsub("^%s*//[^\n]*", "")
+    :gsub("^%s*#[^\n]*", "")
+    :gsub("^%s*%-%-[^\n]*", "")
+    :gsub("\n%s*//[^\n]*", "")
+    :gsub("\n%s*#[^\n]*", "")
+    :gsub("\n%s*%-%-[^\n]*", "")
+    :gsub("%s+", " ")
+    :gsub("^%s+", "")
+    :gsub("%s+$", "")
+  i = 1
+  len = #input
+
+  local ok, err = pcall(function()
+    while i <= len do
+      skip_whitespace()
+      if i > len then
+        break
+      end
+      parse_node(base_path)
+      skip_whitespace()
+      if i <= len and input:sub(i, i) == "," then
+        i = i + 1
+      end
+    end
+  end)
+
+  if not ok then
+    vim.notify("Erro no parsing da estrutura: " .. tostring(err), vim.log.levels.ERROR)
+    return nil
+  end
+  return created
+end
+
+M.process_structure = process_structure
+
+---------------------------------------------------------------
+-- 4) Catálogo de templates
+---------------------------------------------------------------
+---@class TemplateItem
+---@field name string
+---@field category string
+---@field file string
+---@field kind "file"|"tree"
+
+---@return TemplateItem[]
+function M.list()
+  local items = {}
+  for name, t in vim.fs.dir(M.dir, { depth = 4 }) do
+    if t == "file" then
+      local category = name:match("^([^/]+)/") or "geral"
+      items[#items + 1] = {
+        name = name:match("[^/]+$"),
+        category = category,
+        file = M.dir .. "/" .. name,
+        kind = name:match("%.tree$") and "tree" or "file",
+      }
+    end
+  end
+  -- categoria do filetype atual primeiro
+  local ft = vim.bo.filetype
+  table.sort(items, function(a, b)
+    local ra, rb = a.category == ft and 0 or 1, b.category == ft and 0 or 1
+    if ra ~= rb then
+      return ra < rb
+    end
+    return a.category .. a.name < b.category .. b.name
+  end)
+  return items
+end
+
+local function read(path)
+  local f = io.open(path, "r")
+  if not f then
+    return nil
+  end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function buffer_is_blank(buf)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  return #lines <= 1 and (lines[1] or "") == ""
+end
+
+--- Seletor de templates com preview
+---@param filter? fun(item: TemplateItem): boolean
+---@param on_choice fun(item: TemplateItem)
+function M.pick(filter, on_choice)
+  local items = {}
+  for _, it in ipairs(M.list()) do
+    if not filter or filter(it) then
+      items[#items + 1] = {
+        text = it.category .. "/" .. it.name,
+        file = it.file,
+        template = it,
+      }
+    end
+  end
+  if #items == 0 then
+    vim.notify("Nenhum template em " .. M.dir, vim.log.levels.WARN)
+    return
+  end
+  Snacks.picker.pick({
+    title = "Templates",
+    items = items,
+    format = function(item)
+      local t = item.template
+      return {
+        { t.kind == "tree" and "󰙅 " or "󰈔 ", t.kind == "tree" and "Directory" or "Special" },
+        { t.category .. "/", "Comment" },
+        { t.name },
+      }
+    end,
+    preview = "file",
+    confirm = function(picker, item)
+      picker:close()
+      if item then
+        vim.schedule(function()
+          on_choice(item.template)
+        end)
+      end
+    end,
+  })
+end
+
+---------------------------------------------------------------
+-- 5) Aplicar / criar
+---------------------------------------------------------------
+local function set_buffer(buf, text)
+  local lines = vim.split(text, "\n")
+  local cursor = take_cursor(lines)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  if cursor and vim.api.nvim_get_current_buf() == buf then
+    pcall(vim.api.nvim_win_set_cursor, 0, cursor)
+  end
+end
+
+--- Aplica template de arquivo no buffer atual
+function M.apply_to_buffer(item, buf)
+  buf = buf or vim.api.nvim_get_current_buf()
+  local name = vim.api.nvim_buf_get_name(buf)
+  local content = read(item.file) or ""
+  named_var_cache = {}
+  set_buffer(buf, expand_template_vars(content, name ~= "" and name or item.name))
+  vim.notify("Template '" .. item.name .. "' aplicado", vim.log.levels.INFO)
+end
+
+--- Cria um arquivo novo a partir do template (sem precisar de arquivo base)
+local function create_from_file_template(item)
+  local base = vim.fn.getcwd()
+  Snacks.input({ prompt = "Criar arquivo", default = base .. "/" .. item.name, completion = "file" }, function(path)
+    if not path or path == "" then
+      return
+    end
+    path = vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+    if vim.uv.fs_stat(path) then
+      local choice = vim.fn.confirm("'" .. path .. "' já existe. Sobrescrever?", "&Sim\n&Não", 2)
+      if choice ~= 1 then
+        return
+      end
+    end
+    named_var_cache = {}
+    local text = expand_template_vars(read(item.file) or "", path)
+    local lines = vim.split(text, "\n")
+    local cursor = take_cursor(lines)
+    if write_file(path, table.concat(lines, "\n")) then
+      vim.cmd.edit(vim.fn.fnameescape(path))
+      if cursor then
+        pcall(vim.api.nvim_win_set_cursor, 0, cursor)
+      end
+    end
+  end)
+end
+
+--- Cria estrutura (.tree) numa pasta escolhida
+local function create_from_tree(item)
+  local base = vim.fn.getcwd()
+  Snacks.input({ prompt = "Criar estrutura em", default = base, completion = "dir" }, function(dir)
+    if not dir or dir == "" then
+      return
+    end
+    dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("/$", "")
+    vim.fn.mkdir(dir, "p")
+    named_var_cache = {}
+    local created = process_structure(read(item.file) or "", dir)
+    if created then
+      vim.notify(("%d arquivo(s) criado(s) em %s"):format(#created, vim.fn.fnamemodify(dir, ":~")), vim.log.levels.INFO, { title = "Template" })
+      if created[1] then
+        vim.cmd.edit(vim.fn.fnameescape(created[1]))
+      end
+    end
+  end)
+end
+
+--- Ponto de entrada principal (:Template / <leader>Tn)
+function M.new()
+  local buf = vim.api.nvim_get_current_buf()
+  local name = vim.api.nvim_buf_get_name(buf)
+  local fresh = name ~= "" and vim.bo[buf].buftype == "" and buffer_is_blank(buf)
+  M.pick(nil, function(item)
+    if item.kind == "tree" then
+      create_from_tree(item)
+    elseif fresh then
+      M.apply_to_buffer(item, buf) -- arquivo novo e vazio: aplica direto nele
+    else
+      create_from_file_template(item)
+    end
+  end)
+end
+
+--- :TemplateApply / <leader>Ta
+function M.apply()
+  M.pick(function(it)
+    return it.kind == "file"
+  end, function(item)
+    M.apply_to_buffer(item)
+  end)
+end
+
+---------------------------------------------------------------
+-- 6) Exportar pastas/arquivos -> manifesto (.tree)
+---------------------------------------------------------------
+local IGNORE = {
+  [".git"] = true, node_modules = true, build = true, dist = true, target = true, out = true,
+  [".cache"] = true, vendor = true, [".idea"] = true, [".vscode"] = true, [".gradle"] = true,
+  __pycache__ = true, [".next"] = true, [".angular"] = true, [".svelte-kit"] = true,
+}
+local MAX_SIZE = 512 * 1024
+
+local function heredoc_tag(content)
+  local tag, n = "EOF", 1
+  local function clashes(t)
+    for line in (content .. "\n"):gmatch("(.-)\n") do
+      if line:match("^[ \t]*" .. t .. "%f[^%w_]") then
+        return true
+      end
+    end
+  end
+  while clashes(tag) do
+    n = n + 1
+    tag = "EOF_" .. n
+  end
+  return tag
+end
+
+--- Serializa um caminho (arquivo ou pasta) no formato do manifesto
+---@param path string
+---@param indent string
+---@param out string[]
+---@param skipped string[]
+local function serialize(path, indent, out, skipped)
+  local name = vim.fn.fnamemodify(path, ":t")
+  if name:find("[%s,():]") then
+    skipped[#skipped + 1] = path .. " (nome com espaço/vírgula/parênteses)"
+    return
+  end
+  local stat = vim.uv.fs_stat(path)
+  if not stat then
+    return
+  end
+  if stat.type == "directory" then
+    local children = {}
+    for child, t in vim.fs.dir(path) do
+      if not IGNORE[child] then
+        children[#children + 1] = { name = child, dir = t == "directory" }
+      end
+    end
+    table.sort(children, function(a, b)
+      if a.dir ~= b.dir then
+        return a.dir
+      end
+      return a.name < b.name
+    end)
+    out[#out + 1] = indent .. name .. "("
+    for _, c in ipairs(children) do
+      serialize(path .. "/" .. c.name, indent .. "  ", out, skipped)
+    end
+    out[#out + 1] = indent .. "),"
+    return
+  end
+  if stat.size > MAX_SIZE then
+    skipped[#skipped + 1] = path .. " (maior que 512KB)"
+    return
+  end
+  local content = read(path) or ""
+  if content:find("\0", 1, true) then
+    skipped[#skipped + 1] = path .. " (binário)"
+    return
+  end
+  content = content:gsub("\n$", "") -- create_file acrescenta a quebra final
+  if content == "" then
+    out[#out + 1] = indent .. name .. ","
+    return
+  end
+  local tag = heredoc_tag(content)
+  out[#out + 1] = indent .. name .. ": <<<" .. tag
+  out[#out + 1] = content
+  out[#out + 1] = tag .. ","
+end
+
+--- Gera o texto do manifesto para uma lista de caminhos
+---@param paths string[]
+---@return string text, string[] skipped
+function M.to_manifest(paths)
+  local out = {
+    "# Gerado por :TemplateExport em " .. os.date("%Y-%m-%d %H:%M"),
+    "# @no-header",
+    "",
+  }
+  local skipped = {}
+  for _, p in ipairs(paths) do
+    serialize(vim.fs.normalize(p):gsub("/$", ""), "", out, skipped)
+  end
+  return table.concat(out, "\n") .. "\n", skipped
+end
+
+--- Salva o manifesto: no buffer atual (se vazio) ou em templates/<categoria>/<nome>.tree
+function M.save_manifest(paths)
+  if #paths == 0 then
+    return
+  end
+  local text, skipped = M.to_manifest(paths)
+  if #skipped > 0 then
+    vim.notify("Ignorados:\n" .. table.concat(skipped, "\n"), vim.log.levels.WARN, { title = "Exportar template" })
+  end
+
+  local buf = vim.api.nvim_get_current_buf()
+  if vim.bo[buf].buftype == "" and vim.bo[buf].modifiable and buffer_is_blank(buf) then
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, "\n"))
+    vim.notify("Manifesto escrito no buffer atual", vim.log.levels.INFO, { title = "Exportar template" })
+    return
+  end
+
+  local default_name = vim.fn.fnamemodify(paths[1], ":t:r")
+  Snacks.input({ prompt = "Categoria (pasta em templates/)", default = "projects" }, function(category)
+    if not category or category == "" then
+      return
+    end
+    Snacks.input({ prompt = "Nome do template", default = default_name }, function(name)
+      if not name or name == "" then
+        return
+      end
+      local dest = ("%s/%s/%s.tree"):format(M.dir, category, name:gsub("%.tree$", ""))
+      if vim.uv.fs_stat(dest) and vim.fn.confirm("'" .. dest .. "' já existe. Sobrescrever?", "&Sim\n&Não", 2) ~= 1 then
+        return
+      end
+      if write_file(dest, text) then
+        vim.cmd.edit(vim.fn.fnameescape(dest))
+        vim.notify("Template salvo: " .. vim.fn.fnamemodify(dest, ":~"), vim.log.levels.INFO, { title = "Exportar template" })
+      end
+    end)
+  end)
+end
+
+--- :TemplateExport — seletor de pastas e arquivos (Tab marca vários)
+function M.export(root)
+  root = root or vim.fn.getcwd()
+  local items = {}
+  for name, t in vim.fs.dir(root, {
+    depth = 8,
+    skip = function(dir)
+      return not IGNORE[vim.fn.fnamemodify(dir, ":t")]
+    end,
+  }) do
+    local base = vim.fn.fnamemodify(name, ":t")
+    if not IGNORE[base] then
+      items[#items + 1] = { text = name .. (t == "directory" and "/" or ""), file = root .. "/" .. name, dir = t == "directory" }
+    end
+  end
+  table.sort(items, function(a, b)
+    return a.text < b.text
+  end)
+  Snacks.picker.pick({
+    title = "Exportar para template (Tab = marcar vários)",
+    items = items,
+    format = function(item)
+      return { { item.dir and "󰉋 " or "󰈔 ", item.dir and "Directory" or "Special" }, { item.text } }
+    end,
+    preview = "file",
+    confirm = function(picker)
+      local paths = vim.tbl_map(function(it)
+        return it.file
+      end, picker:selected({ fallback = true }))
+      picker:close()
+      vim.schedule(function()
+        M.save_manifest(paths)
+      end)
+    end,
+  })
+end
+
+return M

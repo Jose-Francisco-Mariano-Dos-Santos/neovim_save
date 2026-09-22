@@ -1,0 +1,409 @@
+------------------------------------------------------------------
+-- RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
+--
+-- Detecta o projeto pela raiz mais próxima (CMake, Maven, Gradle, Laravel,
+-- Go, Node, Make). Sem projeto, roda o arquivo sozinho conforme o filetype
+-- (C/C++ compila com g++/gcc, Java usa "java Arquivo.java", etc.).
+-- Tudo roda num terminal do snacks, na raiz do projeto.
+------------------------------------------------------------------
+local M = {}
+
+local function exists(path)
+  return vim.uv.fs_stat(path) ~= nil
+end
+
+local function read(path)
+  local f = io.open(path, "r")
+  if not f then
+    return ""
+  end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function wrapper(root, script, fallback)
+  return exists(root .. "/" .. script) and ("./" .. script) or fallback
+end
+
+---------------------------------------------------------------
+-- Tipos de projeto
+---------------------------------------------------------------
+---@class RunnerProject
+---@field name string
+---@field markers string[]
+---@field run fun(root:string):string?
+---@field build fun(root:string):string?
+---@field test fun(root:string):string?
+---@field test_file? fun(root:string, file:string):string?
+---@field tasks? fun(root:string):string[]
+
+local function node_pm(root)
+  if exists(root .. "/pnpm-lock.yaml") then
+    return "pnpm"
+  elseif exists(root .. "/yarn.lock") then
+    return "yarn"
+  elseif exists(root .. "/bun.lockb") or exists(root .. "/bun.lock") then
+    return "bun"
+  end
+  return "npm"
+end
+
+local function node_scripts(root)
+  local ok, pkg = pcall(vim.json.decode, read(root .. "/package.json"))
+  return ok and type(pkg) == "table" and pkg.scripts or {}
+end
+
+local function node_script(root, names)
+  local scripts = node_scripts(root)
+  for _, n in ipairs(names) do
+    if scripts[n] then
+      return node_pm(root) .. " run " .. n
+    end
+  end
+end
+
+local function java_class(file)
+  return vim.fn.fnamemodify(file, ":t:r")
+end
+
+---@type RunnerProject[]
+M.projects = {
+  {
+    name = "cmake",
+    markers = { "CMakeLists.txt" },
+    -- delega ao cmake-tools (kits, presets, targets)
+    run = function()
+      return ":CMakeRun"
+    end,
+    build = function()
+      return ":CMakeBuild"
+    end,
+    test = function()
+      return ":CMakeRunTest"
+    end,
+    tasks = function()
+      return { ":CMakeGenerate", ":CMakeBuild", ":CMakeRun", ":CMakeDebug", ":CMakeRunTest", ":CMakeClean", ":CMakeSelectBuildType", ":CMakeSelectLaunchTarget" }
+    end,
+  },
+  {
+    name = "maven",
+    markers = { "pom.xml" },
+    run = function(root)
+      local mvn = wrapper(root, "mvnw", "mvn")
+      if read(root .. "/pom.xml"):find("spring%-boot") then
+        return mvn .. " spring-boot:run"
+      end
+      return mvn .. " compile exec:java"
+    end,
+    build = function(root)
+      return wrapper(root, "mvnw", "mvn") .. " package -DskipTests"
+    end,
+    test = function(root)
+      return wrapper(root, "mvnw", "mvn") .. " test"
+    end,
+    test_file = function(root, file)
+      return wrapper(root, "mvnw", "mvn") .. " test -Dtest=" .. java_class(file)
+    end,
+    tasks = function(root)
+      local mvn = wrapper(root, "mvnw", "mvn")
+      return vim.tbl_map(function(goal)
+        return mvn .. " " .. goal
+      end, { "clean", "compile", "test", "package", "install", "clean install", "spring-boot:run", "dependency:tree", "versions:display-dependency-updates" })
+    end,
+  },
+  {
+    name = "gradle",
+    markers = { "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts" },
+    run = function(root)
+      local gradle = wrapper(root, "gradlew", "gradle")
+      local build = read(root .. "/build.gradle") .. read(root .. "/build.gradle.kts")
+      return gradle .. (build:find("org.springframework.boot") and " bootRun" or " run")
+    end,
+    build = function(root)
+      return wrapper(root, "gradlew", "gradle") .. " build -x test"
+    end,
+    test = function(root)
+      return wrapper(root, "gradlew", "gradle") .. " test"
+    end,
+    test_file = function(root, file)
+      return wrapper(root, "gradlew", "gradle") .. " test --tests " .. java_class(file)
+    end,
+    tasks = function(root)
+      local gradle = wrapper(root, "gradlew", "gradle")
+      return vim.tbl_map(function(task)
+        return gradle .. " " .. task
+      end, { "clean", "build", "test", "bootRun", "run", "dependencies", "tasks" })
+    end,
+  },
+  {
+    name = "laravel",
+    markers = { "artisan" },
+    run = function()
+      return "php artisan serve"
+    end,
+    build = function()
+      return "composer install"
+    end,
+    test = function()
+      return "php artisan test"
+    end,
+    test_file = function(_, file)
+      return "php artisan test " .. vim.fn.shellescape(file)
+    end,
+    tasks = function(root)
+      local out = vim.fn.systemlist({ "php", root .. "/artisan", "list", "--raw" })
+      local tasks = { "npm run dev", "composer install", "composer update" }
+      if vim.v.shell_error == 0 then
+        for _, line in ipairs(out) do
+          local name = line:match("^(%S+)")
+          if name then
+            tasks[#tasks + 1] = "php artisan " .. name
+          end
+        end
+      end
+      return tasks
+    end,
+  },
+  {
+    name = "go",
+    markers = { "go.mod" },
+    run = function()
+      return "go run ."
+    end,
+    build = function()
+      return "go build ./..."
+    end,
+    test = function()
+      return "go test ./..."
+    end,
+    test_file = function(root, file)
+      local rel = vim.fs.relpath(root, vim.fs.dirname(file)) or "."
+      return "go test ./" .. rel
+    end,
+    tasks = function()
+      return { "go mod tidy", "go vet ./...", "go test -race ./...", "go test -cover ./...", "go generate ./..." }
+    end,
+  },
+  {
+    name = "node",
+    markers = { "package.json" },
+    run = function(root)
+      return node_script(root, { "dev", "start", "serve" })
+    end,
+    build = function(root)
+      return node_script(root, { "build" })
+    end,
+    test = function(root)
+      return node_script(root, { "test" })
+    end,
+    tasks = function(root)
+      local pm = node_pm(root)
+      local tasks = { pm .. " install" }
+      for name in pairs(node_scripts(root)) do
+        tasks[#tasks + 1] = pm .. " run " .. name
+      end
+      table.sort(tasks)
+      return tasks
+    end,
+  },
+  {
+    name = "terraform",
+    markers = { "main.tf", ".terraform.lock.hcl" },
+    run = function()
+      return "terraform plan"
+    end,
+    build = function()
+      return "terraform init"
+    end,
+    test = function()
+      return "terraform validate"
+    end,
+    tasks = function()
+      return { "terraform init", "terraform fmt -recursive", "terraform validate", "terraform plan", "terraform apply", "terraform destroy", "terraform output" }
+    end,
+  },
+  {
+    name = "compose",
+    markers = { "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml" },
+    run = function()
+      return "docker compose up"
+    end,
+    build = function()
+      return "docker compose build"
+    end,
+    test = function()
+      return "docker compose ps"
+    end,
+    tasks = function()
+      return { "docker compose up -d", "docker compose down", "docker compose logs -f", "docker compose ps", "docker compose build --no-cache", "docker compose restart" }
+    end,
+  },
+  {
+    name = "make",
+    markers = { "Makefile", "makefile" },
+    run = function()
+      return "make run"
+    end,
+    build = function()
+      return "make"
+    end,
+    test = function()
+      return "make test"
+    end,
+    tasks = function(root)
+      local tasks = {}
+      for target in read(root .. "/Makefile"):gmatch("\n([%w_%-]+):[^=]") do
+        tasks[#tasks + 1] = "make " .. target
+      end
+      return tasks
+    end,
+  },
+}
+
+---------------------------------------------------------------
+-- Arquivo avulso (sem projeto)
+---------------------------------------------------------------
+local tmpbin = vim.fn.stdpath("cache") .. "/runner"
+
+---@type table<string, fun(file:string):string>
+M.single = {
+  cpp = function(f)
+    local out = tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
+    return ("g++ -std=c++20 -Wall -Wextra -g %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
+  end,
+  c = function(f)
+    local out = tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
+    return ("gcc -std=c17 -Wall -Wextra -g %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
+  end,
+  java = function(f)
+    return "java " .. vim.fn.shellescape(f) -- single-file source launcher (JDK 11+)
+  end,
+  python = function(f)
+    return "python3 " .. vim.fn.shellescape(f)
+  end,
+  javascript = function(f)
+    return "node " .. vim.fn.shellescape(f)
+  end,
+  typescript = function(f)
+    return "npx --yes tsx " .. vim.fn.shellescape(f)
+  end,
+  go = function(f)
+    return "go run " .. vim.fn.shellescape(f)
+  end,
+  php = function(f)
+    return "php " .. vim.fn.shellescape(f)
+  end,
+  sh = function(f)
+    return "bash " .. vim.fn.shellescape(f)
+  end,
+  lua = function(f)
+    return ":luafile " .. vim.fn.fnameescape(f)
+  end,
+}
+
+---------------------------------------------------------------
+-- Execução
+---------------------------------------------------------------
+M.last = nil ---@type {cmd:string, cwd:string}?
+
+function M.exec(cmd, cwd)
+  if not cmd or cmd == "" then
+    vim.notify("Nada para executar aqui", vim.log.levels.WARN)
+    return
+  end
+  M.last = { cmd = cmd, cwd = cwd }
+  pcall(vim.cmd, "silent! wall")
+  if cmd:sub(1, 1) == ":" then
+    vim.cmd(cmd:sub(2))
+    return
+  end
+  vim.fn.mkdir(tmpbin, "p")
+  Snacks.terminal.open(cmd, {
+    cwd = cwd,
+    auto_close = false,
+    win = { position = "bottom", height = 0.35, title = " " .. cmd .. " " },
+  })
+end
+
+--- Projeto do buffer atual: a raiz mais profunda vence; empate -> ordem de M.projects.
+---@return RunnerProject?, string?
+function M.detect(buf)
+  local best, best_root
+  for _, p in ipairs(M.projects) do
+    local root = vim.fs.root(buf or 0, p.markers)
+    if root and (not best_root or #root > #best_root) then
+      best, best_root = p, root
+    end
+  end
+  return best, best_root
+end
+
+local function file_cmd()
+  local file = vim.api.nvim_buf_get_name(0)
+  local fn = M.single[vim.bo.filetype]
+  if file == "" or not fn then
+    return nil
+  end
+  return fn(file), vim.fs.dirname(file)
+end
+
+---@param action "run"|"build"|"test"
+function M.action(action)
+  local project, root = M.detect()
+  if project and project[action] then
+    M.exec(project[action](root), root)
+  elseif action == "run" then
+    M.exec(file_cmd())
+  else
+    vim.notify("Nenhum projeto detectado para '" .. action .. "'", vim.log.levels.WARN)
+  end
+end
+
+function M.run_file()
+  M.exec(file_cmd())
+end
+
+function M.test_file()
+  local project, root = M.detect()
+  local file = vim.api.nvim_buf_get_name(0)
+  if project and project.test_file and root then
+    M.exec(project.test_file(root, file), root)
+  else
+    M.action("test")
+  end
+end
+
+function M.tasks()
+  local project, root = M.detect()
+  if not (project and project.tasks and root) then
+    vim.notify("Nenhum projeto com tarefas detectado", vim.log.levels.WARN)
+    return
+  end
+  local tasks = project.tasks(root)
+  vim.ui.select(tasks, { prompt = "Tarefas (" .. project.name .. ")" }, function(choice)
+    if choice then
+      M.exec(choice, root)
+    end
+  end)
+end
+
+function M.custom()
+  local _, root = M.detect()
+  root = root or vim.fn.getcwd()
+  Snacks.input({ prompt = "Comando em " .. vim.fn.fnamemodify(root, ":~"), default = M.last and M.last.cmd or "" }, function(cmd)
+    if cmd and cmd ~= "" then
+      M.exec(cmd, root)
+    end
+  end)
+end
+
+function M.rerun()
+  if M.last then
+    M.exec(M.last.cmd, M.last.cwd)
+  else
+    M.action("run")
+  end
+end
+
+return M

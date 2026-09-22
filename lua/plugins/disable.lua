@@ -1,19 +1,20 @@
--- ~/.config/nvim/lua/plugins/disabled.lua
+-- Plugins do LazyVim desativados. Para reativar qualquer um, apague a linha.
+-- Os substitutos ficam em lua/plugins/editor.lua.
 return {
   -- ==========================================
-  -- 1. INTERFACE, ESTÉTICA E NAVEGAÇÃO PESADA
+  -- 1. INTERFACE
   -- ==========================================
   { "folke/todo-comments.nvim", enabled = false },
-  { "nvim-mini/mini.ai", enabled = false }, -- Extensão de objetos de texto do mini.nvim (difícil de decorar, poucos usam)
-  -- "mini.comment" foi removido daqui: não aparece no seu lazy-lock.json,
-  -- ou seja, não está instalado — essa entrada não tinha nenhum efeito.
+  { "nvim-mini/mini.ai", enabled = false }, -- text objects extras (difícil de decorar)
+  { "catppuccin/nvim", name = "catppuccin", enabled = false }, -- tema não usado (o ativo é tokyonight)
+  -- treesitter-context: removido de lazyvim.json -> substituto: breadcrumbs (navic) na lualine
+  { "folke/persistence.nvim", enabled = false }, -- sessões (<leader>qs) — sem substituto, a pedido
 
   -- ==========================================
-  -- 2. PLUGINS DE LINGUAGEM NÃO USADOS
+  -- 2. FERRAMENTAS
   -- ==========================================
-  -- Fecha/renomeia tags automaticamente em HTML/JSX/Vue/TSX. Você não edita
-  -- esse tipo de arquivo no Neovim (usa WebStorm/VSCode pra isso), então é
-  -- carga de plugin sem nenhum benefício — só custo de carregamento no
-  -- filetype correspondente e mais um item no lockfile pra manter.
-  { "windwp/nvim-ts-autotag", enabled = false },
+  { "MagicDuck/grug-far.nvim", enabled = false }, -- substituto: <leader>sr (rg + quickfix + :cdo)
+  { "folke/flash.nvim", enabled = false }, -- substituto: busca nativa / e f/t
+  { "nvim-mini/mini.pairs", enabled = false }, -- sem substituto, a pedido
+  { "folke/trouble.nvim", enabled = false }, -- substituto: <leader>xx/<leader>xX (snacks picker)
 }

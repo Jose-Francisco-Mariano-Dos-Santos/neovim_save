@@ -14,10 +14,29 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+--- true se algum dos executáveis existir no PATH
+local function has(...)
+  for _, bin in ipairs({ ... }) do
+    if vim.fn.executable(bin) == 1 then
+      return true
+    end
+  end
+  return false
+end
+
 require("lazy").setup({
   spec = {
     -- add LazyVim and import its plugins
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    -- Stacks condicionais: só carregam (e só instalam LSP/formatters via Mason)
+    -- quando a toolchain existe no sistema. Instalou o JDK? Java liga sozinho.
+    -- Os extras sempre ativos ficam em lazyvim.json (:LazyExtras).
+    { import = "lazyvim.plugins.extras.lang.java", cond = has("java") },
+    { import = "lazyvim.plugins.extras.lang.go", cond = has("go") },
+    { import = "lazyvim.plugins.extras.lang.php", cond = has("php") },
+    { import = "lazyvim.plugins.extras.lang.docker", cond = has("docker", "podman") },
+    { import = "lazyvim.plugins.extras.lang.helm", cond = has("helm") },
+    { import = "lazyvim.plugins.extras.lang.terraform", cond = has("terraform", "tofu") },
     -- import/override with your plugins
     { import = "plugins" },
   },
@@ -32,6 +51,7 @@ require("lazy").setup({
     -- version = "*", -- try installing the latest stable version for plugins that support semver
   },
   install = { colorscheme = { "tokyonight", "habamax" } },
+  change_detection = { notify = false }, -- sem popup ao salvar a config
   checker = {
     enabled = true, -- check for plugin updates periodically
     notify = false, -- notify on update
