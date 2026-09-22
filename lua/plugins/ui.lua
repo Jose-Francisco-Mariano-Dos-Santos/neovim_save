@@ -1,9 +1,13 @@
 -- noice.nvim desativado em favor do snacks.notifier (mais leve).
--- O que o noice fazia e quem assume agora:
---   notificações (vim.notify)  -> snacks.notifier (estilo "fancy", com título/ícone/hora)
---   histórico de notificações  -> <leader>n / <leader>snh / <leader>sna (abaixo)
---   cmdline e mensagens        -> UI nativa do Neovim 0.12 (vim._core.ui2), sem "Press ENTER"
---   bordas de hover/assinatura -> vim.o.winborder
+-- O que o noice fazia e quem assume agora (detalhes em lua/custom/ui.lua):
+--   notificações (vim.notify)       -> snacks.notifier (estilo "fancy")
+--   histórico (notificações + msgs) -> <leader>n / <leader>snh / <leader>sna
+--   cmdline flutuante               -> vim._core.ui2 + lua/custom/ui.lua
+--   erros/avisos como notificação   -> lua/custom/ui.lua
+--   <S-Enter> redirecionar cmdline  -> lua/custom/ui.lua
+--   progresso do LSP                -> lua/custom/ui.lua
+--   "recording @q" na lualine       -> componente abaixo
+--   bordas de hover/assinatura      -> vim.o.winborder
 -- Para voltar ao noice: apague este arquivo.
 return {
   { "folke/noice.nvim", enabled = false },
@@ -18,6 +22,10 @@ return {
         top_down = true,
         date_format = "%H:%M:%S",
         level = vim.log.levels.TRACE, -- tudo vai para o histórico
+        -- Mensagens comuns (:echo, "arquivo salvo"...) entram só no histórico
+        filter = function(notif)
+          return not notif.silent
+        end,
       },
     },
     keys = {
@@ -27,10 +35,9 @@ return {
       {
         "<leader>snl",
         function()
-          local history = Snacks.notifier.get_history({ reverse = true })
-          local last = history[1]
+          local last = Snacks.notifier.get_history({ reverse = true })[1]
           if last then
-            vim.notify(last.msg, last.level, { title = last.title })
+            vim.notify(last.msg, last.level, { title = last.title, history = false })
           end
         end,
         desc = "Última Notificação",
@@ -40,11 +47,32 @@ return {
     },
     init = function()
       vim.o.winborder = "rounded"
-      -- Cmdline/mensagens nativas sem "Press ENTER" (experimental no 0.12).
-      local ok, ui2 = pcall(require, "vim._core.ui2")
-      if ok then
-        pcall(ui2.enable, {})
-      end
+      require("custom.ui").setup()
+    end,
+  },
+
+  {
+    "nvim-lualine/lualine.nvim",
+    opts = function(_, opts)
+      table.insert(opts.sections.lualine_x, 1, {
+        function()
+          return "recording @" .. vim.fn.reg_recording()
+        end,
+        cond = function()
+          return vim.fn.reg_recording() ~= ""
+        end,
+        color = function()
+          return { fg = Snacks.util.color("Constant") }
+        end,
+      })
+      vim.api.nvim_create_autocmd({ "RecordingEnter", "RecordingLeave" }, {
+        callback = function()
+          -- no RecordingLeave o registro ainda aparece como ativo
+          vim.schedule(function()
+            require("lualine").refresh()
+          end)
+        end,
+      })
     end,
   },
 }
