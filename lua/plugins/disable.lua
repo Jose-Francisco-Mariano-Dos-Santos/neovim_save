@@ -15,6 +15,6 @@ return {
   -- ==========================================
   { "MagicDuck/grug-far.nvim", enabled = false }, -- substituto: <leader>sr (rg + quickfix + :cdo)
   { "folke/flash.nvim", enabled = false }, -- substituto: busca nativa / e f/t
-  { "nvim-mini/mini.pairs", enabled = false }, -- sem substituto, a pedido
+  { "Civitasv/cmake-tools.nvim", enabled = false }, -- substituto: <leader>m* (lua/custom/cmake.lua)
   { "folke/trouble.nvim", enabled = false }, -- substituto: <leader>xx/<leader>xX (snacks picker)
 }

@@ -1,0 +1,6 @@
+# Projeto Laravel novo (composer create-project laravel/laravel)
+# <leader>rr = php artisan serve · <leader>rt = php artisan test · <leader>Ra gera requisições de routes/*.php
+# @no-header
+?bin:php,
+?bin:composer,
+!composer create-project laravel/laravel {{_ask:Projeto_}}

@@ -1,0 +1,86 @@
+# API REST em Go com Gin (go mod tidy baixa as dependências)
+# <leader>rr = go run . · <leader>rt = go test ./... · <leader>Ra gera requisições das rotas
+# @no-header
+{{_ask:Projeto_}}(
+  go.mod: <<<EOF
+module {{_ask:Módulo (ex: github.com/voce/api)_}}
+
+go 1.22
+EOF,
+  main.go: <<<EOF
+package main
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+)
+
+type Item struct {
+	ID   int    `json:"id"`
+	Nome string `json:"nome" binding:"required"`
+}
+
+var itens = []Item{}
+
+func rotas() *gin.Engine {
+	r := gin.Default()
+	r.GET("/api/itens", listar)
+	r.GET("/api/itens/:id", buscar)
+	r.POST("/api/itens", criar)
+	return r
+}
+
+func main() {
+	rotas().Run(":8080")
+}
+
+func listar(c *gin.Context) {
+	c.JSON(http.StatusOK, itens)
+}
+
+func buscar(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	for _, it := range itens {
+		if it.ID == id {
+			c.JSON(http.StatusOK, it)
+			return
+		}
+	}
+	c.JSON(http.StatusNotFound, gin.H{"erro": "não encontrado"})
+}
+
+func criar(c *gin.Context) {
+	var it Item
+	if err := c.ShouldBindJSON(&it); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"erro": err.Error()})
+		return
+	}
+	it.ID = len(itens) + 1
+	itens = append(itens, it)
+	c.JSON(http.StatusCreated, it)
+}
+EOF,
+  main_test.go: <<<EOF
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestListar(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	rotas().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/itens", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+EOF,
+  !go mod tidy
+)

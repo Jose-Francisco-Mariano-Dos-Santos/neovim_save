@@ -1,0 +1,77 @@
+# Módulo Terraform/OpenTofu (variables/main/outputs/versions + exemplo de uso)
+# Em exemplos/basico: tofu init && tofu plan (ou terraform) · <leader>rr = plan
+# @no-header
+{{_ask:Módulo_}}(
+  versions.tf: <<<EOF
+terraform {
+  required_version = ">= 1.6"
+
+  required_providers {
+    # aws = {
+    #   source  = "hashicorp/aws"
+    #   version = "~> 5.0"
+    # }
+  }
+}
+EOF,
+  variables.tf: <<<EOF
+variable "nome" {
+  description = "Nome base dos recursos"
+  type        = string
+}
+
+variable "tags" {
+  description = "Tags aplicadas a todos os recursos"
+  type        = map(string)
+  default     = {}
+}
+EOF,
+  main.tf: <<<EOF
+locals {
+  tags = merge({ modulo = "{{_ask:Módulo_}}" }, var.tags)
+}
+
+# Recurso de exemplo (nativo, não precisa de provider). Troque pelos seus.
+resource "terraform_data" "exemplo" {
+  input = {
+    nome = var.nome
+    tags = local.tags
+  }
+}
+EOF,
+  outputs.tf: <<<EOF
+output "nome" {
+  description = "Nome usado pelo módulo"
+  value       = terraform_data.exemplo.output.nome
+}
+EOF,
+  README.md: <<<EOF
+# Módulo {{_ask:Módulo_}}
+
+Uso:
+
+    module "{{_ask:Módulo_}}" {
+      source = "./{{_ask:Módulo_}}"
+      nome   = "meu-app"
+    }
+
+| Variável | Tipo        | Padrão        |
+| -------- | ----------- | ------------- |
+| nome     | string      | (obrigatória) |
+| tags     | map(string) | {}            |
+EOF,
+  exemplos(
+    basico(
+      main.tf: <<<EOF
+module "exemplo" {
+  source = "../.."
+  nome   = "exemplo"
+}
+
+output "nome" {
+  value = module.exemplo.nome
+}
+EOF
+    )
+  )
+)

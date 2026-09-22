@@ -1,0 +1,179 @@
+# API REST em NestJS + TypeScript (npm run dev = nest start --watch, jest nos testes)
+# <leader>rr = npm run dev · <leader>Ra gera requisições das rotas (@Controller/@Get...)
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "nest start --watch",
+    "start": "node dist/main.js",
+    "build": "nest build",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@nestjs/schematics": "^11.0.0",
+    "@nestjs/testing": "^11.0.0",
+    "@types/jest": "^29.5.0",
+    "@types/node": "^22.0.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.0",
+    "typescript": "^5.6.0"
+  },
+  "jest": {
+    "moduleFileExtensions": ["js", "json", "ts"],
+    "rootDir": "src",
+    "testRegex": ".*\\.spec\\.ts$",
+    "transform": { "^.+\\.ts$": "ts-jest" },
+    "testEnvironment": "node"
+  }
+}
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "ES2022",
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "declaration": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "sourceMap": true,
+    "strict": true,
+    "strictPropertyInitialization": false,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}
+EOF,
+  nest-cli.json: <<<EOF
+{
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "src"
+}
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+dist/
+coverage/
+.env
+EOF,
+  src(
+    main.ts: <<<EOF
+import { ValidationPipe } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "./app.module";
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.enableCors();
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+  const port = process.env.PORT ?? 3000;
+  await app.listen(port);
+  console.log(`API em http://localhost:${port}`);
+}
+bootstrap();
+EOF,
+    app.module.ts: <<<EOF
+import { Module } from "@nestjs/common";
+import { ItensModule } from "./itens/itens.module";
+
+@Module({ imports: [ItensModule] })
+export class AppModule {}
+EOF,
+    itens(
+      itens.module.ts: <<<EOF
+import { Module } from "@nestjs/common";
+import { ItensController } from "./itens.controller";
+import { ItensService } from "./itens.service";
+
+@Module({ controllers: [ItensController], providers: [ItensService] })
+export class ItensModule {}
+EOF,
+      itens.controller.ts: <<<EOF
+import { Body, Controller, Get, NotFoundException, Param, ParseIntPipe, Post } from "@nestjs/common";
+import { Item, ItensService } from "./itens.service";
+
+@Controller("api/itens")
+export class ItensController {
+  constructor(private readonly itens: ItensService) {}
+
+  @Get()
+  listar(): Item[] {
+    return this.itens.listar();
+  }
+
+  @Get(":id")
+  buscar(@Param("id", ParseIntPipe) id: number): Item {
+    const item = this.itens.buscar(id);
+    if (!item) throw new NotFoundException();
+    return item;
+  }
+
+  @Post()
+  criar(@Body() body: { nome: string }): Item {
+    return this.itens.criar(body.nome);
+  }
+}
+EOF,
+      itens.service.ts: <<<EOF
+import { Injectable } from "@nestjs/common";
+
+export interface Item {
+  id: number;
+  nome: string;
+}
+
+@Injectable()
+export class ItensService {
+  private readonly itens: Item[] = [];
+
+  listar(): Item[] {
+    return this.itens;
+  }
+
+  buscar(id: number): Item | undefined {
+    return this.itens.find((i) => i.id === id);
+  }
+
+  criar(nome: string): Item {
+    const item = { id: this.itens.length + 1, nome };
+    this.itens.push(item);
+    return item;
+  }
+}
+EOF,
+      itens.service.spec.ts: <<<EOF
+import { Test } from "@nestjs/testing";
+import { ItensService } from "./itens.service";
+
+describe("ItensService", () => {
+  let service: ItensService;
+
+  beforeEach(async () => {
+    const mod = await Test.createTestingModule({ providers: [ItensService] }).compile();
+    service = mod.get(ItensService);
+  });
+
+  it("cria e lista itens", () => {
+    service.criar("teste");
+    expect(service.listar()).toEqual([{ id: 1, nome: "teste" }]);
+  });
+});
+EOF
+    )
+  ),
+  !npm install
+)

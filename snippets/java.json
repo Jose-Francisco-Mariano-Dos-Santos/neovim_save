@@ -13,5 +13,77 @@
       "\t}",
       "}"
     ]
+  },
+  "DTO (record)": {
+    "prefix": "dto",
+    "description": "DTO como record (Java 16+) com validação",
+    "body": [
+      "public record ${1:${TM_FILENAME_BASE}}(",
+      "\t${2:@NotBlank String nome},",
+      "\t${3:@NotNull Long id}",
+      ") {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Teste JUnit 5": {
+    "prefix": "test",
+    "description": "Método de teste JUnit 5 (given/when/then)",
+    "body": [
+      "@Test",
+      "@DisplayName(\"${1:deve fazer algo}\")",
+      "void ${2:deveFazerAlgo}() {",
+      "\t// given",
+      "\t$0",
+      "\t// when",
+      "",
+      "\t// then",
+      "\tassertEquals(${3:esperado}, ${4:atual});",
+      "}"
+    ]
+  },
+  "Classe de teste JUnit 5": {
+    "prefix": "testclass",
+    "description": "Classe de teste JUnit 5 com @BeforeEach",
+    "body": [
+      "import static org.junit.jupiter.api.Assertions.*;",
+      "",
+      "import org.junit.jupiter.api.BeforeEach;",
+      "import org.junit.jupiter.api.DisplayName;",
+      "import org.junit.jupiter.api.Test;",
+      "",
+      "class ${TM_FILENAME_BASE} {",
+      "",
+      "\tprivate ${1:Classe} ${2:sut};",
+      "",
+      "\t@BeforeEach",
+      "\tvoid setUp() {",
+      "\t\t$2 = new $1();",
+      "\t}",
+      "",
+      "\t@Test",
+      "\tvoid ${3:deveFazerAlgo}() {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ]
+  },
+  "Spring: teste de controller": {
+    "prefix": "webmvctest",
+    "description": "Teste de controller com MockMvc",
+    "body": [
+      "@WebMvcTest(${1:Controller}.class)",
+      "class ${TM_FILENAME_BASE} {",
+      "",
+      "\t@Autowired",
+      "\tprivate MockMvc mvc;",
+      "",
+      "\t@Test",
+      "\tvoid ${2:listaRetorna200}() throws Exception {",
+      "\t\tmvc.perform(get(\"${3:/api}\"))",
+      "\t\t\t.andExpect(status().isOk());$0",
+      "\t}",
+      "}"
+    ]
   }
 }

@@ -72,18 +72,18 @@ M.projects = {
   {
     name = "cmake",
     markers = { "CMakeLists.txt" },
-    -- delega ao cmake-tools (kits, presets, targets)
+    -- configura/compila/roda sem plugin (lua/custom/cmake.lua; alvo em <leader>ms)
     run = function()
-      return ":CMakeRun"
+      return ":lua require('custom.cmake').run()"
     end,
     build = function()
-      return ":CMakeBuild"
+      return ":lua require('custom.cmake').build()"
     end,
     test = function()
-      return ":CMakeRunTest"
+      return ":lua require('custom.cmake').test()"
     end,
-    tasks = function()
-      return { ":CMakeGenerate", ":CMakeBuild", ":CMakeRun", ":CMakeDebug", ":CMakeRunTest", ":CMakeClean", ":CMakeSelectBuildType", ":CMakeSelectLaunchTarget" }
+    tasks = function(root)
+      return require("custom.cmake").tasks(root)
     end,
   },
   {
@@ -275,13 +275,17 @@ M.compilers = {
   cpp = { "g++", "-std=c++20", "-Wall", "-Wextra" },
   c = { "gcc", "-std=c17", "-Wall", "-Wextra" },
 }
-M.sanitize_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=address,undefined" }
+-- ASan (memória, vazamentos) + UBSan + STL com checagem (v[i] fora do vector, iterador inválido)
+M.sanitize_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=address,undefined", "-D_GLIBCXX_DEBUG" }
+-- ThreadSanitizer (condições de corrida entre threads); não combina com ASan
+M.thread_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=thread" }
 
-local function compile_cmd(ft, f, flags)
+--- `launcher` (opcional) vai antes do executável, ex: "setarch x86_64 -R"
+local function compile_cmd(ft, f, flags, launcher)
   local parts = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags)
   local out = vim.fn.shellescape(out_path(f))
   vim.list_extend(parts, { vim.fn.shellescape(f), "-o", out })
-  return table.concat(parts, " ") .. " && " .. out
+  return table.concat(parts, " ") .. " && " .. (launcher and (launcher .. " ") or "") .. out
 end
 
 ---@type table<string, fun(file:string):string>
@@ -411,14 +415,18 @@ function M.run_file_input()
   end
 end
 
---- C/C++: compila com AddressSanitizer + UBSan (vazamentos, acesso inválido, overflow...)
-function M.run_file_sanitize()
+--- C/C++: compila com AddressSanitizer + UBSan + STL de debug (vazamentos, acesso inválido,
+--- overflow, índice fora do vector...). `thread` = ThreadSanitizer (data races).
+function M.run_file_sanitize(thread)
   local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
   if not M.compilers[ft] or file == "" then
     vim.notify("Sanitizers: só para arquivos C/C++", vim.log.levels.WARN, { title = "Runner" })
     return
   end
-  local cmd = compile_cmd(ft, file, M.sanitize_flags)
+  -- o TSan quebra com o ASLR dos kernels 6.x ("unexpected memory mapping"):
+  -- setarch -R desliga o ASLR só para este processo (não precisa de root)
+  local launcher = thread and vim.fn.executable("setarch") == 1 and ("setarch " .. vim.uv.os_uname().machine .. " -R") or nil
+  local cmd = compile_cmd(ft, file, thread and M.thread_flags or M.sanitize_flags, launcher)
   local input = M.input_file(file, false)
   M.exec(cmd .. (input and (" < " .. vim.fn.shellescape(input)) or ""), vim.fs.dirname(file))
 end

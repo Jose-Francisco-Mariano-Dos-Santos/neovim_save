@@ -1,0 +1,43 @@
+# Deployment + Service · <leader>ka aplica este arquivo no cluster
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{_ask:Nome_}}
+  labels:
+    app: {{_ask:Nome_}}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: {{_ask:Nome_}}
+  template:
+    metadata:
+      labels:
+        app: {{_ask:Nome_}}
+    spec:
+      containers:
+        - name: {{_ask:Nome_}}
+          image: {{_ask:Imagem (ex: nginx:1.27)_}}
+          ports:
+            - containerPort: {{_ask:Porta do container_}}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: {{_ask:Porta do container_}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{_ask:Nome_}}
+spec:
+  selector:
+    app: {{_ask:Nome_}}
+  ports:
+    - port: 80
+      targetPort: {{_ask:Porta do container_}}

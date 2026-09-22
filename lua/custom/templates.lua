@@ -393,7 +393,8 @@ M.ft_categories = {
   css = { "html" },
   blade = { "php" },
   dockerfile = { "docker" },
-  yaml = { "docker" },
+  yaml = { "k8s", "docker" },
+  hcl = { "terraform" },
   c = { "cpp" },
 }
 

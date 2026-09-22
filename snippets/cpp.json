@@ -2,11 +2,107 @@
   "Fast IO": {
     "prefix": "fastio",
     "description": "Entrada/saída rápida (competitivo)",
-    "body": ["std::ios::sync_with_stdio(false);","std::cin.tie(nullptr);"]
+    "body": [
+      "std::ios::sync_with_stdio(false);",
+      "std::cin.tie(nullptr);"
+    ]
   },
   "Range for": {
     "prefix": "forr",
     "description": "for baseado em range",
-    "body": ["for (${1:const auto&} ${2:item} : ${3:container}) {","\t$0","}"]
+    "body": [
+      "for (${1:const auto&} ${2:item} : ${3:container}) {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Competitivo: main": {
+    "prefix": "cpmain",
+    "description": "Esqueleto de competição (bits/stdc++, fast io, casos de teste)",
+    "body": [
+      "#include <bits/stdc++.h>",
+      "using namespace std;",
+      "",
+      "using ll = long long;",
+      "using pii = pair<int, int>;",
+      "using vi = vector<int>;",
+      "#define all(x) (x).begin(), (x).end()",
+      "",
+      "void solve() {",
+      "\t$0",
+      "}",
+      "",
+      "int main() {",
+      "\tios::sync_with_stdio(false);",
+      "\tcin.tie(nullptr);",
+      "\tint t = 1;",
+      "\t${1:cin >> t;}",
+      "\twhile (t--) solve();",
+      "\treturn 0;",
+      "}"
+    ]
+  },
+  "Ler vetor": {
+    "prefix": "cpvec",
+    "description": "Lê n e um vector<T> de n elementos",
+    "body": [
+      "int ${1:n};",
+      "cin >> $1;",
+      "vector<${2:int}> ${3:a}($1);",
+      "for (auto& x : $3) cin >> x;",
+      "$0"
+    ]
+  },
+  "BFS": {
+    "prefix": "cpbfs",
+    "description": "BFS em grafo (lista de adjacência), distâncias a partir de s",
+    "body": [
+      "vector<int> ${1:dist}(${2:n}, -1);",
+      "queue<int> q;",
+      "$1[${3:s}] = 0;",
+      "q.push($3);",
+      "while (!q.empty()) {",
+      "\tint u = q.front();",
+      "\tq.pop();",
+      "\tfor (int v : ${4:adj}[u]) {",
+      "\t\tif ($1[v] == -1) {",
+      "\t\t\t$1[v] = $1[u] + 1;",
+      "\t\t\tq.push(v);",
+      "\t\t}",
+      "\t}",
+      "}",
+      "$0"
+    ]
+  },
+  "DFS": {
+    "prefix": "cpdfs",
+    "description": "DFS recursiva com lambda (compatível com C++20)",
+    "body": [
+      "vector<bool> ${1:vis}(${2:n}, false);",
+      "auto dfs = [&](auto&& self, int u) -> void {",
+      "\t$1[u] = true;",
+      "\tfor (int v : ${3:adj}[u])",
+      "\t\tif (!$1[v]) self(self, v);",
+      "};",
+      "dfs(dfs, ${4:0});",
+      "$0"
+    ]
+  },
+  "Grafo": {
+    "prefix": "cpgraph",
+    "description": "Lê grafo não-direcionado com n vértices e m arestas",
+    "body": [
+      "int n, m;",
+      "cin >> n >> m;",
+      "vector<vector<int>> adj(n);",
+      "for (int i = 0; i < m; i++) {",
+      "\tint u, v;",
+      "\tcin >> u >> v;",
+      "\tu--, v--;",
+      "\tadj[u].push_back(v);",
+      "\tadj[v].push_back(u);",
+      "}",
+      "$0"
+    ]
   }
 }

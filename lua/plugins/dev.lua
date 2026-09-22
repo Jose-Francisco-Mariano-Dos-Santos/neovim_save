@@ -69,7 +69,8 @@ return {
       { "<leader>rT", run("test_file"), desc = "Testar Arquivo/Classe Atual" },
       { "<leader>rf", run("run_file"), desc = "Executar Só Este Arquivo" },
       { "<leader>ri", run("run_file_input"), desc = "Executar com Entrada (input.txt)" },
-      { "<leader>rx", run("run_file_sanitize"), desc = "Executar com Sanitizers (C/C++)" },
+      { "<leader>rx", run("run_file_sanitize"), desc = "Executar com Sanitizers (ASan/UBSan/STL debug)" },
+      { "<leader>rX", run("run_file_sanitize", true), desc = "Executar com ThreadSanitizer (threads)" },
       { "<leader>rd", run("debug_file"), desc = "Debug Deste Arquivo (C/C++)" },
       { "<leader>rs", run("tasks"), desc = "Tarefas (npm/maven/gradle/artisan/make/go)" },
       { "<leader>rc", run("custom"), desc = "Comando Personalizado" },
@@ -81,6 +82,20 @@ return {
   {
     "folke/snacks.nvim",
     keys = cloud_keys(),
+  },
+
+  -- Kubernetes dentro do Neovim (pods, logs, describe, edit...). Baixa um
+  -- binário pré-compilado da release 2.x (blink.download); só com kubectl no PATH.
+  {
+    "ramilito/kubectl.nvim",
+    cond = has("kubectl"),
+    version = "2.*",
+    dependencies = { "saghen/blink.download" },
+    cmd = { "Kubectl", "Kubectx", "Kubens" },
+    keys = {
+      { "<leader>kK", function() require("kubectl").toggle({ tab = true }) end, desc = "Kubectl no Editor (painel)" },
+    },
+    opts = {},
   },
 
   -- C++: testes GoogleTest no neotest (<leader>t*)
@@ -108,26 +123,36 @@ return {
     },
   },
 
-  -- C++: clangd com mais informação útil (o extra lang.clangd já configura o resto)
+  -- C++: clangd com mais informação útil (o extra lang.clangd já configura o resto).
+  -- -j = núcleos detectados (custom/cores.lua); avisa quantos na 1ª vez que o clangd sobe.
   {
     "neovim/nvim-lspconfig",
-    opts = {
-      servers = {
-        clangd = {
-          cmd = {
-            "clangd",
-            "--background-index",
-            "--clang-tidy",
-            "--header-insertion=iwyu",
-            "--completion-style=detailed",
-            "--function-arg-placeholders",
-            "--fallback-style=llvm",
-            "-j=4",
-            "--pch-storage=memory",
-          },
-        },
-      },
-    },
+    opts = function(_, opts)
+      local cores = require("custom.cores")
+      opts.servers = opts.servers or {}
+      opts.servers.clangd = opts.servers.clangd or {}
+      opts.servers.clangd.cmd = {
+        "clangd",
+        "--background-index",
+        "--clang-tidy",
+        "--header-insertion=iwyu",
+        "--completion-style=detailed",
+        "--function-arg-placeholders",
+        "--fallback-style=llvm",
+        "-j=" .. cores.jobs(),
+        "--pch-storage=memory",
+      }
+      vim.api.nvim_create_autocmd("LspAttach", {
+        group = vim.api.nvim_create_augroup("custom_clangd_cores", { clear = true }),
+        callback = function(ev)
+          local client = vim.lsp.get_client_by_id(ev.data.client_id)
+          if client and client.name == "clangd" then
+            vim.notify("clangd indexando com " .. cores.describe() .. " (-j=" .. cores.jobs() .. ")", vim.log.levels.INFO, { title = "C++" })
+            vim.api.nvim_del_augroup_by_name("custom_clangd_cores")
+          end
+        end,
+      })
+    end,
   },
 
   -- Java (o extra lang.java só é importado quando existe `java` no PATH):

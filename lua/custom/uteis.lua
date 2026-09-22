@@ -32,7 +32,7 @@ local function get_author_config()
   local ok, cfg = pcall(require, "uteis")
   author_config_cache = {
     author = (ok and cfg.author) or "Draedon: JFMS",
-    email = (ok and cfg.email) or "josefranciscomarino.santos@gmail.com",
+    email = (ok and cfg.email) or "josefranciscomariano.santos@gmail.com",
   }
   return author_config_cache
 end

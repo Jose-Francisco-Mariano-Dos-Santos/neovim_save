@@ -1,0 +1,117 @@
+# Projeto Next.js (App Router) + TypeScript (npm run dev em http://localhost:3000)
+# <leader>rr sobe o dev server · F5 depura no navegador
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.6.0"
+  }
+}
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [{ "name": "next" }],
+    "paths": { "@/*": ["./*"] }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+EOF,
+  next.config.ts: <<<EOF
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {};
+
+export default nextConfig;
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+.next/
+out/
+next-env.d.ts
+.env*.local
+EOF,
+  app(
+    layout.tsx: <<<EOF
+import type { Metadata } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "{{_ask:Projeto_}}",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="pt-BR">
+      <body>{children}</body>
+    </html>
+  );
+}
+EOF,
+    page.tsx: <<<EOF
+export default function Home() {
+  return (
+    <main>
+      <h1>{{_ask:Projeto_}}</h1>
+      <p>Edite app/page.tsx e salve para ver a mudança.</p>
+    </main>
+  );
+}
+EOF,
+    globals.css: <<<EOF
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 48rem;
+  margin: 4rem auto;
+  padding: 0 1rem;
+}
+EOF,
+    api(
+      ola(
+        route.ts: <<<EOF
+import { NextResponse } from "next/server";
+
+export function GET() {
+  return NextResponse.json({ mensagem: "olá" });
+}
+EOF
+      )
+    )
+  ),
+  !npm install
+)

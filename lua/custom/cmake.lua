@@ -1,0 +1,660 @@
+------------------------------------------------------------------
+-- CMAKE: configurar / compilar / executar / depurar / testar sem plugin.
+-- (substitui o cmake-tools.nvim)
+--
+-- Raiz = o CMakeLists.txt mais externo acima do arquivo atual.
+-- Pasta de build = <raiz>/build (o clangd acha o compile_commands.json lá),
+-- ou a binaryDir do preset escolhido (CMakePresets.json).
+-- Os alvos vêm da CMake File API (<build>/.cmake/api/v1/reply), então
+-- <leader>ms lista os executáveis de verdade (add_executable), com o caminho.
+--
+-- Kit    = compilador usado (g++, g++-13, clang++, cross...), <leader>mk.
+--          Trocar exige apagar a pasta de build (o CMake fixa o compilador).
+-- Preset = configuração nomeada do CMakePresets.json/CMakeUserPresets.json
+--          (cmake --preset X), <leader>mp. Com preset, o gerador, o tipo de
+--          build, a pasta e o compilador vêm dele (kit e <leader>mB ficam de fora).
+--
+-- Tipo de build, kit, preset, alvo e argumentos ficam salvos por projeto em
+-- stdpath("state")/cmake.json.
+------------------------------------------------------------------
+local M = {}
+local uv = vim.uv
+local esc = vim.fn.shellescape
+
+M.build_types = { "Debug", "Release", "RelWithDebInfo", "MinSizeRel" }
+
+local function exists(p)
+  return uv.fs_stat(p) ~= nil
+end
+
+local function read_json(path)
+  local f = io.open(path, "r")
+  if not f then
+    return nil
+  end
+  local ok, data = pcall(vim.json.decode, f:read("*a"))
+  f:close()
+  return ok and data or nil
+end
+
+local function notify(msg, level)
+  vim.notify(msg, level or vim.log.levels.INFO, { title = "CMake", id = "custom_cmake" })
+end
+
+local function jobs()
+  return require("custom.cores").jobs()
+end
+
+---------------------------------------------------------------
+-- Projeto e estado salvo
+---------------------------------------------------------------
+--- CMakeLists.txt mais externo acima do buffer (ou do cwd)
+---@return string?
+function M.root(buf)
+  local name = vim.api.nvim_buf_get_name(buf or 0)
+  local start = name ~= "" and name or (vim.fn.getcwd() .. "/_")
+  local root
+  for dir in vim.fs.parents(start) do
+    if exists(dir .. "/CMakeLists.txt") then
+      root = dir
+    end
+    if dir == vim.env.HOME then
+      break
+    end
+  end
+  return root
+end
+
+---@class CMakeKit
+---@field name string
+---@field cxx string
+---@field cc? string
+---@field version string
+
+---@class CMakeState
+---@field build_type string
+---@field args string
+---@field target? string
+---@field kit? CMakeKit
+---@field preset? string
+---@field preset_dir? string pasta de build real do preset (lida da saída do cmake)
+
+local state_file = vim.fn.stdpath("state") .. "/cmake.json"
+local states ---@type table<string, CMakeState>
+
+local function save()
+  local f = io.open(state_file, "w")
+  if f then
+    f:write(vim.json.encode(states))
+    f:close()
+  end
+end
+
+---@return CMakeState
+function M.state(root)
+  states = states or read_json(state_file) or {}
+  local st = states[root] or {}
+  states[root] = st
+  st.build_type = st.build_type or "Debug"
+  st.args = st.args or ""
+  return st
+end
+
+---------------------------------------------------------------
+-- Presets (CMakePresets.json / CMakeUserPresets.json)
+---------------------------------------------------------------
+function M.has_presets(root)
+  return exists(root .. "/CMakePresets.json") or exists(root .. "/CMakeUserPresets.json")
+end
+
+--- Presets de configuração visíveis: {name, desc}. Usa o próprio cmake
+--- (resolve include/condition); se falhar, lê os JSON.
+function M.presets(root)
+  local list = {}
+  local res = vim.system({ "cmake", "--list-presets=configure" }, { text = true, cwd = root }):wait(5000)
+  for line in (res.stdout or ""):gmatch("[^\n]+") do
+    local name, desc = line:match('^%s+"(.-)"%s*%-?%s*(.*)$')
+    if name then
+      list[#list + 1] = { name = name, desc = desc }
+    end
+  end
+  if #list == 0 then
+    for _, file in ipairs({ "CMakePresets.json", "CMakeUserPresets.json" }) do
+      for _, p in ipairs((read_json(root .. "/" .. file) or {}).configurePresets or {}) do
+        if not p.hidden then
+          list[#list + 1] = { name = p.name, desc = p.displayName or "" }
+        end
+      end
+    end
+  end
+  return list
+end
+
+--- binaryDir do preset (segue "inherits" e expande as macros mais comuns)
+local function preset_binary_dir(root, name)
+  local by = {}
+  for _, file in ipairs({ "CMakePresets.json", "CMakeUserPresets.json" }) do
+    for _, p in ipairs((read_json(root .. "/" .. file) or {}).configurePresets or {}) do
+      by[p.name] = p
+    end
+  end
+  local function find(n, seen)
+    local p = by[n]
+    if not p or seen[n] then
+      return nil
+    end
+    seen[n] = true
+    if p.binaryDir then
+      return p.binaryDir
+    end
+    local parents = type(p.inherits) == "string" and { p.inherits } or p.inherits or {}
+    for _, parent in ipairs(parents) do
+      local dir = find(parent, seen)
+      if dir then
+        return dir
+      end
+    end
+  end
+  local dir = find(name, {})
+  if not dir then
+    return nil
+  end
+  local macros = {
+    sourceDir = root,
+    presetName = name,
+    sourceParentDir = vim.fs.dirname(root),
+    sourceDirName = vim.fs.basename(root),
+  }
+  dir = dir:gsub("%${(%w+)}", function(k)
+    return macros[k]
+  end):gsub("%$env{([%w_]+)}", function(k)
+    return vim.env[k] or ""
+  end)
+  if dir:sub(1, 1) ~= "/" then
+    dir = root .. "/" .. dir
+  end
+  return vim.fs.normalize(dir)
+end
+
+function M.build_dir(root)
+  local st = M.state(root)
+  if st.preset then
+    return st.preset_dir or preset_binary_dir(root, st.preset) or (root .. "/build")
+  end
+  return root .. "/build"
+end
+
+--- pasta de build relativa à raiz (os comandos rodam na raiz), já escapada
+local function bdir(root)
+  local dir = M.build_dir(root)
+  return esc(vim.fs.relpath(root, dir) or dir)
+end
+
+local function cache_value(root, key)
+  local f = io.open(M.build_dir(root) .. "/CMakeCache.txt", "r")
+  if not f then
+    return nil
+  end
+  local text = f:read("*a")
+  f:close()
+  return text:match("\n" .. key .. ":[%w_]+=([^\n]*)")
+end
+
+---------------------------------------------------------------
+-- Kits (compiladores encontrados no PATH)
+---------------------------------------------------------------
+local function is_cxx(name)
+  return name:match("^g%+%+%-?%d*$") or name:match("^clang%+%+%-?%d*$") or name:match("^[%w_]+%-[%w_%-]*g%+%+%-?%d*$")
+end
+
+---@return CMakeKit[]
+function M.kits()
+  local best = {} ---@type table<string, string> realpath -> caminho com o menor nome
+  for dir in (vim.env.PATH or ""):gmatch("[^:]+") do
+    local handle = uv.fs_scandir(dir)
+    while handle do
+      local name = uv.fs_scandir_next(handle)
+      if not name then
+        break
+      end
+      if is_cxx(name) then
+        local path = dir .. "/" .. name
+        local real = uv.fs_realpath(path)
+        if real and vim.fn.executable(path) == 1 and (not best[real] or #name < #vim.fs.basename(best[real])) then
+          best[real] = path
+        end
+      end
+    end
+  end
+  local kits = {}
+  for _, cxx in pairs(best) do
+    local name = vim.fs.basename(cxx)
+    local cc = vim.fs.dirname(cxx) .. "/" .. name:gsub("clang%+%+", "clang"):gsub("g%+%+", "gcc")
+    local res = vim.system({ cxx, "--version" }, { text = true }):wait(3000)
+    kits[#kits + 1] = {
+      name = name,
+      cxx = cxx,
+      cc = vim.fn.executable(cc) == 1 and cc or nil,
+      version = ((res.stdout or ""):match("^[^\n]*") or ""),
+    }
+  end
+  table.sort(kits, function(a, b)
+    return a.name < b.name
+  end)
+  return kits
+end
+
+---------------------------------------------------------------
+-- Alvos (CMake File API)
+---------------------------------------------------------------
+local function reply_index(root)
+  local dir = M.build_dir(root) .. "/.cmake/api/v1/reply"
+  local latest
+  if exists(dir) then
+    for name in vim.fs.dir(dir) do
+      if name:match("^index%-.+%.json$") and (not latest or name > latest) then
+        latest = name
+      end
+    end
+  end
+  return latest and (dir .. "/" .. latest)
+end
+
+---@return {name:string, type:string, path?:string}[]
+function M.targets(root)
+  local idx = reply_index(root)
+  local index = idx and read_json(idx)
+  local ref = index and index.reply and index.reply["codemodel-v2"]
+  if not (ref and ref.jsonFile) then
+    return {}
+  end
+  local dir = vim.fs.dirname(idx)
+  local model = read_json(dir .. "/" .. ref.jsonFile)
+  local conf = model and model.configurations and model.configurations[1]
+  local list = {}
+  for _, t in ipairs(conf and conf.targets or {}) do
+    local tj = read_json(dir .. "/" .. t.jsonFile) or {}
+    local path = tj.artifacts and tj.artifacts[1] and tj.artifacts[1].path
+    if path and path:sub(1, 1) ~= "/" then
+      path = M.build_dir(root) .. "/" .. path
+    end
+    list[#list + 1] = { name = t.name, type = tj.type or "?", path = path }
+  end
+  table.sort(list, function(a, b)
+    return a.name < b.name
+  end)
+  return list
+end
+
+function M.executables(root)
+  return vim.tbl_filter(function(t)
+    return t.type == "EXECUTABLE" and t.path ~= nil
+  end, M.targets(root))
+end
+
+---------------------------------------------------------------
+-- Configuração (só quando precisa)
+---------------------------------------------------------------
+local function needs_configure(root)
+  local st = M.state(root)
+  return not exists(M.build_dir(root) .. "/CMakeCache.txt")
+    or not reply_index(root)
+    or (not st.preset and cache_value(root, "CMAKE_BUILD_TYPE") ~= st.build_type)
+end
+
+function M.configure_cmd(root)
+  local st = M.state(root)
+  if st.preset then
+    return { "cmake", "--preset", st.preset, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" }
+  end
+  local cmd = {
+    "cmake", "-S", root, "-B", M.build_dir(root),
+    "-DCMAKE_BUILD_TYPE=" .. st.build_type,
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+  }
+  if st.kit then
+    cmd[#cmd + 1] = "-DCMAKE_CXX_COMPILER=" .. st.kit.cxx
+    if st.kit.cc then
+      cmd[#cmd + 1] = "-DCMAKE_C_COMPILER=" .. st.kit.cc
+    end
+  end
+  -- o gerador só pode ser escolhido na primeira configuração
+  if not exists(M.build_dir(root) .. "/CMakeCache.txt") and vim.fn.executable("ninja") == 1 then
+    vim.list_extend(cmd, { "-G", "Ninja" })
+  end
+  return cmd
+end
+
+local function show_errors(title, res)
+  local lines = vim.split((res.stdout or "") .. (res.stderr or ""), "\n", { trimempty = true })
+  vim.fn.setqflist({}, " ", { title = title, lines = lines })
+  vim.cmd("botright copen")
+  notify(title .. ": erro (veja a quickfix)", vim.log.levels.ERROR)
+end
+
+local function write_query(root)
+  local query = M.build_dir(root) .. "/.cmake/api/v1/query"
+  vim.fn.mkdir(query, "p")
+  io.open(query .. "/codemodel-v2", "w"):close()
+end
+
+local function describe(root)
+  local st = M.state(root)
+  if st.preset then
+    return "preset " .. st.preset
+  end
+  return st.build_type .. (st.kit and (" · " .. st.kit.name) or "")
+end
+
+--- Configura se preciso (ou se `force`) e chama `cb` quando estiver pronto
+function M.ensure(root, force, cb)
+  if not force and not needs_configure(root) then
+    return cb()
+  end
+  local st = M.state(root)
+  local first = not exists(M.build_dir(root) .. "/compile_commands.json")
+  write_query(root)
+  notify(("Configurando (%s)..."):format(describe(root)))
+  local function configure(retry)
+    vim.system(M.configure_cmd(root), { text = true, cwd = root }, vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        return show_errors("CMake configure", res)
+      end
+      -- preset: a pasta real vem da saída do cmake ("Build files have been written to: ...")
+      local written = (res.stdout or ""):match("Build files have been written to: ([^\n]+)")
+      if st.preset and written and vim.fs.normalize(written) ~= M.build_dir(root) then
+        st.preset_dir = vim.fs.normalize(written)
+        save()
+        if not retry and not reply_index(root) then
+          write_query(root)
+          return configure(true) -- de novo, agora com a query da File API no lugar certo
+        end
+      end
+      notify(("Configurado: %s · %s"):format(describe(root), vim.fn.fnamemodify(M.build_dir(root), ":~:.")))
+      -- o clangd só enxerga o compile_commands.json novo depois de reiniciar
+      if first and #vim.lsp.get_clients({ name = "clangd" }) > 0 then
+        pcall(vim.cmd, "LspRestart clangd")
+      end
+      cb()
+    end))
+  end
+  configure(false)
+end
+
+local function with_root(fn)
+  return function(...)
+    local root = M.root()
+    if not root then
+      notify("Nenhum CMakeLists.txt acima deste arquivo", vim.log.levels.WARN)
+      return
+    end
+    return fn(root, ...)
+  end
+end
+
+--- roda na raiz do projeto, então a pasta de build é relativa a ela
+local function build_cmd(root, target)
+  local cmd = ("cmake --build %s -j %d"):format(bdir(root), jobs())
+  return target and (cmd .. " --target " .. esc(target)) or cmd
+end
+
+--- Apaga a pasta de build atual (pede confirmação) e configura do zero
+local function wipe_and_configure(root, question, on_cancel)
+  local dir = M.build_dir(root)
+  if exists(dir .. "/CMakeCache.txt") then
+    if vim.fn.confirm(question .. "\nApagar " .. vim.fn.fnamemodify(dir, ":~:.") .. "?", "&Sim\n&Não", 2) ~= 1 then
+      return on_cancel and on_cancel()
+    end
+    vim.fn.delete(dir, "rf")
+  end
+  M.ensure(root, true, function() end)
+end
+
+---------------------------------------------------------------
+-- Alvo escolhido
+---------------------------------------------------------------
+local function choose(root, cb)
+  local exes = M.executables(root)
+  if #exes == 0 then
+    notify("Nenhum executável no projeto (falta add_executable?)", vim.log.levels.WARN)
+    return
+  end
+  vim.ui.select(exes, {
+    prompt = "Alvo para executar/depurar",
+    format_item = function(t)
+      local mark = t.name == M.state(root).target and "● " or "  "
+      return mark .. t.name .. "  →  " .. vim.fn.fnamemodify(t.path, ":~:.")
+    end,
+  }, function(t)
+    if t then
+      M.state(root).target = t.name
+      save()
+      notify("Alvo: " .. t.name)
+      if cb then
+        cb(t)
+      end
+    end
+  end)
+end
+
+--- Alvo salvo; se não houver, usa o único executável ou pergunta
+local function current_target(root, cb)
+  local exes = M.executables(root)
+  local st = M.state(root)
+  for _, t in ipairs(exes) do
+    if t.name == st.target then
+      return cb(t)
+    end
+  end
+  if #exes == 1 then
+    st.target = exes[1].name
+    save()
+    return cb(exes[1])
+  end
+  choose(root, cb)
+end
+
+---------------------------------------------------------------
+-- Ações
+---------------------------------------------------------------
+M.select_target = with_root(function(root)
+  M.ensure(root, false, function()
+    choose(root)
+  end)
+end)
+
+M.configure = with_root(function(root)
+  M.ensure(root, true, function() end)
+end)
+
+M.reset = with_root(function(root)
+  local dir = M.build_dir(root)
+  if vim.fn.confirm("Apagar " .. vim.fn.fnamemodify(dir, ":~:.") .. " e configurar do zero?", "&Sim\n&Não", 2) == 1 then
+    vim.fn.delete(dir, "rf")
+    M.ensure(root, true, function() end)
+  end
+end)
+
+M.build = with_root(function(root)
+  M.ensure(root, false, function()
+    require("custom.runner").exec(build_cmd(root), root)
+  end)
+end)
+
+M.run = with_root(function(root)
+  M.ensure(root, false, function()
+    current_target(root, function(t)
+      local args = M.state(root).args
+      local rel = vim.fs.relpath(root, t.path)
+      local cmd = build_cmd(root, t.name) .. " && " .. esc(rel and ("./" .. rel) or t.path) .. (args ~= "" and (" " .. args) or "")
+      require("custom.runner").exec(cmd, root)
+    end)
+  end)
+end)
+
+M.test = with_root(function(root)
+  M.ensure(root, false, function()
+    local cmd = ("%s && ctest --test-dir %s --output-on-failure -j %d"):format(build_cmd(root), bdir(root), jobs())
+    require("custom.runner").exec(cmd, root)
+  end)
+end)
+
+M.clean = with_root(function(root)
+  if not exists(M.build_dir(root) .. "/CMakeCache.txt") then
+    return notify("Nada para limpar (projeto não configurado)")
+  end
+  require("custom.runner").exec(build_cmd(root, "clean"), root)
+end)
+
+M.debug = with_root(function(root)
+  local st = M.state(root)
+  if not st.preset and (st.build_type == "Release" or st.build_type == "MinSizeRel") then
+    st.build_type = "Debug"
+    save()
+    notify("Debug precisa de símbolos: tipo de build trocado para Debug", vim.log.levels.WARN)
+  end
+  M.ensure(root, false, function()
+    current_target(root, function(t)
+      pcall(vim.cmd, "silent! wall")
+      notify("Compilando " .. t.name .. " para debug...")
+      local cmd = { "cmake", "--build", M.build_dir(root), "-j", tostring(jobs()), "--target", t.name }
+      vim.system(cmd, { text = true, cwd = root }, vim.schedule_wrap(function(res)
+        if res.code ~= 0 then
+          return show_errors("CMake build", res)
+        end
+        notify("Iniciando debugger: " .. t.name)
+        require("dap").run({
+          type = "codelldb",
+          request = "launch",
+          name = "CMake: " .. t.name,
+          program = t.path,
+          args = vim.fn.split(st.args),
+          cwd = root,
+          stopOnEntry = false,
+        })
+      end))
+    end)
+  end)
+end)
+
+M.select_build_type = with_root(function(root)
+  local st = M.state(root)
+  if st.preset then
+    return notify("O tipo de build vem do preset '" .. st.preset .. "' (troque em <leader>mp)", vim.log.levels.WARN)
+  end
+  vim.ui.select(M.build_types, {
+    prompt = "Tipo de build",
+    format_item = function(t)
+      return (t == st.build_type and "● " or "  ") .. t
+    end,
+  }, function(t)
+    if t and t ~= st.build_type then
+      st.build_type = t
+      save()
+      M.ensure(root, true, function() end)
+    end
+  end)
+end)
+
+M.select_kit = with_root(function(root)
+  local st = M.state(root)
+  if st.preset then
+    return notify("O compilador vem do preset '" .. st.preset .. "' (troque em <leader>mp)", vim.log.levels.WARN)
+  end
+  local items = { { name = "(padrão do sistema)", version = "o CMake escolhe (normalmente c++/cc)" } }
+  vim.list_extend(items, M.kits())
+  vim.ui.select(items, {
+    prompt = "Kit (compilador)",
+    format_item = function(k)
+      local current = (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx)
+      return (current and "● " or "  ") .. k.name .. "  " .. k.version
+    end,
+  }, function(k)
+    if not k or (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx) then
+      return
+    end
+    local old = st.kit
+    st.kit = k.cxx and k or nil
+    save()
+    wipe_and_configure(root, "Trocar o compilador exige configurar do zero.", function()
+      st.kit = old
+      save()
+    end)
+  end)
+end)
+
+M.select_preset = with_root(function(root)
+  local st = M.state(root)
+  if not M.has_presets(root) then
+    return notify("Este projeto não tem CMakePresets.json nem CMakeUserPresets.json", vim.log.levels.WARN)
+  end
+  local items = { { name = "(sem preset)", desc = "build/ com tipo, kit e -B escolhidos aqui" } }
+  vim.list_extend(items, M.presets(root))
+  vim.ui.select(items, {
+    prompt = "Preset de configuração",
+    format_item = function(p)
+      local current = (st.preset == p.name) or (not st.preset and p.name == "(sem preset)")
+      return (current and "● " or "  ") .. p.name .. (p.desc ~= "" and ("  — " .. p.desc) or "")
+    end,
+  }, function(p)
+    if not p then
+      return
+    end
+    local name = p.name ~= "(sem preset)" and p.name or nil
+    if name == st.preset then
+      return
+    end
+    st.preset, st.preset_dir, st.target = name, nil, nil
+    save()
+    M.ensure(root, true, function() end)
+  end)
+end)
+
+M.set_args = with_root(function(root)
+  local st = M.state(root)
+  Snacks.input({ prompt = "Argumentos do programa", default = st.args }, function(args)
+    if args then
+      st.args = args
+      save()
+      notify(args == "" and "Sem argumentos" or ("Argumentos: " .. args))
+    end
+  end)
+end)
+
+M.info = with_root(function(root)
+  local st = M.state(root)
+  local lines = {
+    "Raiz:       " .. vim.fn.fnamemodify(root, ":~"),
+    "Build:      " .. vim.fn.fnamemodify(M.build_dir(root), ":~"),
+    "Preset:     " .. (st.preset or (M.has_presets(root) and "(nenhum; <leader>mp escolhe)" or "(projeto sem presets)")),
+    "Gerador:    " .. (cache_value(root, "CMAKE_GENERATOR") or "(não configurado)"),
+    "Kit:        " .. (st.preset and "(do preset)" or st.kit and st.kit.name or "(padrão do sistema)"),
+    "Compilador: " .. (cache_value(root, "CMAKE_CXX_COMPILER") or "?"),
+    "Tipo:       " .. (st.preset and (cache_value(root, "CMAKE_BUILD_TYPE") or "?") .. " (do preset)" or st.build_type),
+    "Alvo:       " .. (st.target or "(nenhum escolhido)"),
+    "Argumentos: " .. (st.args ~= "" and st.args or "(nenhum)"),
+    "Núcleos:    " .. require("custom.cores").describe(),
+  }
+  notify(table.concat(lines, "\n"))
+end)
+
+--- Tarefas para <leader>rs (comandos de shell, rodam na raiz)
+function M.tasks(root)
+  local st = M.state(root)
+  local dir = bdir(root)
+  local tasks = {
+    st.preset and ("cmake --preset " .. esc(st.preset))
+      or ("cmake -S . -B %s -DCMAKE_BUILD_TYPE=%s -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"):format(dir, st.build_type),
+    build_cmd(root),
+    ("ctest --test-dir %s --output-on-failure -j %d"):format(dir, jobs()),
+    build_cmd(root, "clean"),
+  }
+  for _, t in ipairs(M.targets(root)) do
+    if t.type ~= "UTILITY" then
+      tasks[#tasks + 1] = build_cmd(root, t.name)
+    end
+  end
+  return tasks
+end
+
+return M

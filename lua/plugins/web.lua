@@ -144,6 +144,10 @@ return {
     "nvim-mini/mini.hipatterns",
     optional = true,
     opts = function(_, opts)
+      -- classes do Tailwind (bg-red-500...) também em Angular, Blade/PHP e markdown
+      if type(opts.tailwind) == "table" then
+        vim.list_extend(opts.tailwind.ft, { "htmlangular", "blade", "php", "markdown", "templ" })
+      end
       local function group(hex)
         return require("mini.hipatterns").compute_hex_color_group(hex, "bg")
       end

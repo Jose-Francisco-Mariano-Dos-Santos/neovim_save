@@ -1,0 +1,60 @@
+{
+  "Componente com props": {
+    "prefix": "rcomp",
+    "description": "Componente funcional com tipo de props",
+    "body": [
+      "export function ${1:${TM_FILENAME_BASE}}({ ${2:titulo} }) {",
+      "\treturn (",
+      "\t\t<div>",
+      "\t\t\t$0",
+      "\t\t</div>",
+      "\t);",
+      "}"
+    ]
+  },
+  "useState": {
+    "prefix": "ust",
+    "description": "const [x, setX] = useState()",
+    "body": [
+      "const [${1:valor}, set${1/(.*)/${1:/capitalize}/}] = useState(${2:\"\"});"
+    ]
+  },
+  "useEffect com cleanup": {
+    "prefix": "uef",
+    "description": "useEffect com função de limpeza",
+    "body": [
+      "useEffect(() => {",
+      "\t$0",
+      "\treturn () => {",
+      "\t\t${2:// limpeza}",
+      "\t};",
+      "}, [${1}]);"
+    ]
+  },
+  "Hook de fetch": {
+    "prefix": "ufetch",
+    "description": "Hook customizado para buscar dados (loading/erro)",
+    "body": [
+      "export function use${1:Dados}(url) {",
+      "\tconst [data, setData] = useState(null);",
+      "\tconst [loading, setLoading] = useState(true);",
+      "\tconst [error, setError] = useState(null);",
+      "",
+      "\tuseEffect(() => {",
+      "\t\tconst ctrl = new AbortController();",
+      "\t\tfetch(url, { signal: ctrl.signal })",
+      "\t\t\t.then((r) => {",
+      "\t\t\t\tif (!r.ok) throw new Error(`HTTP \\${r.status}`);",
+      "\t\t\t\treturn r.json();",
+      "\t\t\t})",
+      "\t\t\t.then(setData)",
+      "\t\t\t.catch((e) => e.name !== \"AbortError\" && setError(e))",
+      "\t\t\t.finally(() => setLoading(false));",
+      "\t\treturn () => ctrl.abort();",
+      "\t}, [url]);",
+      "",
+      "\treturn { data, loading, error };",
+      "}$0"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+# Ingress (precisa de um ingress controller no cluster, ex: ingress-nginx)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{_ask:Nome_}}
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: {{_ask:Host (ex: app.local)_}}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{_ask:Service_}}
+                port:
+                  number: 80

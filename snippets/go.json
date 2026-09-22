@@ -1,0 +1,55 @@
+{
+  "Handler HTTP": {
+    "prefix": "handler",
+    "description": "http.HandlerFunc que responde JSON",
+    "body": [
+      "func ${1:listar}(w http.ResponseWriter, r *http.Request) {",
+      "\t$0",
+      "\twriteJSON(w, http.StatusOK, ${2:dados})",
+      "}"
+    ]
+  },
+  "writeJSON": {
+    "prefix": "writejson",
+    "description": "Helper para responder JSON",
+    "body": [
+      "func writeJSON(w http.ResponseWriter, status int, v any) {",
+      "\tw.Header().Set(\"Content-Type\", \"application/json\")",
+      "\tw.WriteHeader(status)",
+      "\tjson.NewEncoder(w).Encode(v)",
+      "}"
+    ]
+  },
+  "Teste em tabela": {
+    "prefix": "ttest",
+    "description": "Teste table-driven com t.Run",
+    "body": [
+      "func Test${1:Nome}(t *testing.T) {",
+      "\ttests := []struct {",
+      "\t\tname string",
+      "\t\t${2:in   int}",
+      "\t\t${3:want int}",
+      "\t}{",
+      "\t\t{name: \"${4:caso}\"},",
+      "\t}",
+      "\tfor _, tt := range tests {",
+      "\t\tt.Run(tt.name, func(t *testing.T) {",
+      "\t\t\tgot := ${5:$1}(tt.in)",
+      "\t\t\tif got != tt.want {",
+      "\t\t\t\tt.Errorf(\"got %v, want %v\", got, tt.want)",
+      "\t\t\t}",
+      "\t\t})",
+      "\t}",
+      "}"
+    ]
+  },
+  "Erro com contexto": {
+    "prefix": "errw",
+    "description": "if err != nil { return fmt.Errorf(...: %w) }",
+    "body": [
+      "if err != nil {",
+      "\treturn ${1:nil, }fmt.Errorf(\"${2:contexto}: %w\", err)",
+      "}"
+    ]
+  }
+}
