@@ -1,0 +1,48 @@
+# Componente Angular standalone (ts + html + css + spec)
+# @no-header
+{{_ask:nome-em-kebab (ex: lista-tarefas)_}}(
+  {{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.ts: <<<EOF
+import { Component, input } from "@angular/core";
+
+@Component({
+  selector: "app-{{_ask:nome-em-kebab (ex: lista-tarefas)_}}",
+  standalone: true,
+  imports: [],
+  templateUrl: "./{{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.html",
+  styleUrl: "./{{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.css",
+})
+export class {{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component {
+  titulo = input("{{_ask:NomeDaClasse (ex: ListaTarefas)_}}");
+}
+EOF,
+  {{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.html: <<<EOF
+<section class="container">
+  <h2>{{ titulo() }}</h2>
+</section>
+EOF,
+  {{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.css: <<<EOF
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+EOF,
+  {{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component.spec.ts: <<<EOF
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { {{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component } from "./{{_ask:nome-em-kebab (ex: lista-tarefas)_}}.component";
+
+describe("{{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component", () => {
+  let fixture: ComponentFixture<{{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [{{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component] }).compileComponents();
+    fixture = TestBed.createComponent({{_ask:NomeDaClasse (ex: ListaTarefas)_}}Component);
+    fixture.detectChanges();
+  });
+
+  it("cria o componente", () => {
+    expect(fixture.componentInstance).toBeTruthy();
+  });
+});
+EOF
+)

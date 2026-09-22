@@ -1,0 +1,73 @@
+# Projeto Java 21 com Gradle (Kotlin DSL) + JUnit 5
+# Sem gradle instalado: rode "gradle wrapper" uma vez (ou use o <leader>rs)
+# @no-header
+{{_ask:Projeto_}}(
+  settings.gradle.kts: <<<EOF
+rootProject.name = "{{_ask:Projeto_}}"
+EOF,
+  build.gradle.kts: <<<EOF
+plugins {
+    application
+}
+
+group = "{{_ask:GroupId_}}"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation(platform("org.junit:junit-bom:5.11.0"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+application {
+    mainClass = "app.Main"
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+EOF,
+  .gitignore: <<<EOF
+build/
+.gradle/
+EOF,
+  src(
+    main(java(app(
+      Main.java: <<<EOF
+package app;
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Olá, {{_ask:Projeto_}}!");
+    }
+}
+EOF
+    ))),
+    test(java(app(
+      MainTest.java: <<<EOF
+package app;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class MainTest {
+    @Test
+    void funciona() {
+        assertTrue(true);
+    }
+}
+EOF
+    )))
+  )
+)

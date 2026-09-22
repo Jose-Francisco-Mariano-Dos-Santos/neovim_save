@@ -64,6 +64,127 @@ return {
   -- Fecha/renomeia tags HTML/JSX automaticamente (reativado para React/Angular/Svelte)
   { "windwp/nvim-ts-autotag", ft = { "html", "javascriptreact", "typescriptreact", "svelte", "vue", "htmlangular", "php", "blade", "xml" } },
 
+  -- Coleção de requisições HTTP (lua/custom/requests.lua) sobre o kulala
+  {
+    "folke/snacks.nvim",
+    keys = {
+      { "<leader>Ro", function() require("custom.requests").open() end, desc = "Coleção de Requisições (.http)" },
+      { "<leader>Ra", function() require("custom.requests").generate() end, desc = "Gerar Requisições das Rotas" },
+    },
+  },
+
+  -- Debug no navegador: F5 / <leader>dc num arquivo JS/TS/HTML/Svelte/Vue
+  -- abre o site no Chrome/Chromium (se instalado) ou no Firefox e para nos
+  -- breakpoints. O adaptador do Chrome já vem do extra lang.typescript.
+  {
+    "mason-org/mason.nvim",
+    opts = function(_, opts)
+      opts.ensure_installed = opts.ensure_installed or {}
+      table.insert(opts.ensure_installed, "firefox-debug-adapter")
+    end,
+  },
+  {
+    "mfussenegger/nvim-dap",
+    optional = true,
+    opts = function()
+      local dap = require("dap")
+      local browser = require("custom.browser")
+
+      if not dap.adapters.firefox then
+        dap.adapters.firefox = { type = "executable", command = "firefox-debug-adapter" }
+      end
+
+      local configs = {}
+      local chrome = browser.chrome()
+      if chrome then
+        vim.list_extend(configs, {
+          {
+            type = "pwa-chrome",
+            request = "launch",
+            name = "Chrome: abrir o site e depurar",
+            url = browser.ask_url,
+            webRoot = browser.web_root,
+            runtimeExecutable = chrome,
+            sourceMaps = true,
+            userDataDir = vim.fn.stdpath("cache") .. "/dap-chrome",
+          },
+          {
+            type = "pwa-chrome",
+            request = "attach",
+            name = "Chrome: anexar (porta 9222)",
+            port = 9222,
+            webRoot = browser.web_root,
+            sourceMaps = true,
+          },
+        })
+      end
+      if vim.fn.executable("firefox") == 1 then
+        table.insert(configs, {
+          type = "firefox",
+          request = "launch",
+          name = "Firefox: abrir o site e depurar",
+          url = browser.ask_url,
+          webRoot = browser.web_root,
+          firefoxExecutable = vim.fn.exepath("firefox"),
+          reAttach = true,
+          pathMappings = { { url = "webpack:///", path = "${workspaceFolder}/" } },
+        })
+      end
+
+      for _, ft in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact", "html", "svelte", "vue", "htmlangular" }) do
+        dap.configurations[ft] = dap.configurations[ft] or {}
+        vim.list_extend(dap.configurations[ft], configs)
+      end
+    end,
+  },
+
+  -- Cores: #hex, #abc e classes do Tailwind vêm do extra util.mini-hipatterns;
+  -- aqui somamos rgb()/rgba()/hsl()/hsla()
+  {
+    "nvim-mini/mini.hipatterns",
+    optional = true,
+    opts = function(_, opts)
+      local function group(hex)
+        return require("mini.hipatterns").compute_hex_color_group(hex, "bg")
+      end
+      local function clamp(n)
+        return math.max(0, math.min(255, math.floor(n + 0.5)))
+      end
+      local function hsl_to_hex(h, s, l)
+        h, s, l = (h % 360) / 360, s / 100, l / 100
+        local function f(p, q, t)
+          t = t % 1
+          if t < 1 / 6 then
+            return p + (q - p) * 6 * t
+          elseif t < 1 / 2 then
+            return q
+          elseif t < 2 / 3 then
+            return p + (q - p) * (2 / 3 - t) * 6
+          end
+          return p
+        end
+        local q = l < 0.5 and l * (1 + s) or l + s - l * s
+        local p = 2 * l - q
+        return ("#%02x%02x%02x"):format(clamp(f(p, q, h + 1 / 3) * 255), clamp(f(p, q, h) * 255), clamp(f(p, q, h - 1 / 3) * 255))
+      end
+      opts.highlighters = opts.highlighters or {}
+      opts.highlighters.rgb_color = {
+        pattern = "rgba?%(%s*%d+%s*[, ]%s*%d+%s*[, ]%s*%d+[^)]*%)",
+        group = function(_, match)
+          local r, g, b = match:match("(%d+)%s*[, ]%s*(%d+)%s*[, ]%s*(%d+)")
+          return group(("#%02x%02x%02x"):format(clamp(tonumber(r)), clamp(tonumber(g)), clamp(tonumber(b))))
+        end,
+      }
+      opts.highlighters.hsl_color = {
+        pattern = "hsla?%(%s*[%d.]+%a*%s*[, ]%s*[%d.]+%%%s*[, ]%s*[%d.]+%%[^)]*%)",
+        group = function(_, match)
+          local h, sat, l = match:match("([%d.]+)%a*%s*[, ]%s*([%d.]+)%%%s*[, ]%s*([%d.]+)%%")
+          return group(hsl_to_hex(tonumber(h), tonumber(sat), tonumber(l)))
+        end,
+      }
+    end,
+  },
+
   -- Laravel: parser Blade, só com PHP instalado (filetype em custom/setup.lua).
   -- Artisan fica em <leader>rs (tarefas).
   {

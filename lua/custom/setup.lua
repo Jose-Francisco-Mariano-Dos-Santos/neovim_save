@@ -9,10 +9,10 @@
 local api = vim.api
 
 ---------------------------------------------------------------
--- UI: noice substituído por ui2 + snacks (lua/custom/ui.lua)
+-- Busca: contador [atual/total] flutuando em cima do resultado
+-- (lua/custom/searchcount.lua)
 ---------------------------------------------------------------
-vim.o.winborder = "rounded"
-require("custom.ui").setup()
+require("custom.searchcount").setup()
 
 ---------------------------------------------------------------
 -- Tree-sitter: queries de injeção enxutas (ts/*.scm)
@@ -95,6 +95,10 @@ cmd("SnippetNew", function(o)
   end
 end, { range = true, desc = "Novo snippet (com range = seleção)" })
 cmd("Snippets", call("snippets", "list"), { desc = "Listar snippets personalizados" })
+
+cmd("DevCheck", call("devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
+cmd("Requests", call("requests", "open"), { desc = "Coleção de requisições HTTP" })
+cmd("RequestsFromRoutes", call("requests", "generate"), { desc = "Gerar requisições das rotas" })
 
 cmd("LiveServer", call("liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("LiveServerOpen", call("liveserver", "open"), { desc = "Abrir no navegador" })

@@ -266,15 +266,31 @@ M.projects = {
 ---------------------------------------------------------------
 local tmpbin = vim.fn.stdpath("cache") .. "/runner"
 
+local function out_path(f)
+  return tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
+end
+
+--- Compiladores de arquivo avulso (C/C++)
+M.compilers = {
+  cpp = { "g++", "-std=c++20", "-Wall", "-Wextra" },
+  c = { "gcc", "-std=c17", "-Wall", "-Wextra" },
+}
+M.sanitize_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=address,undefined" }
+
+local function compile_cmd(ft, f, flags)
+  local parts = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags)
+  local out = vim.fn.shellescape(out_path(f))
+  vim.list_extend(parts, { vim.fn.shellescape(f), "-o", out })
+  return table.concat(parts, " ") .. " && " .. out
+end
+
 ---@type table<string, fun(file:string):string>
 M.single = {
   cpp = function(f)
-    local out = tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
-    return ("g++ -std=c++20 -Wall -Wextra -g %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
+    return compile_cmd("cpp", f, { "-g" })
   end,
   c = function(f)
-    local out = tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
-    return ("gcc -std=c17 -Wall -Wextra -g %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
+    return compile_cmd("c", f, { "-g" })
   end,
   java = function(f)
     return "java " .. vim.fn.shellescape(f) -- single-file source launcher (JDK 11+)
@@ -362,6 +378,83 @@ end
 
 function M.run_file()
   M.exec(file_cmd())
+end
+
+--- Arquivo de entrada para o programa: <nome>.in, input.txt, in.txt ou entrada.txt
+--- (na pasta do arquivo). Sem nenhum, cria input.txt e abre ao lado.
+---@return string?
+function M.input_file(file, create)
+  local dir, name = vim.fs.dirname(file), vim.fn.fnamemodify(file, ":t:r")
+  for _, cand in ipairs({ name .. ".in", name .. ".txt", "input.txt", "in.txt", "entrada.txt" }) do
+    local path = dir .. "/" .. cand
+    if cand ~= vim.fn.fnamemodify(file, ":t") and exists(path) then
+      return path
+    end
+  end
+  if create then
+    local path = dir .. "/input.txt"
+    vim.cmd("vsplit " .. vim.fn.fnameescape(path))
+    vim.notify("Criei input.txt: preencha a entrada, salve e rode de novo (<leader>ri)", vim.log.levels.INFO, { title = "Runner" })
+  end
+end
+
+--- Executa o arquivo com a entrada vinda de um arquivo (stdin < input.txt)
+function M.run_file_input()
+  local file = vim.api.nvim_buf_get_name(0)
+  local cmd, cwd = file_cmd()
+  if not cmd or cmd:sub(1, 1) == ":" then
+    return M.exec(cmd, cwd)
+  end
+  local input = M.input_file(file, true)
+  if input then
+    M.exec(cmd .. " < " .. vim.fn.shellescape(input), cwd)
+  end
+end
+
+--- C/C++: compila com AddressSanitizer + UBSan (vazamentos, acesso inválido, overflow...)
+function M.run_file_sanitize()
+  local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
+  if not M.compilers[ft] or file == "" then
+    vim.notify("Sanitizers: só para arquivos C/C++", vim.log.levels.WARN, { title = "Runner" })
+    return
+  end
+  local cmd = compile_cmd(ft, file, M.sanitize_flags)
+  local input = M.input_file(file, false)
+  M.exec(cmd .. (input and (" < " .. vim.fn.shellescape(input)) or ""), vim.fs.dirname(file))
+end
+
+--- C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
+--- Usa input.txt (se existir) como entrada do programa.
+function M.debug_file()
+  local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
+  if not M.compilers[ft] or file == "" then
+    vim.notify("Debug do arquivo: só C/C++ (outras linguagens: <leader>dc)", vim.log.levels.WARN, { title = "Runner" })
+    return
+  end
+  pcall(vim.cmd, "silent! wall")
+  vim.fn.mkdir(tmpbin, "p")
+  local out = out_path(file)
+  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-g", "-O0", file, "-o", out })
+  vim.notify("Compilando para debug...", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
+  vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
+    if res.code ~= 0 then
+      vim.fn.setqflist({}, " ", { title = "Compilação", lines = vim.split(res.stderr or "", "\n", { trimempty = true }) })
+      vim.cmd("botright copen")
+      vim.notify("Erro de compilação (veja a quickfix)", vim.log.levels.ERROR, { title = "Runner", id = "runner_debug" })
+      return
+    end
+    vim.notify("Iniciando debugger", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
+    local input = M.input_file(file, false)
+    require("dap").run({
+      type = "codelldb",
+      request = "launch",
+      name = "Debug: " .. vim.fn.fnamemodify(file, ":t"),
+      program = out,
+      cwd = vim.fs.dirname(file),
+      stopOnEntry = false,
+      stdio = input and { input } or nil,
+    })
+  end))
 end
 
 function M.test_file()

@@ -60,8 +60,9 @@ local function to_camel(str)
 end
 
 -- {{_ask:Nome_}} -> pergunta UMA vez por nome distinto
+-- (o nome pode ter espaços/acentos/dicas: {{_ask:Módulo (ex: github.com/voce/api)_}})
 local function expand_asks(content)
-  return (content:gsub("{{_ask:([%w_%-]+)_}}", function(var_name)
+  return (content:gsub("{{_ask:([^\n{}]-)_}}", function(var_name)
     if named_var_cache[var_name] == nil then
       local ok_input, answer = pcall(vim.fn.input, "Valor para '" .. var_name .. "' (Enter = não definido): ")
       if not ok_input or answer == "" then
@@ -382,6 +383,20 @@ M.process_structure = process_structure
 ---@field file string
 ---@field kind "file"|"tree"
 
+--- Categorias extras que sobem no seletor para cada filetype
+M.ft_categories = {
+  typescriptreact = { "react", "node" },
+  javascriptreact = { "react", "node" },
+  typescript = { "node", "angular" },
+  javascript = { "node" },
+  htmlangular = { "angular" },
+  css = { "html" },
+  blade = { "php" },
+  dockerfile = { "docker" },
+  yaml = { "docker" },
+  c = { "cpp" },
+}
+
 ---@return TemplateItem[]
 function M.list()
   local items = {}
@@ -396,10 +411,14 @@ function M.list()
       }
     end
   end
-  -- categoria do filetype atual primeiro
+  -- categorias do filetype atual primeiro
   local ft = vim.bo.filetype
+  local first = { [ft] = true }
+  for _, cat in ipairs(M.ft_categories[ft] or {}) do
+    first[cat] = true
+  end
   table.sort(items, function(a, b)
-    local ra, rb = a.category == ft and 0 or 1, b.category == ft and 0 or 1
+    local ra, rb = first[a.category] and 0 or 1, first[b.category] and 0 or 1
     if ra ~= rb then
       return ra < rb
     end

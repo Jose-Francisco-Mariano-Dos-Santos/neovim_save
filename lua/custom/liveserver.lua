@@ -267,9 +267,10 @@ function M.url(file)
   return url
 end
 
-function M.start(root)
+---@param no_open? boolean não abrir o navegador (ex: o debugger abre o dele)
+function M.start(root, no_open)
   if M.server then
-    return M.open()
+    return not no_open and M.open() or nil
   end
   M.root = vim.fs.normalize(root or pick_root()):gsub("/$", "")
   for port = DEFAULT_PORT, DEFAULT_PORT + 20 do
@@ -295,7 +296,9 @@ function M.start(root)
     end,
   })
   vim.notify(("Live Server em http://localhost:%d\nRaiz: %s"):format(M.port, vim.fn.fnamemodify(M.root, ":~")), vim.log.levels.INFO, { title = "Live Server" })
-  M.open()
+  if not no_open then
+    M.open()
+  end
 end
 
 function M.stop()

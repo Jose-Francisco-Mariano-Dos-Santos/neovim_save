@@ -1,0 +1,94 @@
+# API REST em Node + Express + TypeScript (tsx watch no dev, vitest nos testes)
+# <leader>rr = npm run dev · <leader>Ra gera requisições das rotas
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}
+EOF,
+  .env: <<<EOF
+PORT=3000
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+dist/
+.env
+EOF,
+  src(
+    server.ts: <<<EOF
+import cors from "cors";
+import express from "express";
+import { router } from "./routes.js";
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(router);
+
+const port = Number(process.env.PORT ?? 3000);
+app.listen(port, () => console.log(`API em http://localhost:${port}`));
+EOF,
+    routes.ts: <<<EOF
+import { Router } from "express";
+
+export const router = Router();
+
+type Item = { id: number; nome: string };
+const itens: Item[] = [];
+
+router.get("/api/itens", (_req, res) => {
+  res.json(itens);
+});
+
+router.post("/api/itens", (req, res) => {
+  const item = { id: itens.length + 1, nome: req.body.nome };
+  itens.push(item);
+  res.status(201).json(item);
+});
+
+router.delete("/api/itens/:id", (req, res) => {
+  const i = itens.findIndex((it) => it.id === Number(req.params.id));
+  if (i >= 0) itens.splice(i, 1);
+  res.status(204).end();
+});
+EOF
+  ),
+  !npm install
+)

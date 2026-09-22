@@ -1,0 +1,41 @@
+# Componente React (TSX) + CSS Module + teste (Vitest + Testing Library)
+# @no-header
+{{_ask:Componente_}}(
+  {{_ask:Componente_}}.tsx: <<<EOF
+import styles from "./{{_ask:Componente_}}.module.css";
+
+type Props = {
+  titulo?: string;
+};
+
+export function {{_ask:Componente_}}({ titulo = "{{_ask:Componente_}}" }: Props) {
+  return (
+    <div className={styles.container}>
+      <h2>{titulo}</h2>
+    </div>
+  );
+}
+EOF,
+  {{_ask:Componente_}}.module.css: <<<EOF
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+EOF,
+  {{_ask:Componente_}}.test.tsx: <<<EOF
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { {{_ask:Componente_}} } from "./{{_ask:Componente_}}";
+
+describe("{{_ask:Componente_}}", () => {
+  it("mostra o título", () => {
+    render(<{{_ask:Componente_}} titulo="Olá" />);
+    expect(screen.getByText("Olá")).toBeDefined();
+  });
+});
+EOF,
+  index.ts: <<<EOF
+export { {{_ask:Componente_}} } from "./{{_ask:Componente_}}";
+EOF
+)

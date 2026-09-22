@@ -1,0 +1,83 @@
+# API REST em Go só com a biblioteca padrão (roteamento "GET /x" do Go 1.22+)
+# <leader>rr = go run . · <leader>rt = go test ./...
+# @no-header
+{{_ask:Projeto_}}(
+  go.mod: <<<EOF
+module {{_ask:Módulo (ex: github.com/voce/api)_}}
+
+go 1.22
+EOF,
+  main.go: <<<EOF
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+)
+
+type Item struct {
+	ID   int    `json:"id"`
+	Nome string `json:"nome"`
+}
+
+var itens = []Item{}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/itens", listar)
+	mux.HandleFunc("POST /api/itens", criar)
+
+	log.Println("API em http://localhost:8080")
+	log.Fatal(http.ListenAndServe(":8080", mux))
+}
+
+func listar(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(itens)
+}
+
+func criar(w http.ResponseWriter, r *http.Request) {
+	var it Item
+	if err := json.NewDecoder(r.Body).Decode(&it); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	it.ID = len(itens) + 1
+	itens = append(itens, it)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(it)
+}
+EOF,
+  main_test.go: <<<EOF
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestListar(t *testing.T) {
+	rec := httptest.NewRecorder()
+	listar(rec, httptest.NewRequest(http.MethodGet, "/api/itens", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+EOF,
+  Dockerfile: <<<EOF
+FROM golang:1.22-alpine AS build
+WORKDIR /src
+COPY go.mod ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o /app .
+
+FROM gcr.io/distroless/static
+COPY --from=build /app /app
+EXPOSE 8080
+ENTRYPOINT ["/app"]
+EOF
+)
