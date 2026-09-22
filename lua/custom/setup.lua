@@ -102,3 +102,13 @@ cmd("RequestsFromRoutes", call("requests", "generate"), { desc = "Gerar requisi�
 
 cmd("LiveServer", call("liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("LiveServerOpen", call("liveserver", "open"), { desc = "Abrir no navegador" })
+
+cmd("Servers", function(o)
+  require("custom.servers").open(o.args ~= "" and o.args or nil)
+end, {
+  nargs = "?",
+  complete = function()
+    return { "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall", "monitor", "editar" }
+  end,
+  desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",
+})

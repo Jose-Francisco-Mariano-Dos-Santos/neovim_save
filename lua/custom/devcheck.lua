@@ -223,6 +223,15 @@ M.groups = {
       { bin = "gcloud", why = "Google Cloud CLI", script = scripts.gcloud },
     },
   },
+  {
+    name = "Servidores e rede",
+    tools = {
+      { bin = "ss", why = "portas escutando (:Servers portas)", pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" } },
+      { bin = "ip", why = "interfaces, IPs e rotas (:Servers rede)", pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" } },
+      { bin = "ssh", why = "servidores remotos e túneis (<leader>kr/kt)", pkg = { apt = "openssh-client", dnf = "openssh-clients", pacman = "openssh", zypper = "openssh-clients" } },
+      { bin = "ufw", why = "firewall local (<leader>kf)", pkg = "ufw" },
+    },
+  },
 }
 
 ---------------------------------------------------------------

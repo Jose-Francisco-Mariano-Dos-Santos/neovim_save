@@ -45,6 +45,18 @@ local function cloud_keys()
     desc = "Trocar Contexto",
   })
   add("lazydocker", { "<leader>kD", term("lazydocker"), desc = "lazydocker" })
+  -- servidores e rede (lua/custom/servers.lua) — só ferramentas padrão do Linux
+  local function servers(section, desc, key)
+    keys[#keys + 1] = { key, function() require("custom.servers").open(section) end, desc = desc }
+  end
+  servers(nil, "Servidores e Rede (menu)", "<leader>ks")
+  servers("portas", "Portas Locais", "<leader>kp")
+  servers("rede", "Rede Local (IPs, DNS, IP público)", "<leader>kn")
+  servers("remoto", "Servidores SSH", "<leader>kr")
+  servers("checks", "Checagens e Monitor", "<leader>km")
+  servers("tuneis", "Túneis SSH", "<leader>kt")
+  servers("servicos", "Serviços Locais (systemd)", "<leader>kS")
+  servers("firewall", "Firewall Local (ufw)", "<leader>kf")
   return keys
 end
 
@@ -54,7 +66,7 @@ return {
     opts = {
       spec = {
         { "<leader>r", group = "+Run/Build" },
-        { "<leader>k", group = "+Cloud/K8s", cond = has("kubectl") or has("docker") },
+        { "<leader>k", group = "+Cloud/Servidores" },
       },
     },
   },
