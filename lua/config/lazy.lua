@@ -24,7 +24,8 @@ require("lazy").setup({
   defaults = {
     -- By default, only LazyVim plugins will be lazy-loaded. Your custom plugins will load during startup.
     -- If you know what you're doing, you can set this to `true` to have all your custom plugins lazy-loaded by default.
-    lazy = false,
+    -- Seguro aqui: todo plugin próprio em lua/plugins já declara event/cmd/keys.
+    lazy = true,
     -- It's recommended to leave version=false for now, since a lot the plugin that support versioning,
     -- have outdated releases, which may break your Neovim install.
     version = false, -- always use the latest git commit
@@ -34,6 +35,7 @@ require("lazy").setup({
   checker = {
     enabled = true, -- check for plugin updates periodically
     notify = false, -- notify on update
+    frequency = 86400, -- checa 1x por dia (padrão: a cada 1h)
   }, -- automatically check for plugin updates
   performance = {
     rtp = {
@@ -42,7 +44,7 @@ require("lazy").setup({
         "gzip",
         -- "matchit",
         -- "matchparen",
-        -- "netrwPlugin",
+        "netrwPlugin", -- snacks.explorer já substitui o netrw (replace_netrw)
         "tarPlugin",
         "tohtml",
         "tutor",
