@@ -346,6 +346,21 @@ local function describe(root)
   return st.build_type .. (st.kit and (" · " .. st.kit.name) or "")
 end
 
+--- Para a statusline: "󱌢 alvo · Debug" quando o buffer está num projeto CMake.
+--- A raiz fica guardada no buffer (não refaz a busca a cada redesenho).
+function M.status()
+  local buf = vim.api.nvim_get_current_buf()
+  local root = vim.b[buf].custom_cmake_root
+  if root == nil then
+    root = M.root(buf) or false
+    vim.b[buf].custom_cmake_root = root
+  end
+  if not root then
+    return ""
+  end
+  return ("󱌢 %s · %s"):format(M.state(root).target or "sem alvo", describe(root))
+end
+
 --- Configura se preciso (ou se `force`) e chama `cb` quando estiver pronto
 function M.ensure(root, force, cb)
   if not force and not needs_configure(root) then

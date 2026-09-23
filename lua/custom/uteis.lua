@@ -37,13 +37,13 @@ local function get_author_config()
   return author_config_cache
 end
 
--- Execução síncrona simples (para checagens rápidas/bloqueantes)
-local function run_sync(cmd, cwd)
-  if cwd and cwd ~= "" then
-    cmd = "cd " .. vim.fn.shellescape(cwd) .. " && " .. cmd
-  end
-  local output = vim.fn.system(cmd)
-  return vim.v.shell_error == 0, output
+-- Comando de shell em segundo plano (não trava o editor): cb(ok, saída)
+local function run_bg(cmd, cb)
+  vim.system({ "sh", "-c", cmd }, { text = true }, function(res)
+    vim.schedule(function()
+      cb(res.code == 0, res.stdout or "")
+    end)
+  end)
 end
 
 -- Execução assíncrona (não trava o editor), notifica ao terminar.
@@ -84,42 +84,53 @@ end
 ---------------------------------------------------------------
 -- 1) Verificação de dependências (binários / pacotes / plugins)
 ---------------------------------------------------------------
+-- Cada verificador chama done(ok, mensagem); os que rodam comandos
+-- (npm, pip, cargo, dpkg) rodam em segundo plano.
 local dependency_checkers = {
-  bin = function(name)
+  bin = function(name, done)
     local found = vim.fn.executable(name) == 1
-    return found, "binário '" .. name .. "' " .. (found and "encontrado" or "NÃO encontrado") .. " no PATH"
+    done(found, "binário '" .. name .. "' " .. (found and "encontrado" or "NÃO encontrado") .. " no PATH")
   end,
-  npm = function(name)
-    local ok = run_sync("npm ls " .. vim.fn.shellescape(name) .. " --depth=0")
-      or run_sync("npm ls -g " .. vim.fn.shellescape(name) .. " --depth=0")
-    return ok, "pacote npm '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado")
+  npm = function(name, done)
+    local arg = vim.fn.shellescape(name)
+    run_bg("npm ls " .. arg .. " --depth=0 || npm ls -g " .. arg .. " --depth=0", function(ok)
+      done(ok, "pacote npm '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado"))
+    end)
   end,
-  pip = function(name)
-    local ok = run_sync("python3 -m pip show " .. vim.fn.shellescape(name))
-    return ok, "pacote pip '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado")
+  pip = function(name, done)
+    run_bg("python3 -m pip show " .. vim.fn.shellescape(name), function(ok)
+      done(ok, "pacote pip '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado"))
+    end)
   end,
-  cargo = function(name)
-    local ok, out = run_sync("cargo install --list")
-    local found = ok and out:find(name, 1, true) ~= nil
-    return found, "crate '" .. name .. "' " .. (found and "instalado via cargo install" or "não encontrado em 'cargo install --list'")
+  cargo = function(name, done)
+    run_bg("cargo install --list", function(ok, out)
+      local found = ok and out:find(name, 1, true) ~= nil
+      done(found, "crate '" .. name .. "' " .. (found and "instalado via cargo install" or "não encontrado em 'cargo install --list'"))
+    end)
   end,
-  apt = function(name)
-    local ok = run_sync("dpkg -s " .. vim.fn.shellescape(name))
-    return ok, "pacote apt '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado")
+  apt = function(name, done)
+    run_bg("dpkg -s " .. vim.fn.shellescape(name), function(ok)
+      done(ok, "pacote apt '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado"))
+    end)
   end,
-  plugin = function(name)
+  plugin = function(name, done)
     local ok = pcall(require, name)
-    return ok, "módulo lua '" .. name .. "' " .. (ok and "carregável" or "NÃO encontrado")
+    done(ok, "módulo lua '" .. name .. "' " .. (ok and "carregável" or "NÃO encontrado"))
   end,
 }
 
--- spec no formato "tipo:nome" — ex: "bin:git", "npm:axios", "pip:requests"
-local function check_dependency(spec)
+-- spec no formato "tipo:nome" — ex: "bin:git", "npm:axios", "pip:requests".
+-- Sem `cb`, só mostra o resultado numa notificação.
+---@param cb? fun(ok: boolean, msg: string)
+local function check_dependency(spec, cb)
+  cb = cb or function(ok, msg)
+    vim.notify(msg, ok and vim.log.levels.INFO or vim.log.levels.WARN)
+  end
   local kind, name = spec:match("^([%w_]+):(.+)$")
   if not kind or not dependency_checkers[kind] then
-    return false, "tipo de verificação desconhecido: '" .. spec .. "' (use bin:, npm:, pip:, cargo:, apt: ou plugin:)"
+    return cb(false, "tipo de verificação desconhecido: '" .. spec .. "' (use bin:, npm:, pip:, cargo:, apt: ou plugin:)")
   end
-  return dependency_checkers[kind](name)
+  dependency_checkers[kind](name, cb)
 end
 
 local function prompt_check_dependency()
@@ -127,8 +138,7 @@ local function prompt_check_dependency()
   if spec == "" then
     return
   end
-  local ok, msg = check_dependency(spec)
-  vim.notify(msg, ok and vim.log.levels.INFO or vim.log.levels.WARN)
+  check_dependency(spec)
 end
 
 ---------------------------------------------------------------

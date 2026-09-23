@@ -1,6 +1,6 @@
 -- CMake sem plugin: lua/custom/cmake.lua (substitui o cmake-tools.nvim,
 -- desativado em lua/plugins/disable.lua). O extra lang.cmake continua ativo
--- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt.
+-- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt. Grupo do which-key: plugins/ui.lua.
 local function cmake(key, fn, desc)
   return {
     "<leader>m" .. key,
@@ -22,10 +22,6 @@ local function runner(key, fn, desc)
 end
 
 return {
-  {
-    "folke/which-key.nvim",
-    opts = { spec = { { "<leader>m", group = "+CMake", cond = vim.fn.executable("cmake") == 1 } } },
-  },
   {
     "folke/snacks.nvim",
     keys = {

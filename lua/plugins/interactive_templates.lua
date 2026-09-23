@@ -9,16 +9,6 @@ end
 
 return {
   {
-    "folke/which-key.nvim",
-    opts = {
-      spec = {
-        { "<leader>T", group = "+Templates/Snippets" },
-        { "<leader>U", group = "+Uteis" },
-        { "<leader>Uc", group = "Compactar" },
-      },
-    },
-  },
-  {
     "folke/snacks.nvim",
     keys = {
       -- Templates (não dependem de arquivo base)

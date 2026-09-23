@@ -27,7 +27,8 @@ function M.show()
   local cursor = api.nvim_win_get_cursor(0)
   -- Só mostra se o cursor está mesmo no início de um resultado
   -- (evita falsos positivos como "fn", "tN"...)
-  local ok, match = pcall(vim.fn.searchpos, vim.fn.getreg("/"), "cnW")
+  -- timeout de 100ms: em arquivo gigante (log, JSON minificado) não trava
+  local ok, match = pcall(vim.fn.searchpos, vim.fn.getreg("/"), "cnW", 0, 100)
   if not ok or match[1] ~= cursor[1] or match[2] ~= cursor[2] + 1 then
     return M.close()
   end

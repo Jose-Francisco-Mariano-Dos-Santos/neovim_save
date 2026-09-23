@@ -9,11 +9,6 @@ local function live(fn)
 end
 
 return {
-  {
-    "folke/which-key.nvim",
-    opts = { spec = { { "<leader>W", group = "+Web" } } },
-  },
-
   -- Live Server (lua/custom/liveserver.lua) — carregado só ao usar
   {
     "folke/snacks.nvim",
@@ -73,8 +68,16 @@ return {
     },
   },
 
-  -- Fecha/renomeia tags HTML/JSX automaticamente (reativado para React/Angular/Svelte)
-  { "windwp/nvim-ts-autotag", ft = { "html", "javascriptreact", "typescriptreact", "svelte", "vue", "htmlangular", "php", "blade", "xml" } },
+  -- Fecha/renomeia tags HTML/JSX automaticamente (reativado para React/Angular/Svelte).
+  -- `event` vazio: o LazyVim carrega no LazyFile (todo arquivo) e o lazy.nvim
+  -- SOMA event + ft; assim ele só carrega nestes filetypes.
+  {
+    "windwp/nvim-ts-autotag",
+    event = function()
+      return {}
+    end,
+    ft = { "html", "javascriptreact", "typescriptreact", "svelte", "vue", "htmlangular", "php", "blade", "xml" },
+  },
 
   -- Coleção de requisições HTTP (lua/custom/requests.lua) sobre o kulala
   {
@@ -91,8 +94,10 @@ return {
   {
     "mason-org/mason.nvim",
     opts = function(_, opts)
-      opts.ensure_installed = opts.ensure_installed or {}
-      table.insert(opts.ensure_installed, "firefox-debug-adapter")
+      if vim.fn.executable("firefox") == 1 then
+        opts.ensure_installed = opts.ensure_installed or {}
+        table.insert(opts.ensure_installed, "firefox-debug-adapter")
+      end
     end,
   },
   {

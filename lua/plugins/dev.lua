@@ -61,16 +61,6 @@ local function cloud_keys()
 end
 
 return {
-  {
-    "folke/which-key.nvim",
-    opts = {
-      spec = {
-        { "<leader>r", group = "+Run/Build" },
-        { "<leader>k", group = "+Cloud/Servidores" },
-      },
-    },
-  },
-
   -- Runner (lua/custom/runner.lua)
   {
     "folke/snacks.nvim",

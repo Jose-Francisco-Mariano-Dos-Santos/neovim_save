@@ -286,8 +286,7 @@ local function process_structure(input, base_path)
       i = i + 1
       local spec = parse_until_delim()
       if spec ~= "" then
-        local ok, msg = uteis.check_dependency(spec)
-        vim.notify(msg, ok and vim.log.levels.INFO or vim.log.levels.WARN)
+        uteis.check_dependency(spec) -- em segundo plano; avisa numa notificação
       end
       return
     end

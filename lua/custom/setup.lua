@@ -17,6 +17,7 @@ require("custom.searchcount").setup()
 ---------------------------------------------------------------
 -- Tree-sitter: queries de injeção enxutas (ts/*.scm)
 -- Compilar as originais custa ~180ms no C++ e ~300ms em JS/TS/TSX.
+-- No C++ também enxuga os highlights (ver slim_cpp_highlights).
 -- Para restaurar as originais: apague este bloco.
 ---------------------------------------------------------------
 do
@@ -39,6 +40,38 @@ do
     tsx = { "ecma_injections.scm", "queries/jsx/injections.scm" },
   }
 
+  --- Highlights de C++ sem os padrões `a::b::c::f()` aninhados: são 9 padrões
+  --- que custam ~280ms dos ~650ms da query. Esses nomes continuam coloridos
+  --- pelo clangd (semantic tokens) assim que ele sobe.
+  --- Para restaurar a query original: apague a chamada slim_cpp_highlights().
+  local function slim_cpp_highlights()
+    local text = {}
+    for _, file in ipairs(vim.treesitter.query.get_files("cpp", "highlights")) do
+      local s = read(file)
+      if not s then
+        return
+      end
+      text[#text + 1] = s:gsub("; inherits:[^\n]*\n", "")
+    end
+    -- um padrão por bloco: começa em "(" ou "[" na coluna 0
+    local keep, cur = {}, {}
+    local function flush()
+      local chunk = table.concat(cur, "\n")
+      if select(2, chunk:gsub("%(qualified_identifier", "")) < 2 then
+        keep[#keep + 1] = chunk
+      end
+      cur = {}
+    end
+    for line in table.concat(text, "\n"):gmatch("[^\n]*") do
+      if line:match("^[%(%[]") and #cur > 0 then
+        flush()
+      end
+      cur[#cur + 1] = line
+    end
+    flush()
+    pcall(vim.treesitter.query.set, "cpp", "highlights", table.concat(keep, "\n"))
+  end
+
   -- Registrado antes do autocmd do nvim-treesitter, então roda primeiro.
   api.nvim_create_autocmd("FileType", {
     group = api.nvim_create_augroup("custom_ts_queries", { clear = true }),
@@ -50,6 +83,9 @@ do
         return
       end
       overrides[lang] = nil
+      if lang == "cpp" then
+        slim_cpp_highlights()
+      end
       local parts = {}
       for _, file in ipairs(files) do
         local text = file:find("/") and read(api.nvim_get_runtime_file(file, false)[1]) or read(ts_dir .. file)
@@ -61,6 +97,28 @@ do
       vim.treesitter.query.set(lang, "injections", table.concat(parts, "\n"))
     end,
   })
+end
+
+---------------------------------------------------------------
+-- Tree-sitter: "existe a query X?" sem compilar a query.
+-- O LazyVim compila indents/folds/textobjects só para saber se existem
+-- (~500ms em C++, ~340ms em TSX), travando o editor logo após abrir o
+-- arquivo. Aqui basta o arquivo existir; a compilação fica para o 1º uso
+-- (]f, indentação, dobras). Para voltar ao original: apague este bloco.
+---------------------------------------------------------------
+do
+  local ok, ts = pcall(function()
+    return rawget(_G, "LazyVim") and LazyVim.treesitter
+  end)
+  if ok and type(ts) == "table" and ts.have_query and ts._queries then
+    ts.have_query = function(lang, query)
+      local key = lang .. ":" .. query
+      if ts._queries[key] == nil then
+        ts._queries[key] = #vim.treesitter.query.get_files(lang, query) > 0
+      end
+      return ts._queries[key]
+    end
+  end
 end
 
 ---------------------------------------------------------------
