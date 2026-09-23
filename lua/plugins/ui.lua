@@ -89,7 +89,7 @@ return {
     opts = function(_, opts)
       local dash = require("custom.dashboard")
       opts.dashboard = opts.dashboard or {}
-      opts.dashboard.width = 59 -- mesma largura do cabeçalho: menu e desenho alinhados
+      opts.dashboard.width = 59 -- mesma largura do nome: menu e desenho centralizados juntos
       opts.dashboard.preset = opts.dashboard.preset or {}
       opts.dashboard.preset.keys = dash.keys()
       opts.dashboard.sections = {

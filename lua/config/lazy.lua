@@ -52,6 +52,10 @@ require("lazy").setup({
   },
   install = { colorscheme = { "tokyonight", "habamax" } },
   change_detection = { notify = false }, -- sem popup ao salvar a config
+  -- Nenhum plugin usa luarocks: desligado evita o erro do :checkhealth e o
+  -- download/compilação do hererocks. Se um plugin futuro exigir rocks,
+  -- apague esta linha (o lazy instala o hererocks sozinho).
+  rocks = { enabled = false },
   checker = {
     enabled = true, -- check for plugin updates periodically
     notify = false, -- notify on update

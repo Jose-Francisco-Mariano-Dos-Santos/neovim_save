@@ -1,17 +1,17 @@
 ------------------------------------------------------------------
--- Tela inicial (snacks.dashboard): nome entre dois robôs, uma fileira
+-- Tela inicial (snacks.dashboard): apelido (Draedon) entre dois robôs, uma fileira
 -- de plantinhas em vaso embaixo e o menu em português.
 -- Todas as linhas do cabeçalho têm a mesma largura (centralizam juntas).
 ------------------------------------------------------------------
 local M = {}
 
 local name = {
-  "     ██╗███████╗███╗   ███╗███████╗",
-  "     ██║██╔════╝████╗ ████║██╔════╝",
-  "     ██║█████╗  ██╔████╔██║███████╗",
-  "██   ██║██╔══╝  ██║╚██╔╝██║╚════██║",
-  "╚█████╔╝██║     ██║ ╚═╝ ██║███████║",
-  " ╚════╝ ╚═╝     ╚═╝     ╚═╝╚══════╝",
+  "██████╗ ██████╗  █████╗ ███████╗██████╗  ██████╗ ███╗   ██╗",
+  "██╔══██╗██╔══██╗██╔══██╗██╔════╝██╔══██╗██╔═══██╗████╗  ██║",
+  "██║  ██║██████╔╝███████║█████╗  ██║  ██║██║   ██║██╔██╗ ██║",
+  "██║  ██║██╔══██╗██╔══██║██╔══╝  ██║  ██║██║   ██║██║╚██╗██║",
+  "██████╔╝██║  ██║██║  ██║███████╗██████╔╝╚██████╔╝██║ ╚████║",
+  "╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚═════╝  ╚═════╝ ╚═╝  ╚═══╝",
 }
 
 local robot_left = {
@@ -45,18 +45,20 @@ function M.header()
     wn = math.max(wn, vim.api.nvim_strwidth(l))
   end
   local width = wl * 2 + #GAP * 2 + wn
+  -- terminal estreito: sem os robôs, para o nome não ser cortado
+  local robots = vim.o.columns >= width + 2
+  if not robots then
+    width = wn
+  end
   local items = {}
   for i = 1, #name do
-    items[#items + 1] = {
-      align = "center",
-      text = {
-        { pad(robot_left[i], wl), hl = "Special" },
-        { GAP },
-        { pad(name[i], wn), hl = "SnacksDashboardHeader" },
-        { GAP },
-        { pad(robot_right[i], wl), hl = "Special" },
-      },
-    }
+    local text = { { pad(name[i], wn), hl = "SnacksDashboardHeader" } }
+    if robots then
+      table.insert(text, 1, { pad(robot_left[i], wl), hl = "Special" })
+      table.insert(text, 2, { GAP })
+      vim.list_extend(text, { { GAP }, { pad(robot_right[i], wl), hl = "Special" } })
+    end
+    items[#items + 1] = { align = "center", text = text }
   end
   -- plantinhas: vasos alternando folhagem e flor, centralizados na largura
   local tops, pots = {}, {}
