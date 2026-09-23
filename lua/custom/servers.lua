@@ -9,6 +9,7 @@
 --   :Servers            menu principal
 --   :Servers portas | rede | remoto | checks | tuneis | servicos | docker | firewall | monitor
 --   :Servers preparar | deploy | stack | vps    (lua/custom/deploy.lua)
+--   :Servers painel | exportar | importar
 --
 -- Dados (FORA do git, contêm IPs): stdpath("data")/servers.json
 --   {
@@ -1175,6 +1176,114 @@ function M.remote()
 end
 
 ---------------------------------------------------------------
+-- Exportar / importar (levar os servidores para outra máquina)
+---------------------------------------------------------------
+--- troca IPs públicos por "IP" (mantém 127.0.0.1 e 0.0.0.0), inclusive no formato do sslip.io
+local function strip_ips(v)
+  if type(v) == "string" then
+    v = v:gsub("(%d+)%.(%d+)%.(%d+)%.(%d+)", function(...)
+      local ip = table.concat({ ... }, ".")
+      return (ip == "127.0.0.1" or ip == "0.0.0.0") and ip or "IP"
+    end)
+    return (v:gsub("%d+%-%d+%-%d+%-%d+%.sslip%.io", "IP.sslip.io"))
+  elseif type(v) == "table" then
+    local out = {}
+    for k, x in pairs(v) do
+      out[k] = strip_ips(x)
+    end
+    return out
+  end
+  return v
+end
+
+--- Exporta servers.json para um arquivo (com ou sem os IPs)
+function M.export()
+  vim.ui.select({
+    { false, "Sem IPs (modelo para compartilhar: nomes, usuários, deploys e checagens)" },
+    { true, "Completo (com IPs — só para outra máquina SUA; não publique)" },
+  }, {
+    prompt = "Exportar servidores",
+    format_item = function(x)
+      return x[2]
+    end,
+  }, function(choice)
+    if not choice then
+      return
+    end
+    vim.ui.input({ prompt = "Salvar em: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" }, function(path)
+      if not path or path == "" then
+        return
+      end
+      local data = M.load()
+      if not choice[1] then
+        data = strip_ips(data)
+      end
+      data.exportado = { em = os.date("%Y-%m-%d %H:%M"), com_ips = choice[1] }
+      local f = io.open(vim.fn.expand(path), "w")
+      if not f then
+        return notify("Não consegui gravar em " .. path, vim.log.levels.ERROR)
+      end
+      f:write(vim.json.encode(data))
+      f:close()
+      notify(("Exportado para %s (%d servidor(es), %d deploy(s))%s"):format(path, #data.servers, #data.deploys, choice[1] and " — contém IPs" or " — sem IPs"))
+    end)
+  end)
+end
+
+--- Importa um arquivo exportado, somando ao que já existe (não sobrescreve nada)
+function M.import()
+  vim.ui.input({ prompt = "Arquivo exportado: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" }, function(path)
+    if not path or path == "" then
+      return
+    end
+    local f = io.open(vim.fn.expand(path), "r")
+    if not f then
+      return notify("Arquivo não encontrado: " .. path, vim.log.levels.ERROR)
+    end
+    local ok, incoming = pcall(vim.json.decode, f:read("*a"))
+    f:close()
+    if not ok or type(incoming) ~= "table" then
+      return notify("Arquivo inválido (não é um JSON exportado)", vim.log.levels.ERROR)
+    end
+    local data = M.load()
+    -- chave de identidade de cada tipo de item: igual = já existe, é pulado
+    local ids = {
+      servers = function(x) return x.name end,
+      checks = function(x) return x.target end,
+      tunnels = function(x) return (x.server or "") .. ":" .. tostring(x["local"]) end,
+      deploys = function(x) return (x.name or "") .. "@" .. (x.server or "") end,
+      stacks = function(x) return x.server end,
+    }
+    local added, skipped, fill = {}, 0, {}
+    for kind, id in pairs(ids) do
+      local have = {}
+      for _, x in ipairs(data[kind]) do
+        have[id(x)] = true
+      end
+      added[kind] = 0
+      for _, x in ipairs(incoming[kind] or {}) do
+        if have[id(x)] then
+          skipped = skipped + 1
+        else
+          table.insert(data[kind], x)
+          added[kind] = added[kind] + 1
+          if kind == "servers" and (x.host == nil or x.host == "" or x.host == "IP") then
+            fill[#fill + 1] = x.name
+          end
+        end
+      end
+    end
+    M.save(data)
+    local msg = ("Importado: %d servidor(es), %d deploy(s), %d checagem(ns), %d túnel(is); %d já existiam (mantidos)"):format(
+      added.servers, added.deploys, added.checks, added.tunnels, skipped)
+    if #fill > 0 then
+      msg = msg .. "\nPreencha o IP de: " .. table.concat(fill, ", ") .. " (:Servers editar)"
+    end
+    notify(msg, #fill > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
+  end)
+end
+
+---------------------------------------------------------------
 -- Menu principal
 ---------------------------------------------------------------
 M.sections = {
@@ -1193,6 +1302,8 @@ M.sections = {
   { "vps", "Criar VPS na Oracle Cloud (Free Tier)", function() require("custom.deploy").oci_create() end },
   { "monitor", "Ligar/desligar monitor", M.monitor_toggle },
   { "editar", "Editar servers.json", function() vim.cmd.edit(vim.fn.fnameescape(M.config.file)) end },
+  { "exportar", "Exportar servidores (levar para outra máquina)", M.export },
+  { "importar", "Importar servidores de um arquivo exportado", M.import },
 }
 
 function M.open(section)

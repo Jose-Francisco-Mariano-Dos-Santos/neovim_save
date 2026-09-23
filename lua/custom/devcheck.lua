@@ -115,6 +115,27 @@ local function has_nerd_font()
   return out:find("Nerd Font") and "Nerd Font" or nil
 end
 
+--- GitHub por SSH: a porta 22 costuma ser bloqueada em redes de empresa,
+--- faculdade e alguns provedores. Só verifica; a correção (porta 443) fica
+--- explicada no README (seção 1.6) — nada é alterado sozinho.
+local function github_ssh()
+  local cfg = io.open(vim.fn.expand("~/.ssh/config"), "r")
+  if cfg then
+    local text = cfg:read("*a")
+    cfg:close()
+    if text:find("ssh%.github%.com") then
+      return "via porta 443"
+    end
+  end
+  if vim.fn.executable("timeout") == 0 or vim.fn.executable("bash") == 0 then
+    return nil
+  end
+  local ok, res = pcall(function()
+    return vim.system({ "timeout", "3", "bash", "-c", "exec 3<>/dev/tcp/github.com/22" }):wait()
+  end)
+  return ok and res.code == 0 and "porta 22 ok" or nil
+end
+
 local function has_venv()
   if vim.fn.executable("python3") == 0 then
     return nil
@@ -234,6 +255,11 @@ M.groups = {
       { bin = "ufw", why = "firewall local (<leader>kf)", pkg = "ufw" },
       { bin = "rsync", why = "deploy de projetos para servidores (<leader>kw)", pkg = "rsync" },
       { bin = "oci", why = "Oracle Cloud: criar VPS e abrir portas pelo Neovim (<leader>kv)", script = scripts.oci },
+      {
+        check = github_ssh,
+        label = "GitHub SSH",
+        why = "git push por SSH — porta 22 bloqueada nesta rede? use a 443 (README, seção 1.6)",
+      },
     },
   },
 }

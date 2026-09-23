@@ -168,7 +168,7 @@ end, {
   complete = function()
     return {
       "painel", "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
-      "preparar", "deploy", "stack", "vps", "monitor", "editar",
+      "preparar", "deploy", "stack", "vps", "monitor", "editar", "exportar", "importar",
     }
   end,
   desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",

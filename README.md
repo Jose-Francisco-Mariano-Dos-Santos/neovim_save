@@ -14,7 +14,7 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 
 ## Índice
 
-1. [Instalação numa máquina nova](#1-instalação-numa-máquina-nova)
+1. [Instalação numa máquina nova](#1-instalação-numa-máquina-nova) · [portabilidade](#16-portabilidade-levar-para-outra-máquina-ou-compartilhar)
 2. [Primeiros passos e onde fica cada coisa](#2-primeiros-passos-e-onde-fica-cada-coisa)
 3. [Interface: which-key, dashboard, tema, barra de status](#3-interface)
 4. [Plugins desligados e seus substitutos](#4-plugins-desligados-e-seus-substitutos)
@@ -86,6 +86,42 @@ Depois, `:checkhealth` mostra se algo ficou faltando.
 ### 1.5 Terminal e fonte
 - **Fonte:** use uma **Nerd Font** (o DevCheck instala a *JetBrainsMono Nerd Font*) e escolha-a nas preferências do terminal. Sem ela, os ícones viram quadrados.
 - **Tema:** é transparente e usa o fundo do terminal. Um terminal com fundo escuro, ou com imagem/blur, fica melhor.
+
+### 1.6 Portabilidade: levar para outra máquina ou compartilhar
+**Tudo o que a configuração precisa para funcionar está no repositório ou é instalado sozinho.** Nada precisa ser copiado à mão de fora de `~/.config/nvim`.
+
+| Parte | Onde fica | Como chega numa máquina nova |
+|---|---|---|
+| Configuração (Lua, templates, snippets, consultas) | este repositório | `git clone` |
+| Plugins (versões exatas) | `lazy-lock.json` (no repositório) | baixados na 1ª abertura (`:Lazy restore` volta às versões do lock) |
+| LSPs, formatadores, parsers | Mason / tree-sitter | instalados na 1ª abertura |
+| Programas do sistema (compiladores, rg, lazygit, Nerd Font, rsync, oci…) | fora do repositório | **DevCheck** instala: `nvim -l ~/.config/nvim/lua/custom/devcheck.lua` |
+| Neovim extraído em `/opt` | fora do repositório | **opcional** (só acelera a abertura): seção 1.1 |
+
+**Dados pessoais** ficam fora do repositório **de propósito** e não são necessários para a config funcionar:
+
+| Dado | Onde | Para levar |
+|---|---|---|
+| Servidores, checagens, túneis, deploys | `~/.local/share/nvim/servers.json` | `:Servers exportar` → `:Servers importar` (abaixo) |
+| Alvo/tipo de build por projeto CMake | `~/.local/state/nvim/cmake.json` | não precisa (é refeito ao usar `<leader>m`) |
+| Senhas dos servidores | `~/stack/.env` e `~/apps/*/.env` **no servidor** | ficam lá; nada a levar |
+
+**Exportar / importar servidores:**
+- `:Servers exportar` (ou `m` no Painel → Exportar) oferece duas opções:
+  - **Sem IPs:** modelo para compartilhar. Mantém nomes, usuários, deploys e checagens; troca os IPs por `IP`.
+  - **Completo:** com IPs, para levar para **outra máquina sua**. Não publique esse arquivo.
+- `:Servers importar` soma o arquivo ao que já existe. **Nunca sobrescreve**: itens com o mesmo nome são mantidos como estão. No fim, avisa quais servidores estão sem IP (`:Servers editar` para preencher).
+
+**GitHub bloqueando a porta 22 (git push/pull por SSH):** algumas redes (empresa, faculdade, Wi-Fi público) bloqueiam o SSH na porta 22. O `:DevCheck` mostra **"✗ GitHub SSH"** quando isso acontece. Isso não afeta o Neovim, só o `git push`. O GitHub aceita o mesmo SSH, com a mesma chave, na porta 443. Adicione ao **`~/.ssh/config`** da máquina (fora do repositório, porque depende da rede e não da config):
+
+```text
+Host github.com
+  Hostname ssh.github.com
+  Port 443
+```
+
+Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authenticated"). Para um push avulso, sem mexer em nada:
+`git push ssh://git@ssh.github.com:443/josemariano12/neovim_save.git main`.
 
 ---
 
@@ -915,7 +951,7 @@ Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para qu
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
 | **Back-end** | php, composer, go, psql, mysql, sqlite3 |
 | **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
-| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci |
+| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci, **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
 **Para acrescentar uma ferramenta**, adicione em `M.groups`: `bin`, `why`, e `pkg` e/ou `script`.
 
@@ -958,7 +994,7 @@ Nada disto vai para o GitHub:
 | No servidor: `~/stack/.env` | senhas do Postgres/Redis e token do Cloudflare |
 | No servidor: `~/apps/<app>/.env` | variáveis de produção de cada app |
 
-O `servers.json` tem **uma entrada por linha** e pode ser editado à mão: `:Servers editar`. **Faça backup dele** se trocar de máquina.
+O `servers.json` tem **uma entrada por linha** e pode ser editado à mão: `:Servers editar`. Para levar para outra máquina: `:Servers exportar` / `:Servers importar` ([seção 1.6](#16-portabilidade-levar-para-outra-máquina-ou-compartilhar)).
 
 O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restore` volta para elas.
 
@@ -1098,5 +1134,5 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:DevCheck`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
-- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar]`
+- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar]`
 - `:Kubectl`, `:Kubectx`, `:Kubens`
