@@ -1,0 +1,541 @@
+# Spring Boot 3 completo (Java 21, Maven): web + JPA + PostgreSQL + Flyway + validação
+# compose.yaml sobe o Postgres sozinho ao rodar a aplicação (spring-boot-docker-compose)
+# Testes: unitário (Mockito), controller (@WebMvcTest) e repositório com Testcontainers
+# (este último só roda se o Docker estiver acessível; senão é pulado)
+# <leader>rr sobe a aplicação · <leader>rt roda os testes · http/api.http tem as requisições
+# @no-header
+{{_ask:Projeto_}}(
+  pom.xml: <<<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.3.4</version>
+    <relativePath/>
+  </parent>
+  <groupId>{{_ask:GroupId_}}</groupId>
+  <artifactId>{{_ask:Projeto_}}</artifactId>
+  <version>0.1.0</version>
+
+  <properties>
+    <java.version>21</java.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-docker-compose</artifactId>
+      <scope>runtime</scope>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-devtools</artifactId>
+      <scope>runtime</scope>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+EOF,
+  compose.yaml: <<<EOF
+# Postgres de desenvolvimento (a aplicação sobe este serviço sozinha ao rodar)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: {{_ask:Projeto_}}
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+    ports:
+      - "5432:5432"
+    volumes:
+      - dados:/var/lib/postgresql/data
+
+volumes:
+  dados:
+EOF,
+  .gitignore: <<<EOF
+target/
+.idea/
+*.iml
+.vscode/
+EOF,
+  http(
+    api.http: <<<EOF
+@baseUrl = http://localhost:8080
+
+### Listar
+GET {{baseUrl}}/api/tarefas
+
+### Criar
+POST {{baseUrl}}/api/tarefas
+Content-Type: application/json
+
+{ "titulo": "Estudar Spring" }
+
+### Buscar
+GET {{baseUrl}}/api/tarefas/1
+
+### Concluir
+PATCH {{baseUrl}}/api/tarefas/1/concluir
+
+### Remover
+DELETE {{baseUrl}}/api/tarefas/1
+
+### Saúde da aplicação
+GET {{baseUrl}}/actuator/health
+EOF
+  ),
+  src(
+    main(
+      java(app(
+        Application.java: <<<EOF
+package app;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+EOF,
+        tarefa(
+          Tarefa.java: <<<EOF
+package app.tarefa;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+
+@Entity
+@Table(name = "tarefa")
+public class Tarefa {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String titulo;
+
+    @Column(nullable = false)
+    private boolean concluida;
+
+    @Column(name = "criada_em", nullable = false)
+    private Instant criadaEm = Instant.now();
+
+    protected Tarefa() {
+    }
+
+    public Tarefa(String titulo) {
+        this.titulo = titulo;
+    }
+
+    public void concluir() {
+        this.concluida = true;
+    }
+
+    public Long getId() { return id; }
+    public String getTitulo() { return titulo; }
+    public boolean isConcluida() { return concluida; }
+    public Instant getCriadaEm() { return criadaEm; }
+}
+EOF,
+          TarefaRepository.java: <<<EOF
+package app.tarefa;
+
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface TarefaRepository extends JpaRepository<Tarefa, Long> {
+    List<Tarefa> findByConcluidaOrderByCriadaEmDesc(boolean concluida);
+}
+EOF,
+          TarefaDtos.java: <<<EOF
+package app.tarefa;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+
+/** Formatos de entrada e saída da API (a entidade não sai direto no JSON). */
+public final class TarefaDtos {
+    private TarefaDtos() {
+    }
+
+    public record CriarTarefa(@NotBlank @Size(max = 200) String titulo) {
+    }
+
+    public record TarefaResposta(Long id, String titulo, boolean concluida, Instant criadaEm) {
+        static TarefaResposta de(Tarefa t) {
+            return new TarefaResposta(t.getId(), t.getTitulo(), t.isConcluida(), t.getCriadaEm());
+        }
+    }
+}
+EOF,
+          TarefaNaoEncontrada.java: <<<EOF
+package app.tarefa;
+
+public class TarefaNaoEncontrada extends RuntimeException {
+    public TarefaNaoEncontrada(Long id) {
+        super("Tarefa " + id + " não encontrada");
+    }
+}
+EOF,
+          TarefaService.java: <<<EOF
+package app.tarefa;
+
+import app.tarefa.TarefaDtos.CriarTarefa;
+import app.tarefa.TarefaDtos.TarefaResposta;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class TarefaService {
+    private final TarefaRepository repository;
+
+    public TarefaService(TarefaRepository repository) {
+        this.repository = repository;
+    }
+
+    public List<TarefaResposta> listar() {
+        return repository.findAll().stream().map(TarefaResposta::de).toList();
+    }
+
+    public TarefaResposta buscar(Long id) {
+        return TarefaResposta.de(encontrar(id));
+    }
+
+    @Transactional
+    public TarefaResposta criar(CriarTarefa dados) {
+        return TarefaResposta.de(repository.save(new Tarefa(dados.titulo().strip())));
+    }
+
+    @Transactional
+    public TarefaResposta concluir(Long id) {
+        Tarefa tarefa = encontrar(id);
+        tarefa.concluir();
+        return TarefaResposta.de(tarefa);
+    }
+
+    @Transactional
+    public void remover(Long id) {
+        repository.delete(encontrar(id));
+    }
+
+    private Tarefa encontrar(Long id) {
+        return repository.findById(id).orElseThrow(() -> new TarefaNaoEncontrada(id));
+    }
+}
+EOF,
+          TarefaController.java: <<<EOF
+package app.tarefa;
+
+import app.tarefa.TarefaDtos.CriarTarefa;
+import app.tarefa.TarefaDtos.TarefaResposta;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/tarefas")
+public class TarefaController {
+    private final TarefaService service;
+
+    public TarefaController(TarefaService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public List<TarefaResposta> listar() {
+        return service.listar();
+    }
+
+    @GetMapping("/{id}")
+    public TarefaResposta buscar(@PathVariable Long id) {
+        return service.buscar(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public TarefaResposta criar(@Valid @RequestBody CriarTarefa dados) {
+        return service.criar(dados);
+    }
+
+    @PatchMapping("/{id}/concluir")
+    public TarefaResposta concluir(@PathVariable Long id) {
+        return service.concluir(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void remover(@PathVariable Long id) {
+        service.remover(id);
+    }
+}
+EOF
+        ),
+        erro(
+          TratadorDeErros.java: <<<EOF
+package app.erro;
+
+import app.tarefa.TarefaNaoEncontrada;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Erros viram JSON no padrão RFC 9457 (ProblemDetail). */
+@RestControllerAdvice
+public class TratadorDeErros {
+    @ExceptionHandler(TarefaNaoEncontrada.class)
+    ProblemDetail naoEncontrada(TarefaNaoEncontrada e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+}
+EOF
+        )
+      )),
+      resources(
+        application.yml: <<<EOF
+spring:
+  application:
+    name: {{_ask:Projeto_}}
+  # Com o Docker rodando, o compose.yaml é iniciado e a conexão é configurada
+  # sozinha. Sem ele, estes dados valem para um Postgres local.
+  datasource:
+    url: jdbc:postgresql://localhost:5432/{{_ask:Projeto_}}
+    username: app
+    password: app
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # o esquema vem das migrations do Flyway
+  flyway:
+    locations: classpath:db/migration
+server:
+  port: 8080
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+EOF,
+        db(migration(
+          V1__cria_tarefa.sql: <<<EOF
+CREATE TABLE tarefa (
+    id         BIGSERIAL PRIMARY KEY,
+    titulo     VARCHAR(200) NOT NULL,
+    concluida  BOOLEAN      NOT NULL DEFAULT FALSE,
+    criada_em  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+EOF
+        ))
+      )
+    ),
+    test(java(app(
+      tarefa(
+        TarefaServiceTest.java: <<<EOF
+package app.tarefa;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import app.tarefa.TarefaDtos.CriarTarefa;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class TarefaServiceTest {
+    @Mock
+    TarefaRepository repository;
+
+    @InjectMocks
+    TarefaService service;
+
+    @Test
+    void criaComTituloSemEspacosNasPontas() {
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(service.criar(new CriarTarefa("  Estudar  ")).titulo()).isEqualTo("Estudar");
+    }
+
+    @Test
+    void concluir() {
+        when(repository.findById(1L)).thenReturn(Optional.of(new Tarefa("Ler")));
+        assertThat(service.concluir(1L).concluida()).isTrue();
+    }
+
+    @Test
+    void erroQuandoNaoExiste() {
+        when(repository.findById(9L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.buscar(9L)).isInstanceOf(TarefaNaoEncontrada.class);
+    }
+}
+EOF,
+        TarefaControllerTest.java: <<<EOF
+package app.tarefa;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import app.tarefa.TarefaDtos.TarefaResposta;
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(TarefaController.class)
+class TarefaControllerTest {
+    @Autowired
+    MockMvc mvc;
+
+    @MockBean
+    TarefaService service;
+
+    @Test
+    void criaTarefa() throws Exception {
+        when(service.criar(any())).thenReturn(new TarefaResposta(1L, "Ler", false, Instant.now()));
+        mvc.perform(post("/api/tarefas").contentType(MediaType.APPLICATION_JSON).content("{\"titulo\":\"Ler\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1));
+    }
+
+    @Test
+    void recusaTituloVazio() throws Exception {
+        mvc.perform(post("/api/tarefas").contentType(MediaType.APPLICATION_JSON).content("{\"titulo\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void naoEncontrada() throws Exception {
+        when(service.buscar(9L)).thenThrow(new TarefaNaoEncontrada(9L));
+        mvc.perform(get("/api/tarefas/9")).andExpect(status().isNotFound());
+    }
+}
+EOF,
+        TarefaRepositoryTest.java: <<<EOF
+package app.tarefa;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/** Postgres de verdade (Testcontainers) + migrations do Flyway. Pulado sem Docker. */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Testcontainers(disabledWithoutDocker = true)
+class TarefaRepositoryTest {
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired
+    TarefaRepository repository;
+
+    @Test
+    void salvaEBuscaPendentes() {
+        repository.save(new Tarefa("Pendente"));
+        Tarefa feita = new Tarefa("Feita");
+        feita.concluir();
+        repository.save(feita);
+        assertThat(repository.findByConcluidaOrderByCriadaEmDesc(false))
+                .extracting(Tarefa::getTitulo)
+                .containsExactly("Pendente");
+    }
+}
+EOF
+      )
+    )))
+  )
+)

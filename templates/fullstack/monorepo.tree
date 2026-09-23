@@ -1,0 +1,528 @@
+# Full-stack em monorepo (npm workspaces): apps/web (Vite + React + TS) + apps/api (Express + Prisma)
+# + PostgreSQL no Docker Compose. O web chama /api/* e o Vite repassa para a API no dev.
+# 1) docker compose up -d   2) npm run db:migrate   3) npm run dev (sobe api :3000 e web :5173 juntos)
+# <leader>rt = npm test (testes dos dois apps, sem banco)
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w api\" \"npm run dev -w web\"",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w api",
+    "db:studio": "npm run db:studio -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  }
+}
+EOF,
+  compose.yaml: <<<EOF
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: {{_ask:Projeto_}}
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+    ports:
+      - "5432:5432"
+    volumes:
+      - dados:/var/lib/postgresql/data
+
+volumes:
+  dados:
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+dist/
+.env
+*.tsbuildinfo
+EOF,
+  apps(
+    api(
+      package.json: <<<EOF
+{
+  "name": "api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.0",
+    "express": "^4.21.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "@types/supertest": "^6.0.2",
+    "prisma": "^5.22.0",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
+    EOF,
+      tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}
+    EOF,
+      .env: <<<EOF
+PORT=3000
+DATABASE_URL="postgresql://app:app@localhost:5432/{{_ask:Projeto_}}?schema=public"
+    EOF,
+      .env.example: <<<EOF
+PORT=3000
+DATABASE_URL="postgresql://USUARIO:SENHA@localhost:5432/BANCO?schema=public"
+    EOF,
+      .gitignore: <<<EOF
+node_modules/
+dist/
+.env
+    EOF,
+      prisma(
+        schema.prisma: <<<EOF
+// Modelos do banco. Depois de mudar: npm run db:migrate
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tarefa {
+  id        Int      @id @default(autoincrement())
+  titulo    String
+  concluida Boolean  @default(false)
+  criadaEm  DateTime @default(now()) @map("criada_em")
+
+  @@map("tarefa")
+}
+    EOF
+      ),
+      http(
+        api.http: <<<EOF
+@baseUrl = http://localhost:3000
+
+### Saúde
+GET {{baseUrl}}/saude
+
+### Listar
+GET {{baseUrl}}/api/tarefas
+
+### Criar
+POST {{baseUrl}}/api/tarefas
+Content-Type: application/json
+
+{ "titulo": "Estudar Prisma" }
+
+### Concluir
+PATCH {{baseUrl}}/api/tarefas/1/concluir
+
+### Remover
+DELETE {{baseUrl}}/api/tarefas/1
+    EOF
+      ),
+      src(
+        server.ts: <<<EOF
+import "dotenv/config";
+import { PrismaClient } from "@prisma/client";
+import { criarApp } from "./app.js";
+import { repoPrisma } from "./tarefas/repo.js";
+
+const prisma = new PrismaClient();
+const app = criarApp(repoPrisma(prisma));
+
+const port = Number(process.env.PORT ?? 3000);
+const server = app.listen(port, () => console.log(`API em http://localhost:${port}`));
+
+// encerra limpo (Ctrl+C / docker stop)
+for (const sinal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sinal, () => {
+    server.close(() => void prisma.$disconnect().then(() => process.exit(0)));
+  });
+}
+    EOF,
+        app.ts: <<<EOF
+import { Prisma } from "@prisma/client";
+import cors from "cors";
+import express, { type ErrorRequestHandler } from "express";
+import { ZodError } from "zod";
+import { rotasTarefas } from "./tarefas/rotas.js";
+import type { TarefasRepo } from "./tarefas/repo.js";
+
+/** Monta a aplicação; o repositório é injetado (Prisma no servidor, memória nos testes). */
+export function criarApp(repo: TarefasRepo) {
+  const app = express();
+  app.use(cors());
+  app.use(express.json());
+
+  app.get("/saude", (_req, res) => {
+    res.json({ ok: true });
+  });
+  app.use("/api/tarefas", rotasTarefas(repo));
+
+  const tratarErros: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof ZodError) {
+      res.status(400).json({ erro: "dados inválidos", detalhes: err.flatten().fieldErrors });
+      return;
+    }
+    if (err instanceof Prisma.PrismaClientInitializationError) {
+      res.status(503).json({ erro: "banco fora do ar (docker compose up -d)" });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ erro: "erro interno" });
+  };
+  app.use(tratarErros);
+  return app;
+}
+    EOF,
+        tarefas(
+          repo.ts: <<<EOF
+import type { PrismaClient, Tarefa } from "@prisma/client";
+
+export type { Tarefa };
+
+/** Acesso aos dados das tarefas; null = não encontrada. */
+export interface TarefasRepo {
+  listar(): Promise<Tarefa[]>;
+  buscar(id: number): Promise<Tarefa | null>;
+  criar(titulo: string): Promise<Tarefa>;
+  concluir(id: number): Promise<Tarefa | null>;
+  remover(id: number): Promise<boolean>;
+}
+
+export function repoPrisma(prisma: PrismaClient): TarefasRepo {
+  return {
+    listar: () => prisma.tarefa.findMany({ orderBy: { id: "asc" } }),
+    buscar: (id) => prisma.tarefa.findUnique({ where: { id } }),
+    criar: (titulo) => prisma.tarefa.create({ data: { titulo } }),
+    async concluir(id) {
+      const { count } = await prisma.tarefa.updateMany({ where: { id }, data: { concluida: true } });
+      return count ? prisma.tarefa.findUnique({ where: { id } }) : null;
+    },
+    async remover(id) {
+      const { count } = await prisma.tarefa.deleteMany({ where: { id } });
+      return count > 0;
+    },
+  };
+}
+    EOF,
+          rotas.ts: <<<EOF
+import { Router, type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
+import type { TarefasRepo } from "./repo.js";
+
+const CriarTarefa = z.object({ titulo: z.string().trim().min(1, "informe o título").max(200) });
+const Id = z.coerce.number().int().positive();
+
+// Express 4 não repassa erros de funções async: este wrapper faz isso
+type Handler = (req: Request, res: Response) => Promise<void>;
+const rota = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => {
+  fn(req, res).catch(next);
+};
+
+export function rotasTarefas(repo: TarefasRepo) {
+  const r = Router();
+
+  r.get("/", rota(async (_req, res) => {
+    res.json(await repo.listar());
+  }));
+
+  r.get("/:id", rota(async (req, res) => {
+    const t = await repo.buscar(Id.parse(req.params.id));
+    if (t) res.json(t);
+    else res.status(404).json({ erro: "tarefa não encontrada" });
+  }));
+
+  r.post("/", rota(async (req, res) => {
+    const { titulo } = CriarTarefa.parse(req.body);
+    res.status(201).json(await repo.criar(titulo));
+  }));
+
+  r.patch("/:id/concluir", rota(async (req, res) => {
+    const t = await repo.concluir(Id.parse(req.params.id));
+    if (t) res.json(t);
+    else res.status(404).json({ erro: "tarefa não encontrada" });
+  }));
+
+  r.delete("/:id", rota(async (req, res) => {
+    const ok = await repo.remover(Id.parse(req.params.id));
+    res.status(ok ? 204 : 404).end();
+  }));
+
+  return r;
+}
+    EOF,
+          rotas.test.ts: <<<EOF
+import request from "supertest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { criarApp } from "../app.js";
+import type { Tarefa, TarefasRepo } from "./repo.js";
+
+/** Repositório em memória: os testes não precisam do Postgres */
+function repoMemoria(): TarefasRepo {
+  const itens: Tarefa[] = [];
+  return {
+    listar: async () => itens,
+    buscar: async (id) => itens.find((t) => t.id === id) ?? null,
+    criar: async (titulo) => {
+      const t = { id: itens.length + 1, titulo, concluida: false, criadaEm: new Date() };
+      itens.push(t);
+      return t;
+    },
+    concluir: async (id) => {
+      const t = itens.find((x) => x.id === id);
+      if (t) t.concluida = true;
+      return t ?? null;
+    },
+    remover: async (id) => {
+      const i = itens.findIndex((t) => t.id === id);
+      if (i >= 0) itens.splice(i, 1);
+      return i >= 0;
+    },
+  };
+}
+
+describe("/api/tarefas", () => {
+  let app: ReturnType<typeof criarApp>;
+  beforeEach(() => {
+    app = criarApp(repoMemoria());
+  });
+
+  it("cria, conclui e remove", async () => {
+    const criada = await request(app).post("/api/tarefas").send({ titulo: "  Estudar  " }).expect(201);
+    expect(criada.body.titulo).toBe("Estudar");
+    const feita = await request(app).patch("/api/tarefas/1/concluir").expect(200);
+    expect(feita.body.concluida).toBe(true);
+    await request(app).delete("/api/tarefas/1").expect(204);
+    await request(app).get("/api/tarefas/1").expect(404);
+  });
+
+  it("valida a entrada", async () => {
+    const r = await request(app).post("/api/tarefas").send({ titulo: "" }).expect(400);
+    expect(r.body.detalhes.titulo).toBeDefined();
+    await request(app).get("/api/tarefas/abc").expect(400);
+  });
+});
+    EOF
+        )
+      )
+    ),
+    web(
+      package.json: <<<EOF
+{
+  "name": "web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^25.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.0"
+  }
+}
+EOF,
+      vite.config.ts: <<<EOF
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  plugins: [react()],
+  // /api/* vai para a API (apps/api) no dev: sem CORS e sem URL fixa no código
+  server: { proxy: { "/api": "http://localhost:3000" } },
+  test: { environment: "jsdom" },
+});
+EOF,
+      tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true
+  },
+  "include": ["src"]
+}
+EOF,
+      index.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{_ask:Projeto_}}</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+EOF,
+      src(
+        main.tsx: <<<EOF
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+EOF,
+        api.ts: <<<EOF
+// Cliente da API (apps/api). No dev o Vite repassa /api para localhost:3000.
+export interface Tarefa {
+  id: number;
+  titulo: string;
+  concluida: boolean;
+  criadaEm: string;
+}
+
+async function pedir<T>(caminho: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(caminho, { headers: { "Content-Type": "application/json" }, ...init });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.erro ?? `HTTP ${r.status}`);
+  return (r.status === 204 ? undefined : await r.json()) as T;
+}
+
+export const api = {
+  listar: () => pedir<Tarefa[]>("/api/tarefas"),
+  criar: (titulo: string) => pedir<Tarefa>("/api/tarefas", { method: "POST", body: JSON.stringify({ titulo }) }),
+  concluir: (id: number) => pedir<Tarefa>(`/api/tarefas/${id}/concluir`, { method: "PATCH" }),
+  remover: (id: number) => pedir<void>(`/api/tarefas/${id}`, { method: "DELETE" }),
+};
+EOF,
+        App.tsx: <<<EOF
+import { useEffect, useState, type FormEvent } from "react";
+import { api, type Tarefa } from "./api";
+
+export function App() {
+  const [tarefas, setTarefas] = useState<Tarefa[]>([]);
+  const [titulo, setTitulo] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+
+  const recarregar = () =>
+    api.listar().then(setTarefas, (e: Error) => setErro(e.message));
+
+  useEffect(() => {
+    recarregar();
+  }, []);
+
+  async function acao(fn: () => Promise<unknown>) {
+    try {
+      setErro(null);
+      await fn();
+      await recarregar();
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  }
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    acao(() => api.criar(titulo)).then(() => setTitulo(""));
+  }
+
+  return (
+    <main style={{ fontFamily: "system-ui, sans-serif", padding: "1rem" }}>
+      <h1>{{_ask:Projeto_}}</h1>
+      {erro && <p role="alert">Erro: {erro}</p>}
+      <form onSubmit={enviar}>
+        <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Nova tarefa" />
+        <button disabled={!titulo.trim()}>Adicionar</button>
+      </form>
+      <ul>
+        {tarefas.map((t) => (
+          <li key={t.id}>
+            <label>
+              <input type="checkbox" checked={t.concluida} disabled={t.concluida} onChange={() => acao(() => api.concluir(t.id))} />{" "}
+              {t.titulo}
+            </label>{" "}
+            <button onClick={() => acao(() => api.remover(t.id))}>remover</button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+EOF,
+        App.test.tsx: <<<EOF
+import { render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { App } from "./App";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("mostra as tarefas vindas da API", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify([{ id: 1, titulo: "Estudar", concluida: false, criadaEm: "" }]))),
+  );
+  render(<App />);
+  expect(await screen.findByText("Estudar")).toBeTruthy();
+});
+
+it("mostra o erro quando a API está fora", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ erro: "banco fora do ar" }), { status: 503 })));
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("banco fora do ar");
+});
+EOF
+      )
+    )
+  ),
+  !npm install
+)

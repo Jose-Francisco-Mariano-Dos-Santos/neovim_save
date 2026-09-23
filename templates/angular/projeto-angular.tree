@@ -1,0 +1,281 @@
+# Projeto Angular 19 (standalone, signals, rotas, HttpClient) — npm start em http://localhost:4200
+# <leader>rr sobe o dev server · F5 depura no navegador · ng generate via npx ng g ...
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "dev": "ng serve",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development"
+  },
+  "dependencies": {
+    "@angular/common": "^19.0.0",
+    "@angular/compiler": "^19.0.0",
+    "@angular/core": "^19.0.0",
+    "@angular/forms": "^19.0.0",
+    "@angular/platform-browser": "^19.0.0",
+    "@angular/router": "^19.0.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.6.0",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/build-angular": "^19.0.0",
+    "@angular/cli": "^19.0.0",
+    "@angular/compiler-cli": "^19.0.0",
+    "typescript": "~5.6.0"
+  }
+}
+EOF,
+  angular.json: <<<EOF
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "newProjectRoot": "projects",
+  "cli": { "analytics": false },
+  "projects": {
+    "{{_ask:Projeto_}}": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "app",
+      "schematics": { "@schematics/angular:component": { "style": "css" } },
+      "architect": {
+        "build": {
+          "builder": "@angular-devkit/build-angular:application",
+          "options": {
+            "outputPath": "dist/{{_ask:Projeto_}}",
+            "index": "src/index.html",
+            "browser": "src/main.ts",
+            "polyfills": ["zone.js"],
+            "tsConfig": "tsconfig.app.json",
+            "assets": [{ "glob": "**/*", "input": "public" }],
+            "styles": ["src/styles.css"]
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                { "type": "initial", "maximumWarning": "500kB", "maximumError": "1MB" },
+                { "type": "anyComponentStyle", "maximumWarning": "4kB", "maximumError": "8kB" }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular-devkit/build-angular:dev-server",
+          "configurations": {
+            "production": { "buildTarget": "{{_ask:Projeto_}}:build:production" },
+            "development": { "buildTarget": "{{_ask:Projeto_}}:build:development" }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  }
+}
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compileOnSave": false,
+  "compilerOptions": {
+    "outDir": "./dist/out-tsc",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "moduleResolution": "bundler",
+    "importHelpers": true,
+    "target": "ES2022",
+    "module": "ES2022"
+  },
+  "angularCompilerOptions": {
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true
+  }
+}
+EOF,
+  tsconfig.app.json: <<<EOF
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/app",
+    "types": []
+  },
+  "files": ["src/main.ts"],
+  "include": ["src/**/*.d.ts"]
+}
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+dist/
+.angular/
+EOF,
+  public(
+    .gitkeep
+  ),
+  src(
+    index.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>{{_ask:Projeto_}}</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <app-root></app-root>
+</body>
+</html>
+EOF,
+    main.ts: <<<EOF
+import { bootstrapApplication } from '@angular/platform-browser';
+import { AppComponent } from './app/app.component';
+import { appConfig } from './app/app.config';
+
+bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
+EOF,
+    styles.css: <<<EOF
+:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+EOF,
+    app(
+      app.config.ts: <<<EOF
+import { ApplicationConfig, provideZoneChangeDetection } from '@angular/core';
+import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideZoneChangeDetection({ eventCoalescing: true }),
+    provideRouter(routes),
+    provideHttpClient(withFetch()),
+  ],
+};
+EOF,
+      app.routes.ts: <<<EOF
+import { Routes } from '@angular/router';
+import { InicioComponent } from './paginas/inicio.component';
+
+export const routes: Routes = [
+  { path: '', component: InicioComponent },
+  // carregada só quando acessada
+  { path: 'sobre', loadComponent: () => import('./paginas/sobre.component').then((m) => m.SobreComponent) },
+  { path: '**', redirectTo: '' },
+];
+EOF,
+      app.component.ts: <<<EOF
+import { Component } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+
+@Component({
+  selector: 'app-root',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  template: `
+    <nav>
+      <a routerLink="/" routerLinkActive="ativo" [routerLinkActiveOptions]="{ exact: true }">Início</a>
+      <a routerLink="/sobre" routerLinkActive="ativo">Sobre</a>
+    </nav>
+    <main><router-outlet /></main>
+  `,
+  styles: `
+    nav { display: flex; gap: 1rem; padding: 1rem; border-bottom: 1px solid #8884; }
+    a { text-decoration: none; }
+    .ativo { font-weight: bold; }
+    main { padding: 1rem; }
+  `,
+})
+export class AppComponent {}
+EOF,
+      paginas(
+        inicio.component.ts: <<<EOF
+import { Component, computed, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+interface Tarefa {
+  id: number;
+  titulo: string;
+  feita: boolean;
+}
+
+@Component({
+  selector: 'app-inicio',
+  imports: [FormsModule],
+  template: `
+    <h1>{{_ask:Projeto_}}</h1>
+    <form (ngSubmit)="adicionar()">
+      <input name="titulo" [(ngModel)]="titulo" placeholder="Nova tarefa" />
+      <button type="submit" [disabled]="!titulo.trim()">Adicionar</button>
+    </form>
+    <p>{{ pendentes() }} pendente(s)</p>
+    <ul>
+      @for (t of tarefas(); track t.id) {
+        <li>
+          <label>
+            <input type="checkbox" [checked]="t.feita" (change)="alternar(t.id)" />
+            {{ t.titulo }}
+          </label>
+        </li>
+      } @empty {
+        <li>Nenhuma tarefa ainda</li>
+      }
+    </ul>
+  `,
+})
+export class InicioComponent {
+  titulo = '';
+  tarefas = signal<Tarefa[]>([]);
+  pendentes = computed(() => this.tarefas().filter((t) => !t.feita).length);
+
+  adicionar() {
+    const titulo = this.titulo.trim();
+    if (!titulo) return;
+    this.tarefas.update((ts) => [...ts, { id: Date.now(), titulo, feita: false }]);
+    this.titulo = '';
+  }
+
+  alternar(id: number) {
+    this.tarefas.update((ts) => ts.map((t) => (t.id === id ? { ...t, feita: !t.feita } : t)));
+  }
+}
+EOF,
+        sobre.component.ts: <<<EOF
+import { Component } from '@angular/core';
+
+@Component({
+  selector: 'app-sobre',
+  template: `<h1>Sobre</h1><p>Página carregada sob demanda (lazy loading).</p>`,
+})
+export class SobreComponent {}
+EOF
+      )
+    )
+  ),
+  !npm install
+)

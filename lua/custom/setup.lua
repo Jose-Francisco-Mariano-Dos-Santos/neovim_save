@@ -166,7 +166,10 @@ cmd("Servers", function(o)
 end, {
   nargs = "?",
   complete = function()
-    return { "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall", "monitor", "editar" }
+    return {
+      "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
+      "preparar", "deploy", "stack", "vps", "monitor", "editar",
+    }
   end,
   desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",
 })

@@ -1,0 +1,232 @@
+# Projeto Vue 3 + Vite + TypeScript + Vue Router (npm run dev em http://localhost:5173)
+# <leader>rr sobe o dev server · <leader>rt roda os testes (vitest + @vue/test-utils) · F5 depura no navegador
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-vue": "^5.1.0",
+    "@vue/test-utils": "^2.4.6",
+    "@vue/tsconfig": "^0.5.1",
+    "jsdom": "^25.0.0",
+    "typescript": "~5.6.0",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.0",
+    "vue-tsc": "^2.1.0"
+  }
+}
+EOF,
+  vite.config.ts: <<<EOF
+import { fileURLToPath, URL } from 'node:url';
+import vue from '@vitejs/plugin-vue';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [vue()],
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  test: { environment: 'jsdom' },
+});
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}
+EOF,
+  tsconfig.app.json: <<<EOF
+{
+  "extends": "@vue/tsconfig/tsconfig.dom.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue"]
+}
+EOF,
+  tsconfig.node.json: <<<EOF
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts"]
+}
+EOF,
+  index.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{_ask:Projeto_}}</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+dist/
+*.tsbuildinfo
+EOF,
+  src(
+    main.ts: <<<EOF
+import { createApp } from 'vue';
+import App from './App.vue';
+import { router } from './router';
+import './style.css';
+
+createApp(App).use(router).mount('#app');
+EOF,
+    router.ts: <<<EOF
+import { createRouter, createWebHistory } from 'vue-router';
+import Inicio from './views/Inicio.vue';
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', component: Inicio },
+    // carregada só quando acessada
+    { path: '/sobre', component: () => import('./views/Sobre.vue') },
+  ],
+});
+EOF,
+    style.css: <<<EOF
+:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+EOF,
+    App.vue: <<<EOF
+<template>
+  <nav>
+    <RouterLink to="/">Início</RouterLink>
+    <RouterLink to="/sobre">Sobre</RouterLink>
+  </nav>
+  <main><RouterView /></main>
+</template>
+
+<style scoped>
+nav { display: flex; gap: 1rem; padding: 1rem; border-bottom: 1px solid #8884; }
+.router-link-exact-active { font-weight: bold; }
+main { padding: 1rem; }
+</style>
+EOF,
+    views(
+      Inicio.vue: <<<EOF
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import Contador from '@/components/Contador.vue';
+
+interface Tarefa {
+  id: number;
+  titulo: string;
+  feita: boolean;
+}
+
+const titulo = ref('');
+const tarefas = ref<Tarefa[]>([]);
+const pendentes = computed(() => tarefas.value.filter((t) => !t.feita).length);
+
+function adicionar() {
+  const t = titulo.value.trim();
+  if (!t) return;
+  tarefas.value.push({ id: Date.now(), titulo: t, feita: false });
+  titulo.value = '';
+}
+</script>
+
+<template>
+  <h1>{{_ask:Projeto_}}</h1>
+  <Contador :inicio="1" />
+  <form @submit.prevent="adicionar">
+    <input v-model="titulo" placeholder="Nova tarefa" />
+    <button :disabled="!titulo.trim()">Adicionar</button>
+  </form>
+  <p>{{ pendentes }} pendente(s)</p>
+  <ul>
+    <li v-for="t in tarefas" :key="t.id">
+      <label><input v-model="t.feita" type="checkbox" /> {{ t.titulo }}</label>
+    </li>
+    <li v-if="!tarefas.length">Nenhuma tarefa ainda</li>
+  </ul>
+</template>
+EOF,
+      Sobre.vue: <<<EOF
+<template>
+  <h1>Sobre</h1>
+  <p>Página carregada sob demanda (lazy loading) pelo Vue Router.</p>
+</template>
+EOF
+    ),
+    components(
+      Contador.vue: <<<EOF
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const props = withDefaults(defineProps<{ inicio?: number }>(), { inicio: 0 });
+const emit = defineEmits<{ mudou: [valor: number] }>();
+
+const valor = ref(props.inicio);
+const dobro = computed(() => valor.value * 2);
+
+function incrementar() {
+  valor.value++;
+  emit('mudou', valor.value);
+}
+</script>
+
+<template>
+  <button @click="incrementar">Cliques: {{ valor }} (dobro: {{ dobro }})</button>
+</template>
+EOF,
+      Contador.test.ts: <<<EOF
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+import Contador from './Contador.vue';
+
+describe('Contador', () => {
+  it('começa no valor inicial e incrementa ao clicar', async () => {
+    const w = mount(Contador, { props: { inicio: 2 } });
+    expect(w.text()).toContain('Cliques: 2');
+    await w.get('button').trigger('click');
+    expect(w.text()).toContain('Cliques: 3 (dobro: 6)');
+    expect(w.emitted('mudou')?.[0]).toEqual([3]);
+  });
+});
+EOF
+    )
+  ),
+  !npm install
+)

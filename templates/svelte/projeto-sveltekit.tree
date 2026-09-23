@@ -1,0 +1,235 @@
+# Projeto SvelteKit 2 + Svelte 5 + TypeScript (npm run dev em http://localhost:5173)
+# Páginas em src/routes (+page.svelte), API em +server.ts, dados do servidor em +page.server.ts
+# <leader>rr sobe o dev server · <leader>rt roda os testes (vitest)
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-auto": "^3.3.0",
+    "@sveltejs/kit": "^2.8.0",
+    "@sveltejs/vite-plugin-svelte": "^4.0.0",
+    "svelte": "^5.2.0",
+    "svelte-check": "^4.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.0"
+  }
+}
+EOF,
+  svelte.config.js: <<<EOF
+import adapter from '@sveltejs/adapter-auto';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+  preprocess: vitePreprocess(),
+  kit: { adapter: adapter() },
+};
+
+export default config;
+EOF,
+  vite.config.ts: <<<EOF
+import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [sveltekit()],
+  test: { include: ['src/**/*.test.ts'] },
+});
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "extends": "./.svelte-kit/tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "strict": true,
+    "moduleResolution": "bundler"
+  }
+}
+EOF,
+  .gitignore: <<<EOF
+node_modules/
+.svelte-kit/
+build/
+.env
+EOF,
+  static(
+    .gitkeep
+  ),
+  src(
+    app.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
+EOF,
+    app.d.ts: <<<EOF
+// Tipos globais do SvelteKit (https://svelte.dev/docs/kit/types#app.d.ts)
+declare global {
+  namespace App {
+    // interface Error {}
+    // interface Locals {}
+    // interface PageData {}
+  }
+}
+
+export {};
+EOF,
+    lib(
+      tarefas.ts: <<<EOF
+// Lógica pura (testada em tarefas.test.ts)
+export interface Tarefa {
+  id: number;
+  titulo: string;
+  feita: boolean;
+}
+
+export function adicionar(lista: Tarefa[], titulo: string): Tarefa[] {
+  const t = titulo.trim();
+  if (!t) return lista;
+  const id = Math.max(0, ...lista.map((x) => x.id)) + 1;
+  return [...lista, { id, titulo: t, feita: false }];
+}
+
+export function pendentes(lista: Tarefa[]): number {
+  return lista.filter((t) => !t.feita).length;
+}
+EOF,
+      tarefas.test.ts: <<<EOF
+import { describe, expect, it } from 'vitest';
+import { adicionar, pendentes } from './tarefas';
+
+describe('tarefas', () => {
+  it('adiciona ignorando espaços e títulos vazios', () => {
+    const l = adicionar(adicionar([], '  Estudar  '), '   ');
+    expect(l).toEqual([{ id: 1, titulo: 'Estudar', feita: false }]);
+  });
+
+  it('conta pendentes', () => {
+    expect(pendentes([{ id: 1, titulo: 'a', feita: true }, { id: 2, titulo: 'b', feita: false }])).toBe(1);
+  });
+});
+EOF,
+      Contador.svelte: <<<EOF
+<script lang="ts">
+  import { untrack } from 'svelte';
+
+  let { inicio = 0 }: { inicio?: number } = $props();
+  // untrack: o prop só define o valor inicial (mudanças depois não resetam o contador)
+  let valor = $state(untrack(() => inicio));
+  let dobro = $derived(valor * 2);
+</script>
+
+<button onclick={() => valor++}>Cliques: {valor} (dobro: {dobro})</button>
+EOF
+    ),
+    routes(
+      +layout.svelte: <<<EOF
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  let { children }: { children: Snippet } = $props();
+</script>
+
+<nav>
+  <a href="/">Início</a>
+  <a href="/sobre">Sobre</a>
+</nav>
+
+<main>
+  {@render children()}
+</main>
+
+<style>
+  nav { display: flex; gap: 1rem; padding: 1rem; border-bottom: 1px solid #8884; }
+  main { padding: 1rem; font-family: system-ui, sans-serif; }
+</style>
+EOF,
+      +page.svelte: <<<EOF
+<script lang="ts">
+  import Contador from '$lib/Contador.svelte';
+  import { adicionar, pendentes, type Tarefa } from '$lib/tarefas';
+
+  let { data } = $props();
+  let tarefas = $state<Tarefa[]>([]);
+  let titulo = $state('');
+
+  function enviar(e: SubmitEvent) {
+    e.preventDefault();
+    tarefas = adicionar(tarefas, titulo);
+    titulo = '';
+  }
+</script>
+
+<h1>{{_ask:Projeto_}}</h1>
+<p>Servidor diz: {data.mensagem}</p>
+
+<Contador inicio={1} />
+
+<form onsubmit={enviar}>
+  <input bind:value={titulo} placeholder="Nova tarefa" />
+  <button disabled={!titulo.trim()}>Adicionar</button>
+</form>
+<p>{pendentes(tarefas)} pendente(s)</p>
+<ul>
+  {#each tarefas as t (t.id)}
+    <li><label><input type="checkbox" bind:checked={t.feita} /> {t.titulo}</label></li>
+  {:else}
+    <li>Nenhuma tarefa ainda</li>
+  {/each}
+</ul>
+EOF,
+      +page.server.ts: <<<EOF
+// Roda só no servidor antes da página: acesso a banco, segredos, APIs internas
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async () => {
+  return { mensagem: `olá às ${new Date().toLocaleTimeString('pt-BR')}` };
+};
+EOF,
+      sobre(
+        +page.svelte: <<<EOF
+<h1>Sobre</h1>
+<p>Rotas são pastas em <code>src/routes</code>. A API de exemplo está em <a href="/api/ola">/api/ola</a>.</p>
+EOF
+      ),
+      api(ola(
+        +server.ts: <<<EOF
+// Endpoint JSON: GET /api/ola?nome=Ana
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+
+export const GET: RequestHandler = ({ url }) => {
+  const nome = url.searchParams.get('nome') ?? 'mundo';
+  return json({ mensagem: `Olá, ${nome}!` });
+};
+EOF
+      ))
+    )
+  ),
+  !npm install
+)

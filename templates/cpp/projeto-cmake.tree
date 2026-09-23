@@ -25,10 +25,10 @@ EOF,
   include(),
   src(
     main.cpp: <<<EOF
-#include <print>
+#include <iostream>
 
 int main() {
-    std::println("Olá, {{_ask:Projeto_}}!");
+    std::cout << "Olá, {{_ask:Projeto_}}!\n";
     return 0;
 }
 EOF

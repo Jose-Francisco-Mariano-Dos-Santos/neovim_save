@@ -1,0 +1,109 @@
+# Jogo 2D em C++20 com raylib 5.0 (baixada pelo CMake na 1ª configuração)
+# Usa o GLFW do sistema (libglfw3-dev, o 3.3 do Ubuntu serve); sem ele compila o
+# embutido, que precisa de: libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+# <leader>mb compila · <leader>mr executa · setas movem · espaço reinicia
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.20)
+project({{_ask:Projeto_}} LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(FetchContent)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(USE_EXTERNAL_GLFW IF_POSSIBLE CACHE STRING "" FORCE)
+FetchContent_Declare(raylib
+  URL https://github.com/raysan5/raylib/archive/refs/tags/5.0.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON)
+FetchContent_MakeAvailable(raylib)
+
+add_executable(${PROJECT_NAME} src/main.cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE raylib)
+target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)
+# pasta assets/ acessível pelo caminho absoluto (roda de qualquer diretório)
+target_compile_definitions(${PROJECT_NAME} PRIVATE ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+EOF,
+  src(
+    main.cpp: <<<EOF
+// Pega-moedas: mova o quadrado com as setas e colete as moedas antes do tempo acabar.
+#include <raylib.h>
+
+#include <string>
+
+namespace {
+
+constexpr int kLargura = 800;
+constexpr int kAltura = 450;
+constexpr float kVelocidade = 300.0f;  // pixels por segundo
+constexpr float kTempoTotal = 30.0f;
+
+Vector2 posicao_aleatoria() {
+    return {static_cast<float>(GetRandomValue(20, kLargura - 20)),
+            static_cast<float>(GetRandomValue(60, kAltura - 20))};
+}
+
+struct Jogo {
+    Rectangle jogador{kLargura / 2.0f, kAltura / 2.0f, 30, 30};
+    Vector2 moeda = posicao_aleatoria();
+    int pontos = 0;
+    float tempo = kTempoTotal;
+
+    void atualizar(float dt) {
+        if (tempo <= 0) {
+            if (IsKeyPressed(KEY_SPACE)) *this = Jogo{};
+            return;
+        }
+        tempo -= dt;
+        if (IsKeyDown(KEY_RIGHT)) jogador.x += kVelocidade * dt;
+        if (IsKeyDown(KEY_LEFT)) jogador.x -= kVelocidade * dt;
+        if (IsKeyDown(KEY_DOWN)) jogador.y += kVelocidade * dt;
+        if (IsKeyDown(KEY_UP)) jogador.y -= kVelocidade * dt;
+        if (CheckCollisionCircleRec(moeda, 10, jogador)) {
+            ++pontos;
+            moeda = posicao_aleatoria();
+        }
+    }
+
+    void desenhar() const {
+        ClearBackground(RAYWHITE);
+        DrawRectangleRec(jogador, DARKBLUE);
+        DrawCircleV(moeda, 10, GOLD);
+        DrawText(("Pontos: " + std::to_string(pontos)).c_str(), 10, 10, 20, DARKGRAY);
+        DrawText(TextFormat("Tempo: %.1f", tempo > 0 ? tempo : 0.0f), kLargura - 140, 10, 20, DARKGRAY);
+        if (tempo <= 0) {
+            DrawText("Fim! Espaço para jogar de novo", 180, kAltura / 2 - 10, 24, MAROON);
+        }
+    }
+};
+
+}  // namespace
+
+int main() {
+    InitWindow(kLargura, kAltura, "{{_ask:Projeto_}}");
+    SetTargetFPS(60);
+    Jogo jogo;
+    while (!WindowShouldClose()) {
+        jogo.atualizar(GetFrameTime());
+        BeginDrawing();
+        jogo.desenhar();
+        EndDrawing();
+    }
+    CloseWindow();
+    return 0;
+}
+EOF
+  ),
+  assets(
+    LEIAME.txt: <<<EOF
+Coloque aqui imagens e sons. No código: LoadTexture(ASSETS_DIR "/imagem.png").
+EOF
+  ),
+  .gitignore: <<<EOF
+build/
+.cache/
+compile_commands.json
+EOF
+)

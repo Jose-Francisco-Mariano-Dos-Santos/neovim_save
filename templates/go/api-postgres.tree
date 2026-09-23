@@ -1,0 +1,487 @@
+# API REST em Go com chi + PostgreSQL (pgx) + migrations embutidas + Docker Compose
+# docker compose up -d sobe o banco · as migrations rodam sozinhas ao iniciar
+# <leader>rr = go run . · <leader>rt = go test ./... (os testes não precisam do banco)
+# @no-header
+{{_ask:Projeto_}}(
+  go.mod: <<<EOF
+module {{_ask:Módulo (ex: github.com/voce/api)_}}
+
+go 1.22
+
+require (
+	github.com/go-chi/chi/v5 v5.1.0
+	github.com/jackc/pgx/v5 v5.6.0
+)
+EOF,
+  main.go: <<<EOF
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"{{_ask:Módulo (ex: github.com/voce/api)_}}/internal/db"
+	"{{_ask:Módulo (ex: github.com/voce/api)_}}/internal/tarefa"
+)
+
+func env(nome, padrao string) string {
+	if v := os.Getenv(nome); v != "" {
+		return v
+	}
+	return padrao
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	url := env("DATABASE_URL", "postgres://app:app@localhost:5432/{{_ask:Projeto_}}?sslmode=disable")
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		slog.Error("conectando ao banco", "erro", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	if err := db.Migrar(ctx, pool); err != nil {
+		slog.Error("migrations (o banco está no ar? docker compose up -d)", "erro", err)
+		os.Exit(1)
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
+	r.Get("/saude", func(w http.ResponseWriter, r *http.Request) {
+		if err := pool.Ping(r.Context()); err != nil {
+			http.Error(w, "banco fora do ar", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok"))
+	})
+	r.Mount("/api/tarefas", tarefa.Rotas(tarefa.NovoPgStore(pool)))
+
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		slog.Info("servidor no ar", "endereco", "http://localhost"+srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("servidor", "erro", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	desligar, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv.Shutdown(desligar)
+	slog.Info("servidor encerrado")
+}
+EOF,
+  internal(
+    db(
+      migrar.go: <<<EOF
+// Package db aplica as migrations SQL embutidas (migrations/*.sql), em ordem de
+// nome, registrando as já aplicadas na tabela schema_migrations.
+package db
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"sort"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var arquivos embed.FS
+
+func Migrar(ctx context.Context, pool *pgxpool.Pool) error {
+	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (versao TEXT PRIMARY KEY)`); err != nil {
+		return err
+	}
+	entradas, err := arquivos.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	nomes := make([]string, 0, len(entradas))
+	for _, e := range entradas {
+		nomes = append(nomes, e.Name())
+	}
+	sort.Strings(nomes)
+
+	for _, nome := range nomes {
+		var existe bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE versao = $1)`, nome).Scan(&existe); err != nil {
+			return err
+		}
+		if existe {
+			continue
+		}
+		sql, err := arquivos.ReadFile("migrations/" + nome)
+		if err != nil {
+			return err
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			tx.Rollback(ctx)
+			return fmt.Errorf("%s: %w", nome, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (versao) VALUES ($1)`, nome); err != nil {
+			tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+EOF,
+      migrations(
+        001_cria_tarefa.sql: <<<EOF
+CREATE TABLE tarefa (
+    id         BIGSERIAL PRIMARY KEY,
+    titulo     TEXT        NOT NULL,
+    concluida  BOOLEAN     NOT NULL DEFAULT FALSE,
+    criada_em  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+EOF
+      )
+    ),
+    tarefa(
+      store.go: <<<EOF
+package tarefa
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Tarefa struct {
+	ID        int64     `json:"id"`
+	Titulo    string    `json:"titulo"`
+	Concluida bool      `json:"concluida"`
+	CriadaEm  time.Time `json:"criadaEm"`
+}
+
+var ErrNaoEncontrada = errors.New("tarefa não encontrada")
+
+// Store é o acesso aos dados; os handlers só conhecem esta interface
+// (nos testes ela é trocada por uma versão em memória).
+type Store interface {
+	Listar(ctx context.Context) ([]Tarefa, error)
+	Buscar(ctx context.Context, id int64) (Tarefa, error)
+	Criar(ctx context.Context, titulo string) (Tarefa, error)
+	Concluir(ctx context.Context, id int64) (Tarefa, error)
+	Remover(ctx context.Context, id int64) error
+}
+
+type PgStore struct{ pool *pgxpool.Pool }
+
+func NovoPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
+
+const colunas = `id, titulo, concluida, criada_em`
+
+func (s *PgStore) Listar(ctx context.Context) ([]Tarefa, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+colunas+` FROM tarefa ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Tarefa])
+}
+
+func (s *PgStore) um(ctx context.Context, sql string, args ...any) (Tarefa, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return Tarefa{}, err
+	}
+	t, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Tarefa])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Tarefa{}, ErrNaoEncontrada
+	}
+	return t, err
+}
+
+func (s *PgStore) Buscar(ctx context.Context, id int64) (Tarefa, error) {
+	return s.um(ctx, `SELECT `+colunas+` FROM tarefa WHERE id = $1`, id)
+}
+
+func (s *PgStore) Criar(ctx context.Context, titulo string) (Tarefa, error) {
+	return s.um(ctx, `INSERT INTO tarefa (titulo) VALUES ($1) RETURNING `+colunas, titulo)
+}
+
+func (s *PgStore) Concluir(ctx context.Context, id int64) (Tarefa, error) {
+	return s.um(ctx, `UPDATE tarefa SET concluida = TRUE WHERE id = $1 RETURNING `+colunas, id)
+}
+
+func (s *PgStore) Remover(ctx context.Context, id int64) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM tarefa WHERE id = $1`, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNaoEncontrada
+	}
+	return err
+}
+EOF,
+      handler.go: <<<EOF
+package tarefa
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+)
+
+// Rotas da API de tarefas (montadas em /api/tarefas no main.go)
+func Rotas(s Store) http.Handler {
+	h := handler{s}
+	r := chi.NewRouter()
+	r.Get("/", h.listar)
+	r.Post("/", h.criar)
+	r.Get("/{id}", h.buscar)
+	r.Patch("/{id}/concluir", h.concluir)
+	r.Delete("/{id}", h.remover)
+	return r
+}
+
+type handler struct{ s Store }
+
+func escreverJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func erro(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrNaoEncontrada):
+		escreverJSON(w, http.StatusNotFound, map[string]string{"erro": err.Error()})
+	default:
+		escreverJSON(w, http.StatusInternalServerError, map[string]string{"erro": "erro interno"})
+	}
+}
+
+func id(r *http.Request) (int64, bool) {
+	v, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	return v, err == nil
+}
+
+func (h handler) listar(w http.ResponseWriter, r *http.Request) {
+	ts, err := h.s.Listar(r.Context())
+	if err != nil {
+		erro(w, err)
+		return
+	}
+	escreverJSON(w, http.StatusOK, ts)
+}
+
+func (h handler) buscar(w http.ResponseWriter, r *http.Request) {
+	n, ok := id(r)
+	if !ok {
+		escreverJSON(w, http.StatusBadRequest, map[string]string{"erro": "id inválido"})
+		return
+	}
+	t, err := h.s.Buscar(r.Context(), n)
+	if err != nil {
+		erro(w, err)
+		return
+	}
+	escreverJSON(w, http.StatusOK, t)
+}
+
+func (h handler) criar(w http.ResponseWriter, r *http.Request) {
+	var dados struct {
+		Titulo string `json:"titulo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&dados); err != nil || strings.TrimSpace(dados.Titulo) == "" {
+		escreverJSON(w, http.StatusBadRequest, map[string]string{"erro": "informe o título"})
+		return
+	}
+	t, err := h.s.Criar(r.Context(), strings.TrimSpace(dados.Titulo))
+	if err != nil {
+		erro(w, err)
+		return
+	}
+	escreverJSON(w, http.StatusCreated, t)
+}
+
+func (h handler) concluir(w http.ResponseWriter, r *http.Request) {
+	n, ok := id(r)
+	if !ok {
+		escreverJSON(w, http.StatusBadRequest, map[string]string{"erro": "id inválido"})
+		return
+	}
+	t, err := h.s.Concluir(r.Context(), n)
+	if err != nil {
+		erro(w, err)
+		return
+	}
+	escreverJSON(w, http.StatusOK, t)
+}
+
+func (h handler) remover(w http.ResponseWriter, r *http.Request) {
+	n, ok := id(r)
+	if !ok {
+		escreverJSON(w, http.StatusBadRequest, map[string]string{"erro": "id inválido"})
+		return
+	}
+	if err := h.s.Remover(r.Context(), n); err != nil {
+		erro(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+EOF,
+      handler_test.go: <<<EOF
+package tarefa
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// memStore: Store em memória, só para os testes
+type memStore struct{ itens []Tarefa }
+
+func (m *memStore) Listar(context.Context) ([]Tarefa, error) { return m.itens, nil }
+
+func (m *memStore) Buscar(_ context.Context, id int64) (Tarefa, error) {
+	for _, t := range m.itens {
+		if t.ID == id {
+			return t, nil
+		}
+	}
+	return Tarefa{}, ErrNaoEncontrada
+}
+
+func (m *memStore) Criar(_ context.Context, titulo string) (Tarefa, error) {
+	t := Tarefa{ID: int64(len(m.itens) + 1), Titulo: titulo, CriadaEm: time.Now()}
+	m.itens = append(m.itens, t)
+	return t, nil
+}
+
+func (m *memStore) Concluir(ctx context.Context, id int64) (Tarefa, error) {
+	for i := range m.itens {
+		if m.itens[i].ID == id {
+			m.itens[i].Concluida = true
+			return m.itens[i], nil
+		}
+	}
+	return Tarefa{}, ErrNaoEncontrada
+}
+
+func (m *memStore) Remover(_ context.Context, id int64) error {
+	for i, t := range m.itens {
+		if t.ID == id {
+			m.itens = append(m.itens[:i], m.itens[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNaoEncontrada
+}
+
+func requisicao(t *testing.T, h http.Handler, metodo, alvo, corpo string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(metodo, alvo, strings.NewReader(corpo)))
+	return w
+}
+
+func TestCriarEBuscar(t *testing.T) {
+	h := Rotas(&memStore{})
+	if w := requisicao(t, h, http.MethodPost, "/", `{"titulo":"  Estudar Go "}`); w.Code != http.StatusCreated {
+		t.Fatalf("criar: status %d", w.Code)
+	}
+	w := requisicao(t, h, http.MethodGet, "/1", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"titulo":"Estudar Go"`) {
+		t.Fatalf("buscar: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestValidacoes(t *testing.T) {
+	h := Rotas(&memStore{})
+	casos := []struct {
+		metodo, alvo, corpo string
+		status              int
+	}{
+		{http.MethodPost, "/", `{"titulo":""}`, http.StatusBadRequest},
+		{http.MethodGet, "/abc", "", http.StatusBadRequest},
+		{http.MethodGet, "/9", "", http.StatusNotFound},
+		{http.MethodPatch, "/9/concluir", "", http.StatusNotFound},
+	}
+	for _, c := range casos {
+		if w := requisicao(t, h, c.metodo, c.alvo, c.corpo); w.Code != c.status {
+			t.Errorf("%s %s: esperado %d, veio %d", c.metodo, c.alvo, c.status, w.Code)
+		}
+	}
+}
+EOF
+    )
+  ),
+  compose.yaml: <<<EOF
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: {{_ask:Projeto_}}
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+    ports:
+      - "5432:5432"
+    volumes:
+      - dados:/var/lib/postgresql/data
+
+volumes:
+  dados:
+EOF,
+  http(
+    api.http: <<<EOF
+@baseUrl = http://localhost:8080
+
+### Saúde (inclui o banco)
+GET {{baseUrl}}/saude
+
+### Listar
+GET {{baseUrl}}/api/tarefas
+
+### Criar
+POST {{baseUrl}}/api/tarefas
+Content-Type: application/json
+
+{ "titulo": "Estudar Go" }
+
+### Concluir
+PATCH {{baseUrl}}/api/tarefas/1/concluir
+
+### Remover
+DELETE {{baseUrl}}/api/tarefas/1
+EOF
+  ),
+  .gitignore: <<<EOF
+/{{_ask:Projeto_}}
+*.exe
+EOF,
+  !go mod tidy
+)

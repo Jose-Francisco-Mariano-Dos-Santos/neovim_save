@@ -57,6 +57,14 @@ local function cloud_keys()
   servers("tuneis", "Túneis SSH", "<leader>kt")
   servers("servicos", "Serviços Locais (systemd)", "<leader>kS")
   servers("firewall", "Firewall Local (ufw)", "<leader>kf")
+  -- preparar servidor, stack de containers, deploy e Oracle (lua/custom/deploy.lua)
+  local function deploy(fn, desc, key)
+    keys[#keys + 1] = { key, function() require("custom.deploy")[fn]() end, desc = desc }
+  end
+  deploy("prepare", "Preparar Servidor (segurança + Docker)", "<leader>kb")
+  deploy("project", "Publicar/Deploy do Projeto", "<leader>kw")
+  deploy("stack_menu", "Stack de Containers (Postgres, Redis, HTTPS)", "<leader>kx")
+  deploy("oci_create", "Criar VPS na Oracle Cloud", "<leader>kv")
   return keys
 end
 

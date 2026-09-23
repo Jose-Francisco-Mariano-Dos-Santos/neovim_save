@@ -8,6 +8,7 @@
 --
 --   :Servers            menu principal
 --   :Servers portas | rede | remoto | checks | tuneis | servicos | docker | firewall | monitor
+--   :Servers preparar | deploy | stack | vps    (lua/custom/deploy.lua)
 --
 -- Dados (FORA do git, contêm IPs): stdpath("data")/servers.json
 --   {
@@ -52,6 +53,8 @@ function M.load()
   data.servers = data.servers or {}
   data.checks = data.checks or {}
   data.tunnels = data.tunnels or {}
+  data.deploys = data.deploys or {} -- lua/custom/deploy.lua
+  data.stacks = data.stacks or {}
   return data
 end
 
@@ -60,11 +63,12 @@ function M.save(data)
   local f = assert(io.open(M.config.file, "w"))
   -- uma entrada por linha: fácil de editar à mão
   local out = { "{" }
-  local keys = { "servers", "checks", "tunnels" }
+  local keys = { "servers", "checks", "tunnels", "deploys", "stacks" }
   for i, k in ipairs(keys) do
     out[#out + 1] = ('  "%s": ['):format(k)
-    for j, item in ipairs(data[k]) do
-      out[#out + 1] = "    " .. vim.json.encode(item) .. (j < #data[k] and "," or "")
+    local list = data[k] or {}
+    for j, item in ipairs(list) do
+      out[#out + 1] = "    " .. vim.json.encode(item) .. (j < #list and "," or "")
     end
     out[#out + 1] = "  ]" .. (i < #keys and "," or "")
   end
@@ -126,6 +130,7 @@ local function server_by_name(name)
     end
   end
 end
+M.server_by_name = server_by_name
 
 ---------------------------------------------------------------
 -- Execução local / remota
@@ -150,6 +155,7 @@ local function ssh_base(s, opts)
   cmd[#cmd + 1] = s.alias or ((s.user and s.user ~= "" and (s.user .. "@") or "") .. s.host)
   return cmd
 end
+M.ssh_base = ssh_base
 
 --- Roda `sh` (string de shell) local (server=nil) ou via ssh, sem interação.
 --- cb(ok, stdout, stderr) no loop principal.
@@ -1096,6 +1102,9 @@ function M.server_menu(server)
     { "Serviços (systemd)", function() M.services(server) end },
     { "Docker", function() M.docker(server) end },
     { "Firewall (ufw)", function() M.firewall(server) end },
+    { "Preparar servidor (segurança + Docker)", function() require("custom.deploy").prepare(server) end },
+    { "Stack de containers (Postgres, Redis, proxy/HTTPS)", function() require("custom.deploy").stack_menu(server) end },
+    { "Oracle Cloud: abrir portas (Security List)", function() require("custom.deploy").oci_ports(server) end },
     { "Novo túnel (porta remota → local)", function() M.tunnel_new(server) end },
     {
       "Testar uma porta daqui",
@@ -1157,6 +1166,10 @@ M.sections = {
   { "servicos", "Serviços locais (systemd)", function() M.services(nil) end },
   { "docker", "Docker local", function() M.docker(nil) end },
   { "firewall", "Firewall local (ufw)", function() M.firewall(nil) end },
+  { "preparar", "Preparar servidor novo (segurança + Docker)", function() require("custom.deploy").prepare() end },
+  { "deploy", "Publicar / deploy do projeto atual", function() require("custom.deploy").project() end },
+  { "stack", "Stack de containers de um servidor", function() require("custom.deploy").stack_menu() end },
+  { "vps", "Criar VPS na Oracle Cloud (Free Tier)", function() require("custom.deploy").oci_create() end },
   { "monitor", "Ligar/desligar monitor", M.monitor_toggle },
   { "editar", "Editar servers.json", function() vim.cmd.edit(vim.fn.fnameescape(M.config.file)) end },
 }

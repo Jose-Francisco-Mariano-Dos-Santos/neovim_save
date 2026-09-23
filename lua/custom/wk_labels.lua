@@ -240,6 +240,8 @@ local exact = {
   ["Tipo de Build (Debug/Release...)"] = "Tipo de Build",
   ["Gerar (getters/setters, construtor, toString...)"] = "Gerar Código (getters...)",
   ["Atualizar Projeto (pom/gradle)"] = "Atualizar Projeto",
+  ["Preparar Servidor (segurança + Docker)"] = "Preparar Servidor",
+  ["Stack de Containers (Postgres, Redis, HTTPS)"] = "Stack de Containers",
 }
 
 -- assunto dos "Toggle X" / "Enable X" / "Disable X" (snacks.toggle)

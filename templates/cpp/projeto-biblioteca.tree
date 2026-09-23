@@ -1,0 +1,184 @@
+# Projeto C++20 em camadas: biblioteca (lógica testável) + executável + GoogleTest
+# CMakePresets com debug, release e asan (sanitizers) · <leader>mp escolhe o preset
+# <leader>mb compila · <leader>mr executa · <leader>mt roda os testes (CTest)
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.20)
+project({{_ask:Projeto_}} VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Biblioteca com a lógica do programa (é ela que os testes usam)
+add_library(core
+  src/core/calculadora.cpp
+)
+target_include_directories(core PUBLIC include)
+target_compile_options(core PRIVATE -Wall -Wextra -Wpedantic)
+
+# Executável: só a parte de entrada/saída
+add_executable(${PROJECT_NAME} src/main.cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE core)
+target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
+
+# Testes (desligue com -DBUILD_TESTING=OFF)
+include(CTest)
+if(BUILD_TESTING)
+  include(FetchContent)
+  FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP ON)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+
+  add_executable(tests tests/calculadora_test.cpp)
+  target_link_libraries(tests PRIVATE core GTest::gtest_main)
+  include(GoogleTest)
+  gtest_discover_tests(tests)
+endif()
+EOF,
+  CMakePresets.json: <<<EOF
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (otimizado)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
+    },
+    {
+      "name": "asan",
+      "displayName": "Debug + AddressSanitizer/UBSan",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "asan", "configurePreset": "asan" }
+  ],
+  "testPresets": [
+    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
+  ]
+}
+EOF,
+  include(
+    core(
+      calculadora.hpp: <<<EOF
+#pragma once
+
+#include <optional>
+#include <string_view>
+
+namespace core {
+
+/// Avalia "a op b" (ex: "3 + 4"). Retorna vazio se a expressão for inválida
+/// ou se houver divisão por zero.
+std::optional<double> calcular(std::string_view expressao);
+
+}  // namespace core
+EOF
+    )
+  ),
+  src(
+    main.cpp: <<<EOF
+#include <core/calculadora.hpp>
+
+#include <iostream>
+#include <string>
+
+int main() {
+    std::cout << "Expressão (ex: 3 * 4), vazio para sair\n";
+    std::string linha;
+    while (std::cout << "> " && std::getline(std::cin, linha) && !linha.empty()) {
+        if (auto r = core::calcular(linha)) {
+            std::cout << "= " << *r << '\n';
+        } else {
+            std::cout << "expressão inválida\n";
+        }
+    }
+    return 0;
+}
+EOF,
+    core(
+      calculadora.cpp: <<<EOF
+#include <core/calculadora.hpp>
+
+#include <sstream>
+#include <string>
+
+namespace core {
+
+std::optional<double> calcular(std::string_view expressao) {
+    std::istringstream in{std::string{expressao}};
+    double a = 0, b = 0;
+    char op = 0;
+    if (!(in >> a >> op >> b)) {
+        return std::nullopt;
+    }
+    switch (op) {
+        case '+': return a + b;
+        case '-': return a - b;
+        case '*': return a * b;
+        case '/': return b == 0 ? std::nullopt : std::optional<double>{a / b};
+        default: return std::nullopt;
+    }
+}
+
+}  // namespace core
+EOF
+    )
+  ),
+  tests(
+    calculadora_test.cpp: <<<EOF
+#include <core/calculadora.hpp>
+
+#include <gtest/gtest.h>
+
+TEST(Calculadora, Operacoes) {
+    EXPECT_DOUBLE_EQ(*core::calcular("3 + 4"), 7);
+    EXPECT_DOUBLE_EQ(*core::calcular("10 / 4"), 2.5);
+    EXPECT_DOUBLE_EQ(*core::calcular("-2 * 3"), -6);
+}
+
+TEST(Calculadora, Invalidas) {
+    EXPECT_FALSE(core::calcular("1 / 0"));
+    EXPECT_FALSE(core::calcular("abc"));
+    EXPECT_FALSE(core::calcular("2 ^ 3"));
+}
+EOF
+  ),
+  .clang-format: <<<EOF
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 110
+EOF,
+  .gitignore: <<<EOF
+build/
+out/
+.cache/
+compile_commands.json
+EOF
+)
