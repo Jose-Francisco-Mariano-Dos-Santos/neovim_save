@@ -167,7 +167,7 @@ end, {
   nargs = "?",
   complete = function()
     return {
-      "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
+      "painel", "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
       "preparar", "deploy", "stack", "vps", "monitor", "editar",
     }
   end,

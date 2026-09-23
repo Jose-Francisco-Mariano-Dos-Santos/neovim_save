@@ -584,9 +584,11 @@ Nos YAML de `k8s/`, `kube/`, `manifests/` e `deploy/`, o yamlls valida com o sch
 ## 18. Servidores e rede
 Arquivo: `lua/custom/servers.lua`. Comando: `:Servers [seção]`.
 
+No which-key, os atalhos de `<leader>k` aparecem **agrupados por assunto** pelo prefixo do nome: **Este PC:**, **K8s:**, **Monitor:**, **Painel:**, **Publicar:** e **Servidor:**.
+
 | Atalho | Seção |
 |---|---|
-| `<leader>ks` | Menu geral (`:Servers`) |
+| `<leader>ks` | **Painel**: visão geral de tudo (veja 18.0) |
 | `<leader>kp` | **Portas locais**: o que está escutando, de qual processo, se só local ou exposto na rede |
 | `<leader>kn` | **Rede local**: interfaces e IPs, gateway, DNS, IP público, hostname |
 | `<leader>kr` | **Servidores SSH**: lista, adicionar e o menu de cada servidor |
@@ -601,6 +603,83 @@ Arquivo: `lua/custom/servers.lua`. Comando: `:Servers [seção]`.
 - **Checagens:** `A` adiciona, `d` remove, `m` liga/desliga o monitor.
 - **Túneis:** `<CR>` liga/desliga, `A` novo, `o` abre, `d` remove.
 - **Portas de um servidor remoto:** `t` cria um túnel para aquela porta, `c` testa daqui, `o` abre.
+
+### 18.0 Painel (`<leader>ks`) — o que existe e o que está no ar
+Uma tela só, que vai se completando sozinha enquanto os status chegam. Ela responde: **quantos servidores existem, quais estão no ar, quantos containers rodam em cada um, quais apps estão publicadas (onde e como) e o que este PC mostra na rede local.**
+
+```text
+ 2 servidor(es) · 1 no ar · 2 container(s) rodando · 3 app(s) publicada(s)
+ ● no ar   ○ fora   ◐ atenção   … verificando   ◌ privado
+
+ SERVIDORES (2)
+ ◐ vps        ubuntu@1.2.3.4       no ar · 2 de 4 container(s) rodando
+ ○ morto      root@10.255.255.1    fora do ar / SSH não responde
+
+ APPS PUBLICADAS (3)
+ ● api        vps · sslip.io+HTTPS   https://api.1-2-3-4.sslip.io   HTTP 200 · 85 ms
+ ○ teste      vps · IP:porta         http://1.2.3.4:9000             container parado
+ ◌ admin      vps · privado          localhost:4000 via túnel (t)    container rodando
+
+ ESTE PC NA REDE LOCAL (192.168.0.10 · wlp2s0)
+ ● 5173   node      http://192.168.0.10:5173   aberto na rede
+ ◐ 3000   node      só neste PC (127.0.0.1) — o celular não vê · ? explica
+
+ TÚNEIS SSH E MONITOR
+ ○ pg         localhost:15432  → vps 127.0.0.1:5432
+ ○ monitor desligado · 0 checagem(ns)
+```
+
+**Ícones:**
+
+| Ícone | Significa |
+|---|---|
+| `●` | no ar / respondendo |
+| `○` | fora, parado ou sem resposta |
+| `◐` | atenção: responde, mas falta algo (SSH sem chave, container parado, app só em localhost) |
+| `…` | ainda verificando |
+| `◌` | privado (acessível só por túnel SSH) |
+
+**Como cada status é descoberto:**
+- **Servidor:** roda `docker ps` via SSH.
+  - Se o SSH falhar, testa a porta 22 para diferenciar "fora do ar" de "falta a chave SSH".
+  - "2 de 4 containers" quer dizer que 2 estão parados (ícone `◐`).
+- **App:** acessa o endereço público (HTTP/HTTPS) e mostra o código e o tempo de resposta, ou o motivo em português: sem resposta, conexão recusada, DNS não resolve. Também diz se o container da app está parado.
+- **Este PC:** lista os programas escutando em portas ≥ 1024, com o **endereço da rede local** pronto para abrir no celular.
+
+**Teclas** (também listadas dentro da janela):
+
+| Tecla | Ação |
+|---|---|
+| `Enter` | no servidor: menu dele · na app: menu de deploy · na porta: copia o endereço de rede · no túnel: liga/desliga · no monitor: liga/desliga |
+| `o` / `y` | abrir no navegador / copiar o endereço |
+| `l` | **liberar a porta no firewall deste PC só para a rede local** |
+| `n` / `v` | novo servidor / criar VPS na Oracle |
+| `w` / `x` / `t` | publicar o projeto atual / containers / túneis |
+| `m` | menu completo (o antigo `<leader>ks`, também em `:Servers`) |
+| `a` / `r` | atualizar sozinho a cada 30s / atualizar agora |
+| `?` | ajuda: ícones, rede local e formas de publicar |
+
+### 18.0.1 Mostrar uma app deste PC no celular (rede local, IP:porta)
+Serve para testar o site/app no celular ou em outro PC **da mesma rede Wi-Fi**, sem servidor nenhum.
+1. Rode a app normalmente (`<leader>rr`).
+2. Abra o **Painel** (`<leader>ks`) e veja a seção **ESTE PC NA REDE LOCAL**:
+   - `● 5173 … http://192.168.0.10:5173 aberto na rede`: selecione, aperte `Enter` (copia) e abra no celular.
+   - `◐ 3000 … só neste PC (127.0.0.1)`: a app só escuta em localhost. Faça ela escutar em **0.0.0.0**:
+
+| Projeto | Como |
+|---|---|
+| Vite (React, Vue, Svelte) | `npm run dev -- --host` |
+| Next.js | `next dev -H 0.0.0.0` |
+| Angular | `ng serve --host 0.0.0.0` |
+| Express/Fastify/Nest | `app.listen(port, "0.0.0.0")` (o Express já faz isso por padrão) |
+| Spring Boot | já escuta em todas (ou `server.address=0.0.0.0`) |
+| Go | `:8080` (sem `localhost` na frente) |
+| Python | `flask run --host 0.0.0.0` · `uvicorn app:app --host 0.0.0.0` |
+
+3. **Não abriu no celular?** O firewall deste PC pode estar bloqueando: selecione a porta no Painel e aperte `l`. Ele libera a porta **só para a rede local** (192.168.0.0/16 e 10.0.0.0/8), com prévia antes de rodar.
+4. **Mesma rede:** celular e PC precisam estar na mesma rede. Wi-Fi de visitante costuma isolar os aparelhos.
+
+> **Não confunda com o "IP:porta" do deploy** ([seção 19.4](#194-as-5-formas-de-publicar)). Aquele publica numa **VPS** para a internet, em `http://IP-DO-SERVIDOR:porta`. Este aqui é **o seu PC na sua rede**.
 
 ### 18.1 Cadastrar um servidor
 1. `<leader>kr` → **+ Adicionar servidor**.
@@ -1009,7 +1088,8 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | **Cloud** | |
 | `<leader>kk` `kK` `ka` `kd` `kc` `kD` | k9s · kubectl.nvim · apply · delete · contexto · lazydocker |
 | **Servidores** | |
-| `<leader>ks` `kp` `kn` `kr` `km` `kt` `kS` `kf` | menu · portas · rede · SSH · checagens · túneis · serviços · firewall |
+| `<leader>ks` | **Painel**: servidores, containers, apps publicadas, rede local |
+| `<leader>kp` `kn` `kr` `km` `kt` `kS` `kf` | portas · rede · SSH · checagens · túneis · serviços · firewall |
 | `<leader>kb` `kx` `kw` `kv` | preparar servidor · stack · publicar/deploy · VPS Oracle |
 
 **Comandos:**
@@ -1018,5 +1098,5 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:DevCheck`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
-- `:Servers [portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar]`
+- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar]`
 - `:Kubectl`, `:Kubectx`, `:Kubens`

@@ -191,6 +191,8 @@ end
 ---@field render fun(cb: fun(lines: string[], items?: table<integer, any>, hl?: {[1]:integer, [2]:string}[]))
 ---@field keys? {[1]:string, [2]:fun(item:any, view:table), [3]:string}[]
 ---@field every? integer auto-atualização em segundos (tecla "a" liga/desliga)
+---@field footer? string[] itens do rodapé (padrão: todas as teclas)
+---@field fit? boolean altura acompanha o conteúdo
 
 local ns = api.nvim_create_namespace("custom_servers")
 
@@ -204,8 +206,17 @@ function M.view(opts)
   if opts.every then
     help[#help + 1] = "a auto"
   end
-  for _, k in ipairs(opts.keys or {}) do
-    help[#help + 1] = k[1] .. " " .. k[3]
+  if opts.footer then
+    vim.list_extend(help, opts.footer)
+  else
+    for _, k in ipairs(opts.keys or {}) do
+      help[#help + 1] = k[1] .. " " .. k[3]
+    end
+  end
+  -- o rodapé nunca passa da borda: tira itens do fim e indica com "…"
+  while #help > 2 and vim.fn.strdisplaywidth(" " .. table.concat(help, " · ") .. " ") > width - 4 do
+    help[#help] = nil
+    help[#help] = help[#help] and (help[#help]:gsub(" …$", "") .. " …") or nil
   end
   local win = api.nvim_open_win(buf, true, {
     relative = "editor",
@@ -232,6 +243,15 @@ function M.view(opts)
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
+    if opts.fit and api.nvim_win_is_valid(win) then
+      local h = math.max(8, math.min(#lines, vim.o.lines - 6))
+      api.nvim_win_set_config(win, {
+        relative = "editor",
+        row = math.floor((vim.o.lines - h) / 2) - 1,
+        col = math.floor((vim.o.columns - width) / 2),
+        height = h,
+      })
+    end
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
     for _, h in ipairs(hl or {}) do
       if h[1] < #lines then
@@ -1158,6 +1178,7 @@ end
 -- Menu principal
 ---------------------------------------------------------------
 M.sections = {
+  { "painel", "Painel: servidores, apps, containers e rede (visão geral)", function() require("custom.painel").open() end },
   { "portas", "Portas locais (o que está escutando)", M.local_ports },
   { "rede", "Rede local (IPs, gateway, DNS, IP público)", M.network },
   { "remoto", "Servidores (SSH)", M.remote },

@@ -160,6 +160,11 @@ return {
         function(item)
           return item.group and 0 or 1
         end,
+        -- em <leader>k os rótulos têm prefixo ("Servidor:", "Este PC:", "K8s:"...):
+        -- ordenar pelo texto deixa cada assunto junto
+        function(item)
+          return (item.keys or ""):match("^<Space>k.") and (item.desc or "") or ""
+        end,
         "local",
         "order",
         "alphanum",

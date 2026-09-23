@@ -29,9 +29,9 @@ local function cloud_keys()
       require("custom.runner").exec(cmd .. " " .. vim.fn.shellescape(vim.fn.expand("%:p")))
     end
   end
-  add("k9s", { "<leader>kk", term("k9s"), desc = "k9s (cluster)" })
-  add("kubectl", { "<leader>ka", runner("kubectl apply -f"), desc = "kubectl apply (arquivo)" })
-  add("kubectl", { "<leader>kd", runner("kubectl delete -f"), desc = "kubectl delete (arquivo)" })
+  add("k9s", { "<leader>kk", term("k9s"), desc = "K8s: k9s (cluster)" })
+  add("kubectl", { "<leader>ka", runner("kubectl apply -f"), desc = "K8s: apply (arquivo)" })
+  add("kubectl", { "<leader>kd", runner("kubectl delete -f"), desc = "K8s: delete (arquivo)" })
   add("kubectl", {
     "<leader>kc",
     function()
@@ -42,29 +42,29 @@ local function cloud_keys()
         end
       end)
     end,
-    desc = "Trocar Contexto",
+    desc = "K8s: Trocar Contexto",
   })
-  add("lazydocker", { "<leader>kD", term("lazydocker"), desc = "lazydocker" })
+  add("lazydocker", { "<leader>kD", term("lazydocker"), desc = "Docker: lazydocker (este PC)" })
   -- servidores e rede (lua/custom/servers.lua) — só ferramentas padrão do Linux
   local function servers(section, desc, key)
     keys[#keys + 1] = { key, function() require("custom.servers").open(section) end, desc = desc }
   end
-  servers(nil, "Servidores e Rede (menu)", "<leader>ks")
-  servers("portas", "Portas Locais", "<leader>kp")
-  servers("rede", "Rede Local (IPs, DNS, IP público)", "<leader>kn")
-  servers("remoto", "Servidores SSH", "<leader>kr")
-  servers("checks", "Checagens e Monitor", "<leader>km")
-  servers("tuneis", "Túneis SSH", "<leader>kt")
-  servers("servicos", "Serviços Locais (systemd)", "<leader>kS")
-  servers("firewall", "Firewall Local (ufw)", "<leader>kf")
+  keys[#keys + 1] = { "<leader>ks", function() require("custom.painel").open() end, desc = "Painel: servidores e apps" }
+  servers("portas", "Este PC: Portas abertas", "<leader>kp")
+  servers("rede", "Este PC: IPs, DNS, IP público", "<leader>kn")
+  servers("remoto", "Servidor: Lista e SSH", "<leader>kr")
+  servers("checks", "Monitor: Checagens", "<leader>km")
+  servers("tuneis", "Servidor: Túneis SSH", "<leader>kt")
+  servers("servicos", "Este PC: Serviços systemd", "<leader>kS")
+  servers("firewall", "Este PC: Firewall (ufw)", "<leader>kf")
   -- preparar servidor, stack de containers, deploy e Oracle (lua/custom/deploy.lua)
   local function deploy(fn, desc, key)
     keys[#keys + 1] = { key, function() require("custom.deploy")[fn]() end, desc = desc }
   end
-  deploy("prepare", "Preparar Servidor (segurança + Docker)", "<leader>kb")
-  deploy("project", "Publicar/Deploy do Projeto", "<leader>kw")
-  deploy("stack_menu", "Stack de Containers (Postgres, Redis, HTTPS)", "<leader>kx")
-  deploy("oci_create", "Criar VPS na Oracle Cloud", "<leader>kv")
+  deploy("prepare", "Servidor: Preparar novo", "<leader>kb")
+  deploy("project", "Publicar: projeto atual", "<leader>kw")
+  deploy("stack_menu", "Servidor: Containers", "<leader>kx")
+  deploy("oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
   return keys
 end
 
@@ -103,7 +103,7 @@ return {
     dependencies = { "saghen/blink.download" },
     cmd = { "Kubectl", "Kubectx", "Kubens" },
     keys = {
-      { "<leader>kK", function() require("kubectl").toggle({ tab = true }) end, desc = "Kubectl no Editor (painel)" },
+      { "<leader>kK", function() require("kubectl").toggle({ tab = true }) end, desc = "K8s: Painel no Editor" },
     },
     opts = {},
   },

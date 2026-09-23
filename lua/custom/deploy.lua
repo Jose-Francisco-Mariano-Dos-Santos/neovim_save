@@ -1150,7 +1150,7 @@ local function choose_publish(d, server, cb)
     { "dominio", "Domínio próprio + HTTPS (ex: api.meusite.com.br)" },
     { "sslip", "Sem domínio, com HTTPS grátis (nome.IP.sslip.io)" },
     { "cloudflare", "Cloudflare Tunnel (sem abrir portas no servidor)" },
-    { "ip", "IP:porta (teste rápido, sem HTTPS)" },
+    { "ip", "IP:porta do servidor (http://IP:porta, sem HTTPS — teste rápido)" },
     { "privado", "Privado (só por túnel SSH, <leader>kt)" },
   }, "Como publicar " .. d.name .. "?", function(x)
     return x[2]
