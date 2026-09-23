@@ -1,0 +1,1022 @@
+# Configuração do Neovim (LazyVim) — Draedon
+
+Configuração pessoal do Neovim em cima do [LazyVim](https://www.lazyvim.org/). Ela reúne:
+
+- **Linguagens:** C/C++, Java/Spring, Go, web (React, Angular, Vue, Svelte, Node, PHP/Laravel) e cloud (Docker, Kubernetes, Terraform).
+- **Fluxo de trabalho:** executar, compilar e testar com um atalho, CMake sem plugin, templates de projeto, snippets, live server, requisições HTTP, refatoração e Claude Code.
+- **Servidores:** portas, rede, SSH, monitor, túneis, preparação de VPS, containers, deploy e publicação na internet.
+
+Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` e espere, e o painel do which-key mostra o que existe. Este README explica cada parte em detalhe.
+
+> **Tecla líder (`<leader>`) = Espaço.** Em todo lugar deste documento, `<leader>rr` significa: aperte `Espaço`, depois `r`, depois `r`.
+
+---
+
+## Índice
+
+1. [Instalação numa máquina nova](#1-instalação-numa-máquina-nova)
+2. [Primeiros passos e onde fica cada coisa](#2-primeiros-passos-e-onde-fica-cada-coisa)
+3. [Interface: which-key, dashboard, tema, barra de status](#3-interface)
+4. [Plugins desligados e seus substitutos](#4-plugins-desligados-e-seus-substitutos)
+5. [Linguagens: o que liga sozinho](#5-linguagens-o-que-liga-sozinho)
+6. [Executar, compilar e testar — `<leader>r`](#6-executar-compilar-e-testar--leaderr)
+7. [C e C++](#7-c-e-c)
+8. [CMake sem plugin — `<leader>m`](#8-cmake-sem-plugin--leaderm)
+9. [Java e Spring — `<leader>j`](#9-java-e-spring--leaderj)
+10. [Web: live server, debug no navegador, Tailwind — `<leader>W`](#10-web--leaderw)
+11. [Requisições HTTP — `<leader>R`](#11-requisições-http--leaderr)
+12. [Refatoração — `<leader>cx`](#12-refatoração--leadercx)
+13. [IA: Claude Code — `<leader>a`](#13-ia-claude-code--leadera)
+14. [Templates de arquivo e de projeto — `<leader>T`](#14-templates--leadert)
+15. [Snippets](#15-snippets)
+16. [Úteis — `<leader>U`](#16-úteis--leaderu)
+17. [Kubernetes e Docker — `<leader>k`](#17-kubernetes-e-docker)
+18. [Servidores e rede — `<leader>k`](#18-servidores-e-rede)
+19. [Preparar servidor, containers, deploy e publicação](#19-preparar-servidor-containers-deploy-e-publicação)
+20. [Oracle Cloud (Free Tier)](#20-oracle-cloud-free-tier)
+21. [DevCheck: dependências fora do Neovim](#21-devcheck-dependências-fora-do-neovim)
+22. [Desempenho: o que foi otimizado e como medir](#22-desempenho)
+23. [Arquivos de dados (fora do git)](#23-arquivos-de-dados-fora-do-git)
+24. [Como desfazer ou mudar cada personalização](#24-como-desfazer-ou-mudar-cada-personalização)
+25. [Solução de problemas](#25-solução-de-problemas)
+26. [Mapa de pastas do repositório](#26-mapa-de-pastas-do-repositório)
+27. [Cola de atalhos](#27-cola-de-atalhos)
+
+---
+
+## 1. Instalação numa máquina nova
+
+### 1.1 Neovim
+É preciso o **Neovim 0.11 ou mais novo**; a config foi feita e testada no 0.12.5.
+
+Se instalar pelo **AppImage**, extraia-o. Rodar o AppImage direto monta um sistema de arquivos a cada abertura e deixa o início ~100ms mais lento:
+
+```bash
+cd /tmp && ./nvim.appimage --appimage-extract          # ou: nvim --appimage-extract
+sudo mv /tmp/squashfs-root /opt/nvim-0.12.5
+sudo ln -sf /opt/nvim-0.12.5/usr/bin/nvim /usr/local/bin/nvim
+nvim --version
+```
+
+### 1.2 Baixar a configuração
+```bash
+mv ~/.config/nvim ~/.config/nvim.bak 2>/dev/null        # guarda a antiga, se existir
+git clone git@github.com:josemariano12/neovim_save.git ~/.config/nvim
+```
+
+### 1.3 Instalar as dependências do sistema (DevCheck)
+Antes de abrir o Neovim pela primeira vez, rode o verificador. Ele funciona sem nenhum plugin instalado:
+
+```bash
+nvim -l ~/.config/nvim/lua/custom/devcheck.lua          # interativo: mostra o que falta e pergunta
+nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   # só lista
+nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    # instala tudo sem perguntar
+```
+
+Ele detecta o gerenciador de pacotes (apt, dnf, pacman, zypper) e instala o que falta: compiladores, ripgrep, fd, lazygit, Nerd Font, JDK, Go, Node, kubectl, rsync, oci, etc. O que não tem pacote vai para `~/.local/bin`, sem sudo. No fim, ele oferece restaurar os plugins nas versões exatas do `lazy-lock.json`. Veja a [seção 21](#21-devcheck-dependências-fora-do-neovim).
+
+### 1.4 Primeira abertura
+```bash
+nvim
+```
+Na primeira vez, o lazy.nvim baixa os plugins. O Mason instala LSPs e formatadores, e o tree-sitter compila os parsers. **Espere terminar e reabra.**
+
+Depois, `:checkhealth` mostra se algo ficou faltando.
+
+### 1.5 Terminal e fonte
+- **Fonte:** use uma **Nerd Font** (o DevCheck instala a *JetBrainsMono Nerd Font*) e escolha-a nas preferências do terminal. Sem ela, os ícones viram quadrados.
+- **Tema:** é transparente e usa o fundo do terminal. Um terminal com fundo escuro, ou com imagem/blur, fica melhor.
+
+---
+
+## 2. Primeiros passos e onde fica cada coisa
+
+| O que | Como |
+|---|---|
+| Ver todos os atalhos | `Espaço` e espere ~150ms (which-key) |
+| Atalhos só do arquivo atual | `<leader>?` |
+| Procurar um atalho pelo nome | `<leader>sk` |
+| Tela inicial | abrir `nvim` sem arquivo |
+| Plugins | `:Lazy` (ou `<leader>l`) |
+| LSPs/formatadores | `:Mason` (ou `<leader>cm`) |
+| Extras do LazyVim | `:LazyExtras` (ou `x` na tela inicial) |
+| Dependências do sistema | `:DevCheck` |
+| Arquivos desta config | `c` na tela inicial, ou `<leader>fc` |
+
+**Como a config é organizada:**
+- `lua/config/`: arquivos padrão do LazyVim (opções, atalhos, autocmds, bootstrap do lazy).
+- `lua/plugins/`: specs de plugins, ou seja, **quais** plugins e **quais atalhos**. Só descrevem; a lógica fica em `lua/custom/`.
+- `lua/custom/`: módulos próprios. Cada um só é carregado (`require`) quando você usa um atalho ou comando dele, por isso não pesam no início.
+- `templates/`, `snippets/`: conteúdo seu, editável à mão.
+- `ts/`, `queries/`: consultas do tree-sitter (desempenho e refatoração em Go).
+
+---
+
+## 3. Interface
+
+### 3.1 which-key (painel de atalhos)
+Arquivos: `lua/plugins/ui.lua` e `lua/custom/wk_labels.lua`.
+
+- **Layout "modern":** painel largo embaixo, várias colunas de largura fixa. Nada vaza da caixa, e os rótulos longos são encurtados.
+- **Ordem e aparência:** os **grupos aparecem primeiro** (com `+` e ícone colorido), depois os atalhos soltos.
+- **Título:** mostra o caminho já digitado, por exemplo `󱁐 » +Código`.
+- **Rótulos em português:** vêm de `wk_labels.lua`. Ele só troca o **texto exibido**; a descrição original continua valendo no picker de atalhos (`<leader>sk`).
+- **Toggles:** aparecem como "Ligar …" / "Desligar …" (ex: `<leader>uw` = Ligar Quebra de Linha).
+
+**Grupos:**
+
+| Tecla | Grupo | Tecla | Grupo |
+|---|---|---|---|
+| `<leader>a` | IA/Claude | `<leader>m` | CMake |
+| `<leader>b` | Buffers | `<leader>q` | Sair/Sessão |
+| `<leader>c` | Código | `<leader>r` | Executar/Build |
+| `<leader>cx` | Refatorar | `<leader>R` | HTTP (Rest) |
+| `<leader>d` | Depurar | `<leader>s` | Pesquisar |
+| `<leader>f` | Arquivos | `<leader>t` | Testes |
+| `<leader>g` | Git | `<leader>T` | Templates/Snippets |
+| `<leader>j` | Java (só em .java) | `<leader>u` | Interface (toggles) |
+| `<leader>k` | Cloud/Servidores | `<leader>U` | Úteis |
+| `<leader><tab>` | Abas | `<leader>w` | Janelas |
+| `<leader>x` | Diagnósticos | `<leader>W` | Web |
+
+**Para mudar:**
+- nome, ícone ou cor de um grupo: tabela `groups` em `lua/plugins/ui.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow);
+- texto de um atalho: `lua/custom/wk_labels.lua`, mantendo **até ~29 colunas** para caber sem cortar.
+
+### 3.2 Tela inicial (dashboard)
+Arquivo: `lua/custom/dashboard.lua`.
+
+- Mostra o apelido **DRAEDON** entre dois robozinhos, com uma fileira de plantinhas em vaso embaixo.
+- Em terminais com menos de ~85 colunas, os robôs somem para o nome não ser cortado.
+
+| Tecla | Ação | Tecla | Ação |
+|---|---|---|---|
+| `f` | Buscar arquivo | `s` | Servidores e rede |
+| `n` | Novo arquivo | `d` | DevCheck |
+| `t` | Novo de template | `c` | Arquivos da configuração |
+| `g` | Buscar texto (grep) | `x` | Extras do LazyVim |
+| `r` | Recentes | `l` | Lazy (plugins) |
+| `p` | Projetos | `q` | Sair |
+
+Embaixo ficam as listas **Recentes** (teclas `1`–`5`) e **Projetos** (`6`–`9`), e o tempo de carregamento.
+
+**Trocar o nome:** edite a tabela `name` em `dashboard.lua`. Gere a arte em "ANSI Shadow" (ex: patorjk.com/software/taag) e mantenha todas as linhas com a mesma largura.
+
+### 3.3 Tema
+**tokyonight moon com fundo transparente** (`lua/plugins/ui.lua`).
+- As janelas flutuantes (which-key, pickers) **continuam com fundo escuro**, para o texto não se misturar com o código atrás.
+- **Fundo sólido:** `transparent = false`.
+- **Trocar de tema na hora:** `<leader>uC`.
+
+### 3.4 Barra de status (lualine)
+Além do padrão do LazyVim (modo, branch, diagnósticos, caminho, git, posição, relógio), ela mostra:
+- `󰒋 clangd, …`: LSPs ativos no buffer. Somem em janelas com menos de 100 colunas.
+- `󱌢 alvo · Debug`: alvo e tipo de build do CMake, em arquivos C/C++/CMake dentro de um projeto CMake.
+- `󰖟 5500`: porta do Live Server, quando ligado.
+- `󰒍 N fora`: quantas checagens do monitor de servidores estão fora do ar.
+
+### 3.5 Contador de busca flutuante
+Ao buscar (`/`, `?`, `n`, `N`, `*`, `#`), aparece uma etiqueta `3/10` **em cima do resultado**, no lugar do canto da tela (`lua/custom/searchcount.lua`).
+- Some ao mover o cursor, entrar no modo inserção ou limpar a busca (`<Esc>`).
+- Tem limite de 100ms, para não travar em arquivos gigantes.
+
+---
+
+## 4. Plugins desligados e seus substitutos
+Arquivo: `lua/plugins/disable.lua`. **Para reativar qualquer um, apague a linha dele.**
+
+| Plugin desligado | Substituto |
+|---|---|
+| trouble.nvim | `<leader>xx` diagnósticos do buffer, `<leader>xX` do projeto (picker do snacks) |
+| grug-far.nvim | `<leader>sr` buscar e substituir no projeto (rg → quickfix → `:cdo s///gc`, confirma cada troca) |
+| flash.nvim | busca nativa `/` e `f`/`t` |
+| cmake-tools.nvim | `<leader>m*` (CMake próprio, [seção 8](#8-cmake-sem-plugin--leaderm)) |
+| mini.ai | text objects nativos + tree-sitter |
+| todo-comments.nvim | — |
+| persistence.nvim (sessões) | — (desligado a pedido) |
+| catppuccin | o tema usado é o tokyonight |
+| treesitter-context | breadcrumbs (navic) na barra |
+
+`<leader>cs` abre os símbolos do LSP no picker.
+
+---
+
+## 5. Linguagens: o que liga sozinho
+
+**Sempre ligados** (`lazyvim.json`, gerenciado por `:LazyExtras`):
+- clangd (C/C++), CMake;
+- TypeScript, Angular, Svelte, Tailwind;
+- JSON, YAML, SQL;
+- ESLint, Prettier;
+- debug (dap), testes (neotest);
+- navic, mini-hipatterns;
+- REST (kulala), Claude Code.
+
+**Condicionais** (`lua/config/lazy.lua`): só carregam, e o Mason só instala as ferramentas deles, **se o programa existir no PATH**.
+
+| Stack | Liga quando existe |
+|---|---|
+| Java (jdtls, Spring Boot tools) | `java` |
+| Go (gopls, delve) | `go` |
+| PHP / Laravel (Blade) | `php` |
+| Docker | `docker` ou `podman` |
+| Helm | `helm` |
+| Terraform / OpenTofu | `terraform` ou `tofu` |
+
+Instalou o JDK? Na próxima abertura, o suporte a Java aparece sozinho.
+
+---
+
+## 6. Executar, compilar e testar — `<leader>r`
+Arquivo: `lua/custom/runner.lua`.
+
+O runner **descobre o tipo de projeto** pela raiz mais próxima e roda o comando certo num terminal flutuante. Sem projeto, roda **só o arquivo** conforme a linguagem.
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>rr` | Executar (projeto ou arquivo) |
+| `<leader>rb` | Compilar |
+| `<leader>rt` | Testar o projeto |
+| `<leader>rT` | Testar só o arquivo/classe atual |
+| `<leader>rf` | Executar **só este arquivo** (mesmo dentro de um projeto) |
+| `<leader>ri` | Executar com arquivo de entrada (veja abaixo) |
+| `<leader>rx` | Executar com **sanitizers** (ASan + UBSan + checagens da STL) |
+| `<leader>rX` | Executar com **ThreadSanitizer** (condições de corrida) |
+| `<leader>rd` | Depurar este arquivo (C/C++, com codelldb) |
+| `<leader>rs` | Tarefas do projeto (scripts npm, goals do Maven/Gradle, artisan, alvos do make, go…) |
+| `<leader>rc` | Digitar um comando personalizado (roda na raiz do projeto) |
+| `<leader>rl` | Repetir o último |
+
+**Projetos reconhecidos:** CMake, Maven, Gradle, Laravel, Go, Node (npm/pnpm/yarn), Terraform, Docker Compose e Make.
+
+**Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua.
+
+**Entrada para programas (`<leader>ri`):**
+1. Procura, na pasta do arquivo, `<nome>.in`, `<nome>.txt`, `input.txt`, `in.txt` ou `entrada.txt`.
+2. Se não achar, cria `input.txt` e abre ao lado.
+3. O programa roda com esse arquivo como entrada (`< input.txt`). Ótimo para programação competitiva.
+
+**Sanitizers (`<leader>rx`):** compilam com `-fsanitize=address,undefined -D_GLIBCXX_DEBUG`. Pegam acesso fora do vetor, vazamento de memória, overflow, uso após `free`, etc. O `<leader>rX` usa `-fsanitize=thread`; em kernels 6.x roda via `setarch -R`, que é necessário para o TSan funcionar.
+
+---
+
+## 7. C e C++
+
+- **clangd:** usa `-j` = número de núcleos detectado. Com 1 ou 2 núcleos usa todos; com mais, deixa 1 livre para o editor. Na primeira vez que sobe, avisa: "clangd indexando com 2 de 2 núcleo(s)". Opções: clang-tidy, completar com placeholders, header-insertion=iwyu.
+- **Cores:** as do tree-sitter foram enxutas para abrir `.cpp` ~300ms mais rápido. Nomes como `std::ranges::sort()` são coloridos pelo clangd (semantic tokens) meio segundo depois.
+
+| Atalho (em .c/.cpp) | O que faz |
+|---|---|
+| `<leader>ci` | **Implementar no .cpp**: com o cursor numa declaração do header, cria a definição no `.cpp` (qualifica com `Classe::`, tira `virtual`/`override`/valores padrão; se já existe, pula até ela) |
+| `<leader>ch` | Alternar `.h` ↔ `.cpp` |
+| `<leader>cH` | Abrir o par `.h`/`.cpp` em split |
+| `<leader>cT` | Hierarquia de tipos |
+| `<leader>cI` | Info do símbolo |
+| `<leader>cX` | Árvore sintática (AST) |
+| `<leader>cM` | Uso de memória do clangd |
+
+**Testes GoogleTest:** reconhecidos pelo neotest (`<leader>tt` arquivo, `<leader>tr` o mais próximo, `<leader>ts` resumo).
+
+**Snippets de programação competitiva:** `cpmain`, `fastio`, `cpvec`, `cpbfs`, `cpdfs`, `cpgraph`, `forr` ([seção 15](#15-snippets)).
+
+---
+
+## 8. CMake sem plugin — `<leader>m`
+Arquivo: `lua/custom/cmake.lua`. Só aparece se `cmake` estiver instalado.
+
+- **Raiz do projeto:** o `CMakeLists.txt` **mais externo** acima do arquivo atual.
+- **Pasta de build:** `<raiz>/build`, ou a do preset escolhido.
+- Gera `compile_commands.json` e reinicia o clangd na primeira configuração.
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>mg` | Configurar (gera o build) |
+| `<leader>mG` | Apagar `build/` e configurar do zero |
+| `<leader>mb` | Compilar tudo (usa os núcleos detectados) |
+| `<leader>mr` | Compilar e executar o **alvo** escolhido |
+| `<leader>md` | Depurar o alvo (codelldb, com os argumentos) |
+| `<leader>mt` | Testes (CTest) |
+| `<leader>ms` | **Escolher o alvo** (lista os `add_executable` de verdade, via CMake File API) |
+| `<leader>mB` | Tipo de build (Debug / Release / RelWithDebInfo / MinSizeRel) |
+| `<leader>mk` | **Kit** = compilador (g++, g++-13, clang++, cross…). Trocar apaga `build/` (pede confirmação) |
+| `<leader>mp` | **Preset** do `CMakePresets.json` |
+| `<leader>ma` | Argumentos do programa |
+| `<leader>mC` | Limpar (clean) |
+| `<leader>mi` | Info: raiz, pasta, preset, gerador, kit, compilador, tipo, alvo, argumentos, núcleos |
+| `<leader>mR` / `<leader>mD` | Executar / depurar **só o arquivo atual** (fora do CMake) |
+
+**Kit ou preset?**
+- **Kit:** escolhe o compilador para projetos **sem** presets.
+- **Preset:** usa configurações prontas do `CMakePresets.json`, como `debug`, `release` e `asan`. O template "C++ biblioteca" já traz presets. Com um preset ativo, tipo de build e kit vêm dele (os atalhos avisam).
+
+O tipo, o kit, o preset, o alvo e os argumentos ficam salvos **por projeto** em `~/.local/state/nvim/cmake.json`.
+
+---
+
+## 9. Java e Spring — `<leader>j`
+Só com `java` instalado. Os atalhos existem em arquivos `.java`.
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>jo` | Organizar imports |
+| `<leader>jv` | Extrair variável (normal ou seleção) |
+| `<leader>jc` | Extrair constante |
+| `<leader>jm` | Extrair método (seleção) |
+| `<leader>jg` | Gerar código (getters/setters, construtor, toString…) |
+| `<leader>jt` / `<leader>jn` | Testar a classe / o método atual |
+| `<leader>jp` | Alternar classe ↔ teste |
+| `<leader>jb` | Compilar o workspace |
+| `<leader>ju` | Atualizar projeto (depois de mudar pom.xml/build.gradle) |
+| `<leader>jr` / `<leader>jW` | Reiniciar o jdtls / limpar o cache do jdtls |
+| `<leader>jB` / `<leader>je` | Spring: listar **Beans** / **Endpoints** (rotas) |
+
+O **Spring Boot tools** completa e valida o `application.yml`/`.properties`. Rodar: `<leader>rr` (`spring-boot:run`); testes: `<leader>rt`.
+
+---
+
+## 10. Web — `<leader>W`
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>Ws` | **Live Server** liga/desliga (`:LiveServer`) |
+| `<leader>Wo` | Abrir no navegador (`:LiveServerOpen`) |
+| `<leader>Wn` | Scripts npm / tarefas |
+| `<leader>Wi` | `npm install` na raiz do projeto |
+
+**Live Server** (`lua/custom/liveserver.lua`): um clone do Live Server do VS Code, escrito em Lua, **sem npm**.
+- Serve a pasta do projeto em `http://localhost:5500` (ou a próxima porta livre até 5520).
+- Ao **salvar**: arquivos `.css` trocam só o estilo, sem recarregar; qualquer outro arquivo recarrega a página.
+
+**Debug no navegador:** num arquivo JS/TS/HTML/Svelte/Vue, `F5` ou `<leader>dc` oferece:
+- **Chrome/Chromium**, com o site aberto e parando nos breakpoints;
+- **anexar** a um Chrome já aberto na porta 9222;
+- **Firefox**.
+
+Em HTML puro, sobe o Live Server sozinho.
+
+**Também disponível:**
+- **Emmet:** `div.card>ul>li*3` + completar, em HTML, CSS, JSX/TSX, Svelte, Vue, Angular, Blade e PHP.
+- **Fechar/renomear tags:** automático (autotag), só nesses tipos de arquivo.
+- **Cores:** `#hex`, `rgb()`, `hsl()` e classes do Tailwind (`bg-red-500`) aparecem coloridas; o Tailwind também vale em Angular, Blade/PHP e markdown.
+- **Angular:** o LSP só sobe dentro de projetos Angular (com `angular.json`).
+
+---
+
+## 11. Requisições HTTP — `<leader>R`
+Arquivo: `lua/custom/requests.lua`, sobre o plugin kulala. As coleções ficam em `<projeto>/http/*.http`.
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>Ro` | Abrir/criar um arquivo da coleção |
+| `<leader>Ra` | **Gerar requisições a partir das rotas do código** (acrescenta só as novas em `http/api.http`; o que você editou fica) |
+| `<CR>` ou `<leader>Rs` (no .http) | Enviar a requisição sob o cursor |
+
+**Rotas reconhecidas:**
+- Spring: `@GetMapping`… + `@RequestMapping` da classe.
+- NestJS: `@Get`… + `@Controller`.
+- Express/Fastify/Hono: `app.get('/x')`.
+- Laravel: `Route::get`, `apiResource`.
+- Go: `HandleFunc("GET /x")`, gin/echo/chi.
+
+Exemplo de `.http`:
+```http
+@baseUrl = http://localhost:8080
+
+### Criar
+POST {{baseUrl}}/api/tarefas
+Content-Type: application/json
+
+{ "titulo": "Estudar" }
+```
+
+---
+
+## 12. Refatoração — `<leader>cx`
+Plugin refactoring.nvim. Funciona em C/C++, Go, JS/TS, Java, PHP, Lua, Python…
+
+**Os atalhos são operadores:**
+- no modo **visual**, agem sobre a seleção;
+- no **normal**, esperam um movimento (ex: `<leader>cxf` + `ip` = extrair o parágrafo numa função).
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>cxf` / `<leader>cxF` | Extrair função / extrair para outro arquivo |
+| `<leader>cxv` | Extrair variável |
+| `<leader>cxi` / `<leader>cxI` | Inline variável / inline função |
+| `<leader>cxs` | Escolher a refatoração numa lista |
+| `<leader>cxp` | **Print debug** da variável sob o cursor (ou das selecionadas) |
+| `<leader>cxe` | Print da expressão (linha ou seleção) |
+| `<leader>cxl` | Print da localização ("passou aqui") |
+| `<leader>cxc` | **Remover todos os prints de debug** do arquivo |
+
+Em Java, prefira os do jdtls (`<leader>jv/jc/jm`). O print-debug não existe para Java no plugin.
+
+---
+
+## 13. IA: Claude Code — `<leader>a`
+Integra o Claude Code (terminal) ao Neovim: o Claude vê o arquivo, a seleção e os diagnósticos, e propõe mudanças como diff. Os atalhos do extra do LazyVim são:
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>ac` | Abrir/fechar o Claude |
+| `<leader>af` | Focar o Claude |
+| `<leader>ar` / `<leader>aC` | Retomar / continuar a conversa |
+| `<leader>ab` | Adicionar o buffer atual ao contexto |
+| `<leader>as` | Enviar a seleção (no explorer: adicionar arquivos) |
+| `<leader>aa` / `<leader>ad` | Aceitar / recusar o diff proposto |
+
+**Pedidos prontos** (em português; funcionam com seleção ou no arquivo inteiro), de `lua/custom/ai.lua`:
+
+| Atalho | Pedido |
+|---|---|
+| `<leader>ae` | Explicar o código |
+| `<leader>aR` | Revisar (bugs, riscos, melhorias) |
+| `<leader>aT` | Gerar testes |
+| `<leader>aD` | Documentar |
+| `<leader>ax` | **Corrigir os erros** (manda os diagnósticos da linha/seleção) |
+| `<leader>ap` | Pedido livre sobre o trecho |
+| `<leader>am` | Escolher o modelo |
+| `<leader>aq` | Fechar diffs pendentes |
+
+Se o Claude não estiver aberto, ele abre sozinho, espera conectar e então envia.
+
+---
+
+## 14. Templates — `<leader>T`
+Arquivos: `lua/custom/templates.lua`; conteúdo em `templates/<categoria>/`.
+
+| Atalho / comando | O que faz |
+|---|---|
+| `<leader>Tn` ou `:Template` (ou `t` na tela inicial) | **Novo a partir de template**: escolhe o template e onde criar |
+| `<leader>Ta` ou `:TemplateApply` | Aplicar um template de arquivo no buffer atual |
+| `<leader>Te` ou `:TemplateExport` | **Exportar pastas/arquivos existentes como template** |
+| `T` no explorador | Marque pastas/arquivos com `<Tab>` e aperte `T` para exportar |
+| `<leader>To` | Abrir a pasta de templates |
+
+### 14.1 Dois tipos de template
+- **Arquivo comum** (ex: `templates/cpp/classe.hpp`): vira um arquivo novo. Se o buffer atual for novo e vazio, é aplicado nele.
+- **`.tree` (estrutura):** cria pastas, arquivos e roda comandos.
+
+### 14.2 Templates de projeto disponíveis
+
+| Categoria | Template | O que cria |
+|---|---|---|
+| C++ | `projeto-cmake` | CMake + GoogleTest + compile_commands |
+| C++ | `projeto-biblioteca` | biblioteca (lógica) + executável + testes + **CMakePresets** (debug/release/asan) |
+| C++ | `jogo-raylib` | jogo 2D com raylib (baixada pelo CMake; usa o GLFW do sistema) |
+| Java | `projeto-maven` / `projeto-gradle` | Java 21 + JUnit 5 |
+| Java | `projeto-spring-boot` | Spring Boot 3 + JPA + H2 + testes |
+| Java | `projeto-spring-postgres` | Spring completo: Postgres + Flyway + DTOs + erros RFC 9457 + Actuator + Compose + Testcontainers |
+| Go | `api-http` / `api-gin` | API só com a biblioteca padrão / com Gin |
+| Go | `api-postgres` | chi + pgx + migrations embutidas + desligamento limpo + Compose |
+| Node | `api-express-ts` / `api-fastify-ts` / `api-nestjs` | APIs em TypeScript |
+| Node | `api-express-prisma` | Express + Prisma + Postgres + zod; testes sem banco |
+| Full-stack | `fullstack/monorepo` | `apps/web` (React) + `apps/api` (Express+Prisma) + Postgres; `npm run dev` sobe os dois |
+| React | `projeto-vite-react-ts` / `projeto-next` | Vite+React+TS / Next.js App Router |
+| Vue | `projeto-vue` | Vue 3 + Router + TS + testes |
+| Svelte | `projeto-sveltekit` | SvelteKit 2 + Svelte 5 + rota de API + testes |
+| Angular | `projeto-angular` | Angular 19 (standalone, signals, rotas, lazy loading) |
+| PHP | `projeto-laravel` | `composer create-project laravel/laravel` |
+| HTML | `site-basico` | HTML/CSS/JS para o Live Server |
+| Terraform | `modulo` | módulo com variables/main/outputs/versions + exemplo |
+| K8s | `app.yaml`, `ingress.yaml` | Deployment+Service, Ingress |
+| Docker | `compose.yaml`, `Dockerfile.node`, `Dockerfile.spring` | arquivos soltos |
+
+Há também **templates de arquivo**:
+- Java: Classe, Controller, Entity, Repository, Service;
+- PHP: Controller, Model;
+- C++: classe.hpp, main_hello.cpp;
+- componentes: React, Angular, Svelte.
+
+Os templates Node rodam `npm install`, e os Go rodam `go mod tidy`, ao final.
+
+### 14.3 Escrever o seu próprio template
+Variáveis que funcionam em qualquer template:
+
+| Variável | Vira |
+|---|---|
+| `{{_date_}}` `{{_author_}}` `{{_email_}}` | data, autor, e-mail |
+| `{{_file_name_}}` `{{_upper_file_}}` `{{_camel_file_}}` | nome do arquivo (normal / MAIÚSCULO / CamelCase) |
+| `{{_cursor_}}` | onde o cursor fica no final |
+| `{{_variable_}}` | pergunta **toda vez** que aparece |
+| `{{_ask:Nome_}}` | pergunta **uma vez** por nome (ex: `{{_ask:Projeto_}}` em vários lugares = uma pergunta) |
+| `{{_lua:expressão_}}` | resultado de uma expressão Lua |
+
+**Autor e e-mail:** vêm de um módulo `uteis` opcional (`lua/uteis.lua` retornando `{ author = "...", email = "..." }`); sem ele, são usados os valores padrão.
+
+Sintaxe do `.tree`:
+```text
+# Descrição que aparece na lista (1ª linha)
+# @no-header               ← (opcional) não põe cabeçalho de autor nos arquivos
+{{_ask:Projeto_}}(
+  README.md,                ← arquivo vazio
+  src(                      ← pasta
+    main.c: <<<EOF
+#include <stdio.h>
+int main(void) { puts("{{_ask:Projeto_}}"); }
+EOF
+  ),
+  ?bin:gcc,                 ← verifica dependência (bin:, npm:, pip:, cargo:, apt:, plugin:)
+  !make                     ← roda um comando nessa pasta (em segundo plano)
+)
+```
+
+**Regras da sintaxe:**
+- Nomes não podem ter espaço, vírgula, parênteses ou dois-pontos.
+- O conteúdo entre `<<<TAG` e `TAG` é literal. Use outra tag (`<<<CODE … CODE`) se o texto tiver uma linha `EOF`.
+- Linhas começando com `#` fora de um bloco são comentários.
+- Os comandos `!` rodam **ao mesmo tempo**, então não dependa da ordem entre eles.
+
+---
+
+## 15. Snippets
+Arquivos: `snippets/<filetype>.json`, no formato do VS Code (`snippets/all.json` vale em qualquer arquivo). O autocomplete (blink.cmp) lê essa pasta: **digite o prefixo** e o snippet aparece.
+
+| Atalho / comando | O que faz |
+|---|---|
+| `<leader>Ts` ou `:SnippetNew` | Criar snippet. No modo **visual**, a seleção vira o corpo |
+| `<leader>Tl` ou `:Snippets` | Listar e inserir (`<C-e>` edita, `<C-x>` remove) |
+| `<leader>TS` | Abrir a pasta de snippets |
+
+No corpo, use:
+- `$1`, `${2:padrão}` e `${3|a,b,c|}` para os campos;
+- `$0` para o cursor final;
+- variáveis como `$TM_FILENAME` e `$CURRENT_YEAR`.
+
+**Os que já existem:**
+
+| Linguagem | Prefixo — descrição |
+|---|---|
+| C++ | `cpmain` esqueleto de competição · `fastio` E/S rápida · `forr` for por range · `cpvec` lê n e um vector · `cpbfs` BFS · `cpdfs` DFS com lambda · `cpgraph` lê grafo |
+| Java | `restcontroller` · `dto` (record com validação) · `test` · `testclass` · `webmvctest` |
+| Go | `handler` (responde JSON) · `writejson` · `ttest` (table-driven) · `errw` (`fmt.Errorf(...: %w)`) |
+| React (JSX/TSX) | `rcomp` componente · `ust` useState · `uef` useEffect · `ufetch` hook de fetch |
+
+---
+
+## 16. Úteis — `<leader>U`
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>Ux` | Executar um comando de shell na pasta do arquivo (em segundo plano, avisa ao terminar) |
+| `<leader>Uv` | Verificar dependência: `bin:git`, `npm:axios`, `pip:requests`, `cargo:ripgrep`, `apt:curl`, `plugin:telescope` (em segundo plano) |
+| `<leader>Ucz` / `<leader>Ucg` | Compactar o arquivo/pasta atual em `.zip` / `.tar.gz` |
+| `<leader>Ud` | Descompactar |
+| `<leader>Ue` | Enviar para outro lugar: `usuario@host:/caminho/` usa `scp`; caminho local usa `cp` |
+
+---
+
+## 17. Kubernetes e Docker
+Só aparecem com a ferramenta instalada.
+
+| Atalho | Precisa de | O que faz |
+|---|---|---|
+| `<leader>kk` | k9s | painel do cluster em tela cheia |
+| `<leader>kK` | kubectl | **kubectl.nvim**: pods, logs, describe e edit dentro do Neovim |
+| `<leader>ka` / `<leader>kd` | kubectl | `kubectl apply -f` / `delete -f` do arquivo atual |
+| `<leader>kc` | kubectl | trocar de contexto (cluster) |
+| `<leader>kD` | lazydocker | painel do Docker |
+
+Nos YAML de `k8s/`, `kube/`, `manifests/` e `deploy/`, o yamlls valida com o schema do Kubernetes. `:Kubectl`, `:Kubectx` e `:Kubens` também funcionam.
+
+---
+
+## 18. Servidores e rede
+Arquivo: `lua/custom/servers.lua`. Comando: `:Servers [seção]`.
+
+| Atalho | Seção |
+|---|---|
+| `<leader>ks` | Menu geral (`:Servers`) |
+| `<leader>kp` | **Portas locais**: o que está escutando, de qual processo, se só local ou exposto na rede |
+| `<leader>kn` | **Rede local**: interfaces e IPs, gateway, DNS, IP público, hostname |
+| `<leader>kr` | **Servidores SSH**: lista, adicionar e o menu de cada servidor |
+| `<leader>km` | **Checagens e monitor** |
+| `<leader>kt` | **Túneis SSH** |
+| `<leader>kS` | Serviços locais (systemd) |
+| `<leader>kf` | Firewall local (ufw) |
+
+**Teclas dentro das telas** (o rodapé de cada tela mostra as dela):
+- `q`/`Esc` fecha, `r` atualiza, `a` liga/desliga a atualização automática.
+- **Portas:** `K` mata o processo (pede confirmação), `o` abre no navegador, `y` copia.
+- **Checagens:** `A` adiciona, `d` remove, `m` liga/desliga o monitor.
+- **Túneis:** `<CR>` liga/desliga, `A` novo, `o` abre, `d` remove.
+- **Portas de um servidor remoto:** `t` cria um túnel para aquela porta, `c` testa daqui, `o` abre.
+
+### 18.1 Cadastrar um servidor
+1. `<leader>kr` → **+ Adicionar servidor**.
+2. Informe nome, host/IP, usuário, porta SSH e chave (vazio = a padrão do ssh).
+3. No menu do servidor, use **Copiar minha chave SSH** (`ssh-copy-id`) para entrar sem senha. As telas remotas usam SSH **não interativo** e precisam da chave.
+
+Os hosts do `~/.ssh/config` aparecem sozinhos na lista.
+
+### 18.2 Menu de um servidor
+- **Abrir SSH:** um terminal no servidor.
+- **Status:** carga, memória, disco, rede, processos que mais usam CPU.
+- **Portas escutando no servidor.**
+- **Serviços (systemd):** status, logs ao vivo, reiniciar, parar.
+- **Docker:** logs, shell no container, reiniciar, parar, iniciar, uso de CPU/memória.
+- **Firewall (ufw):** ver regras, liberar porta, liberar um IP, remover regra, ativar (libera o SSH antes).
+- **Preparar servidor**, **Stack de containers** e **Oracle: abrir portas** ([seções 19](#19-preparar-servidor-containers-deploy-e-publicação) e [20](#20-oracle-cloud-free-tier)).
+- **Novo túnel**, **Testar uma porta daqui**, **Copiar minha chave**, **Remover da lista**.
+
+### 18.3 Checagens e monitor
+Cadastre alvos como `https://api.site.com/health` ou `1.2.3.4:5432`.
+- **URL:** conta como no ar se responder com HTTP 200–399.
+- **host:porta:** conta como no ar se a porta TCP aceitar a conexão.
+- **Monitor** (`m`): checa a cada 60s, **notifica quando algo cai ou volta** e mostra `󰒍 N fora` na barra de status.
+
+### 18.4 Túneis SSH
+Levam uma porta do servidor para o seu PC (`ssh -L`). Por exemplo, o Postgres do servidor aparece em `localhost:15432`.
+- O túnel pode ser salvo para ligar depois com `<CR>`.
+- Todos são desligados ao sair do Neovim.
+
+---
+
+## 19. Preparar servidor, containers, deploy e publicação
+Arquivo: `lua/custom/deploy.lua`.
+
+**A ideia:**
+- **No servidor fica só o essencial:** segurança e Docker.
+- **Todo o resto roda em containers:** Postgres, Redis, proxy com HTTPS, Cloudflare Tunnel e as suas apps.
+- **Todo script aparece antes numa prévia editável:** `<CR>` executa e `q` cancela.
+
+| Atalho | O que faz |
+|---|---|
+| `<leader>kb` | **Preparar servidor** |
+| `<leader>kx` | **Stack de containers** |
+| `<leader>kw` | **Publicar / deploy do projeto atual** |
+| `<leader>kv` | **Criar VPS na Oracle Cloud** ([seção 20](#20-oracle-cloud-free-tier)) |
+
+### 19.1 Preparar um servidor novo (`<leader>kb`)
+Escolha o servidor. O Neovim inspeciona o servidor (sistema, usuário, sudo, firewall, Docker, se é Oracle Cloud) e mostra os passos com **✓ nos que já estão feitos**. Rode na ordem:
+
+1. **Usuário com sudo + chave SSH:**
+   - cria um usuário seu, com sudo sem senha;
+   - copia as chaves SSH que você já usa;
+   - **testa o login** como esse usuário;
+   - pergunta se deve usá-lo daqui para frente.
+   - **Diga sim.**
+2. **Endurecer SSH:** desliga o login por **senha** e o de **root**.
+   - Só deixa rodar se você já entra com um usuário não-root com sudo; assim você nunca fica trancado para fora.
+   - No fim, testa uma conexão nova.
+3. **Firewall:** escolha **"SSH + 80/443"** se vai ter sites.
+   - Usa ufw no Ubuntu/Debian e firewalld no Oracle Linux.
+   - No Ubuntu da Oracle, que já vem com iptables, só adiciona as regras.
+4. **fail2ban:** bloqueia por 1h quem errar o login SSH 5 vezes.
+5. **Docker + Compose:** instala e limita os logs dos containers (10MB × 3).
+
+### 19.2 Stack de containers (`<leader>kx`)
+Tudo fica em `~/stack` no servidor, com um `compose.yaml` gerado pelo Neovim.
+
+| Item | Detalhe |
+|---|---|
+| **Postgres 16** | usuário `app`, banco `app`, senha gerada **no servidor**; escuta só em `127.0.0.1:5432` |
+| **Redis 7** | com senha; só em `127.0.0.1:6379` |
+| **Proxy/HTTPS** | **Caddy** (HTTPS automático, recomendado) ou **Nginx + certbot**; pergunta na primeira vez que precisa |
+| **E-mail** | para os avisos do Let's Encrypt (opcional) |
+| **Cloudflare Tunnel** | publica sem abrir portas (pede o token) |
+| **▶ Aplicar** | grava as configs e sobe tudo (`docker compose up -d`) |
+| **Status / Logs / Ver senhas** | `docker compose ps`, logs ao vivo, conteúdo de `~/stack/.env` |
+
+**Segurança:** o Docker **ignora o firewall** quando publica portas. Por isso bancos e apps escutam só em `127.0.0.1`, e apenas o proxy expõe 80/443. As senhas ficam só em `~/stack/.env` no servidor.
+
+**Para acessar o Postgres do servidor pelo seu PC:**
+1. `<leader>kt` → novo túnel → porta remota 5432, local 15432.
+2. Conecte em `localhost:15432`, usuário `app`, banco `app`, com a senha de **Ver senhas**.
+
+### 19.3 Publicar / deploy de um projeto (`<leader>kw`)
+Abra qualquer arquivo do projeto e aperte `<leader>kw`.
+
+**Na primeira vez**, ele pergunta:
+1. **Nome da app:** vira o nome do container ou serviço.
+2. **Servidor.**
+3. **Como rodar:**
+   - **Container (recomendado):** nada além do Docker no servidor. Se o projeto não tiver `Dockerfile`, ele oferece criar um para Node, Maven, Gradle ou Go (e um `.dockerignore`).
+   - **Serviço systemd:** roda direto no servidor. Você informa o comando de início, e o runtime precisa estar instalado lá.
+4. **Porta** em que a app escuta. O padrão é detectado: Node 3000, Java/Go 8080.
+5. **Como publicar:** uma das 5 formas abaixo.
+6. **Fazer o primeiro deploy agora?**
+
+**O deploy:**
+1. **Envia o código** com `rsync` para `~/apps/<nome>`, sem `.git`, `node_modules`, `target`, `build`, `dist` e `.env`.
+2. No servidor, **atualiza o stack**, **reconstrói e reinicia** a app, e libera as portas no firewall.
+3. No fim avisa: **"No ar: https://…"**.
+
+**Nas próximas vezes**, `<leader>kw` abre o menu da app:
+- **▶ Deploy agora**;
+- **Logs ao vivo**;
+- **Abrir no navegador**;
+- **Mudar forma de publicar**;
+- **Editar `.env` de produção**: fica no servidor, e o deploy nunca sobrescreve;
+- **Remover esta configuração**: não apaga nada no servidor.
+
+**Variáveis que a app recebe sozinha:**
+- `PORT`;
+- com Postgres ligado: `DATABASE_URL` e `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, apontando para o banco do stack;
+- com Redis ligado: `REDIS_URL`.
+
+> **Importante:** a app precisa escutar em **`0.0.0.0`** (não só `localhost`) na porta configurada, ou ler a variável `PORT`. Os templates já fazem isso.
+
+### 19.4 As 5 formas de publicar
+
+#### 1) Domínio próprio + HTTPS
+**Para:** sites e APIs de verdade (`api.meusite.com.br`).
+1. No painel do domínio (Registro.br, Cloudflare…), crie um registro **A**: nome `api` (ou `@`), valor = **IP do servidor**. Na Cloudflare, deixe a nuvem **cinza** (DNS only) pelo menos na primeira vez.
+2. `<leader>kw` → **Domínio próprio + HTTPS** → digite o domínio.
+3. Na primeira vez, escolha o proxy (Caddy ou Nginx) e o e-mail.
+4. Faça o deploy e acesse `https://api.meusite.com.br`.
+
+**Se o DNS ainda não aponta para o servidor:** aparece uma explicação com o registro exato a criar. O certificado sai assim que o DNS responder.
+- **Caddy:** tenta de novo sozinho.
+- **Nginx:** rode **Aplicar** de novo.
+
+#### 2) sslip.io — HTTPS sem ter domínio
+**Para:** mostrar hoje, portfólio, testes.
+- O endereço `app.203-0-113-5.sslip.io` sempre aponta para `203.0.113.5`, sem cadastro.
+- `<leader>kw` → **Sem domínio, com HTTPS** → deploy.
+- O campo *host* do servidor precisa ser o **IP**.
+- O endereço muda se o IP mudar; para produção, prefira domínio.
+
+#### 3) Cloudflare Tunnel — sem abrir portas
+**Para:** máxima segurança. Nenhuma porta aberta no servidor, e nada de mexer na Security List da Oracle.
+
+**Precisa de:** conta Cloudflare e um domínio gerenciado por ela.
+1. https://one.dash.cloudflare.com → **Networks → Tunnels → Create a tunnel** → **Cloudflared** → dê um nome.
+2. Copie o **token** (o texto depois de `--token`).
+3. `<leader>kw` → **Cloudflare Tunnel** → cole o token. Ele vai só para `~/stack/.env` no servidor.
+4. Faça o deploy.
+5. No painel do túnel → **Public Hostname → Add**: escolha o subdomínio e, em *Service*, `HTTP` → `localhost:<porta da app>`.
+
+Um túnel serve várias apps (um hostname por porta). Para trocar o token: `<leader>kx` → desmarque e marque **Cloudflare Tunnel**.
+
+#### 4) IP:porta — teste rápido, sem HTTPS
+1. `<leader>kw` → **IP:porta** → porta pública (ex: 9000) → deploy.
+2. Acesse `http://IP:9000`.
+3. **Na Oracle**, abra essa porta também ([seção 20](#20-oracle-cloud-free-tier)).
+
+Sem HTTPS, senhas e cookies trafegam abertos. Use só para testar.
+
+#### 5) Privado — só você acessa
+1. `<leader>kw` → **Privado** → deploy. A app fica só em `127.0.0.1` do servidor.
+2. `<leader>kt` → novo túnel para a porta da app.
+3. Acesse `http://localhost:<porta>` no seu PC enquanto o túnel estiver ligado.
+
+**Qual escolher:**
+
+| Situação | Forma |
+|---|---|
+| Produção com domínio | 1 (ou 3 para zero portas abertas) |
+| Mostrar hoje, sem domínio | 2 |
+| Mais segurança / não mexer em portas | 3 |
+| Só ver se sobe | 4 |
+| Painel interno, banco, desenvolvimento | 5 |
+
+Cada app do mesmo servidor pode usar uma forma diferente.
+
+---
+
+## 20. Oracle Cloud (Free Tier)
+
+**Dois firewalls:** a Oracle tem um firewall **fora** da VPS (a *Security List*). Mesmo com o firewall do servidor liberado, as portas 80/443 (ou outra) precisam ser abertas **lá também**.
+
+### 20.1 Com o `oci` CLI (automático)
+Se o `oci` estiver instalado **e** configurado, o Neovim faz tudo pelo terminal, sempre mostrando o comando antes.
+
+**Instalar:** `:DevCheck` → *Servidores e rede* → **oci**.
+
+**Configurar (uma vez):**
+1. Rode `oci setup config`.
+2. Informe o **OCID do usuário** e o **da tenancy**: painel → ícone de perfil → *My profile* / *Tenancy*.
+3. Informe a região (ex: `sa-saopaulo-1`) e deixe ele gerar a chave de API.
+4. Painel → *My profile* → **API keys → Add API key** → cole o conteúdo de `~/.oci/oci_api_key_public.pem`.
+5. Teste com `oci iam region list`.
+
+**Criar VPS (`<leader>kv`):**
+1. Escolha nome e **shape**:
+   - **A1.Flex ARM:** grátis até 4 núcleos e 24GB no total;
+   - **E2.1.Micro:** AMD, 1GB.
+2. Escolha o sistema: Ubuntu 24.04/22.04 (usuário `ubuntu`) ou Oracle Linux 9 (`opc`).
+3. Escolha a subnet pública, o Availability Domain e a sua chave SSH.
+4. Ele cria a VPS, espera ficar pronta, **salva o servidor na lista** e oferece abrir 80/443.
+5. Aguarde ~1 minuto até o SSH aceitar conexões e rode **Preparar servidor** (`<leader>kb`).
+
+**Abrir portas:** menu do servidor → **Oracle Cloud: abrir portas**. Ele adiciona as regras na Security List e mantém as que já existem.
+
+### 20.2 Sem o CLI (painel)
+Se o `oci` não estiver pronto, `<leader>kv` e **Oracle Cloud: abrir portas** mostram **o passo a passo do painel**: onde clicar, o que escolher e qual chave colar. Depois de criar a VPS pelo painel, cadastre-a em `<leader>kr` → **+ Adicionar servidor**.
+
+**Problemas comuns na Oracle:**
+- **"Out of host capacity"** (comum no A1 grátis): tente outro Availability Domain, menos OCPUs, ou mais tarde.
+- **"Nenhuma subnet pública":** crie uma vez em *Networking → Virtual cloud networks → Start VCN Wizard → Create VCN with Internet Connectivity*.
+- **Imagens da Oracle:** a VPS é **ARM** no A1. Postgres, Redis, Caddy e Nginx têm versão ARM, e as apps são construídas no próprio servidor, então funcionam.
+
+---
+
+## 21. DevCheck: dependências fora do Neovim
+Arquivo: `lua/custom/devcheck.lua`. Comando: `:DevCheck` (ou `d` na tela inicial).
+
+Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para que serve e como instalar (pacote do sistema ou instalador em `~/.local/bin`).
+
+**Teclas na tela:**
+
+| Tecla | Ação |
+|---|---|
+| `i` | Instalar o que falta (abre um terminal; o sudo pede a senha) |
+| `y` | Copiar o comando de instalação da linha |
+| `Y` | Copiar o comando que instala tudo |
+| `q` | Fechar |
+
+**Grupos:**
+
+| Grupo | Ferramentas |
+|---|---|
+| **Essencial (Neovim / LazyVim)** | git, curl, unzip, tar, gzip, gcc/make, node, npm, python3, python3-venv, clipboard (xclip/wl-copy), rg, fd, lazygit, Nerd Font |
+| **C++** | g++, cmake, ninja, gdb, valgrind |
+| **Java / Spring Boot** | java, mvn, gradle |
+| **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
+| **Back-end** | php, composer, go, psql, mysql, sqlite3 |
+| **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
+| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci |
+
+**Para acrescentar uma ferramenta**, adicione em `M.groups`: `bin`, `why`, e `pkg` e/ou `script`.
+
+---
+
+## 22. Desempenho
+Tempos desta máquina (2 núcleos), medidos pelo lazy.nvim: tempo até a tela aparecer, mais a "travada" que vinha logo depois (carga do VeryLazy):
+
+| Abrir | Antes | Agora |
+|---|---|---|
+| `nvim` vazio | ~125ms | ~120ms |
+| arquivo `.cpp` | ~1.2s + 0.4–0.9s travado logo depois | ~0.87s + ~0.07s |
+| arquivo `.tsx` | ~0.84s + 0.5–0.7s travado | ~0.83s + ~0.15s |
+| arquivo `.css` | ~0.40s + ~0.16s | ~0.39s + ~0.09s |
+
+**O que foi feito:**
+- **Consultas do tree-sitter compiladas só no primeiro uso.** O LazyVim compilava indentação, dobras e textobjects só para saber se existiam, o que travava ~0.5s depois de abrir C++/TSX (`lua/custom/setup.lua`).
+- **Consultas mais leves:** cores de C++ sem os padrões `a::b::c()` aninhados, e injeções enxutas para C++ e JS/TS (`ts/*.scm`).
+- **Todos os plugins próprios são lazy:** carregam por atalho, comando ou tipo de arquivo, e os módulos de `lua/custom/` só são lidos quando usados.
+- **Nada de chamadas bloqueantes:** comandos externos rodam em segundo plano, e a busca tem limite de tempo.
+- **autotag** só em HTML/JSX; **linguagens condicionais** ([seção 5](#5-linguagens-o-que-liga-sozinho)); verificação de atualização dos plugins 1× por dia.
+- **Neovim extraído do AppImage** ([seção 1.1](#11-neovim)).
+
+**Como medir:**
+- `:Lazy profile`: tempo de cada plugin.
+- `nvim --startuptime /tmp/st.log arquivo.cpp` e depois `sort -k2 -rn /tmp/st.log | head`.
+- A tela inicial mostra o total ("Neovim carregou X plugins em Y ms").
+
+---
+
+## 23. Arquivos de dados (fora do git)
+Nada disto vai para o GitHub:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `~/.local/share/nvim/servers.json` | servidores, checagens, túneis, deploys e stacks (tem IPs, por isso **fica fora do repositório**) |
+| `~/.local/state/nvim/cmake.json` | tipo de build, kit, preset, alvo e argumentos por projeto CMake |
+| `~/.local/share/nvim/lazy/` | plugins baixados |
+| `~/.local/share/nvim/mason/` | LSPs e ferramentas do Mason |
+| No servidor: `~/stack/.env` | senhas do Postgres/Redis e token do Cloudflare |
+| No servidor: `~/apps/<app>/.env` | variáveis de produção de cada app |
+
+O `servers.json` tem **uma entrada por linha** e pode ser editado à mão: `:Servers editar`. **Faça backup dele** se trocar de máquina.
+
+O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restore` volta para elas.
+
+---
+
+## 24. Como desfazer ou mudar cada personalização
+
+| Quero… | Onde |
+|---|---|
+| Reativar um plugin desligado | apagar a linha em `lua/plugins/disable.lua` |
+| Voltar as cores completas do C++ | apagar a chamada `slim_cpp_highlights()` em `lua/custom/setup.lua` |
+| Voltar as consultas do tree-sitter originais | apagar o bloco "Tree-sitter: queries de injeção enxutas" em `setup.lua` |
+| Voltar a checagem de consultas do LazyVim | apagar o bloco "existe a query X? sem compilar" em `setup.lua` |
+| Fundo sólido no tema | `transparent = false` em `lua/plugins/ui.lua` |
+| Voltar o which-key padrão | apagar o bloco `folke/which-key.nvim` em `ui.lua` |
+| Rótulo original de um atalho no which-key | apagar a linha dele em `lua/custom/wk_labels.lua` |
+| Voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `ui.lua` |
+| Trocar o apelido da tela inicial | tabela `name` em `lua/custom/dashboard.lua` |
+| Tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |
+| Contador de busca no canto (padrão do noice) | apagar `lua/plugins/noice.lua` e a linha `require("custom.searchcount").setup()` em `setup.lua` |
+| Religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
+| Núcleos do clangd/CMake | `lua/custom/cores.lua` |
+| Autor/e-mail dos templates | criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
+
+---
+
+## 25. Solução de problemas
+
+| Sintoma | O que fazer |
+|---|---|
+| Ícones viram quadrados | instale uma Nerd Font (`:DevCheck`) e selecione no terminal |
+| Um LSP não sobe | `:LspInfo` / `:Mason` (instalado?), `:checkhealth vim.lsp`; linguagens condicionais precisam do programa no PATH |
+| C++ sem autocompletar certo | falta o `compile_commands.json`: `<leader>mg` (CMake) |
+| `<leader>m` não aparece | `cmake` não está instalado |
+| `<leader>j` não aparece | só em arquivos `.java`, e com `java` instalado |
+| Clipboard não copia para o sistema | instale `xclip` ou `wl-clipboard` (DevCheck, grupo Base) |
+| Telas de servidor dizem "sem acesso SSH não interativo" | falta chave: menu do servidor → **Copiar minha chave SSH** |
+| Deploy: "rsync não encontrado" | instale o rsync localmente (`:DevCheck`); o **Preparar servidor → Docker** instala no servidor |
+| Site não abre depois do deploy | portas 80/443 na **Security List** (Oracle)? DNS aponta para o IP? a app escuta em `0.0.0.0` e na porta certa? veja **Logs ao vivo** |
+| HTTPS não sai (Nginx) | confira o DNS e rode **Aplicar** de novo em `<leader>kx` |
+| Plugins quebrados após atualizar | `:Lazy restore` (volta ao `lazy-lock.json`) |
+| Algo estranho em geral | `:checkhealth`, `:messages`, `<leader>n` (histórico de notificações) |
+
+---
+
+## 26. Mapa de pastas do repositório
+
+```text
+~/.config/nvim
+├── init.lua                     só chama lua/config/lazy.lua
+├── lazyvim.json                 extras do LazyVim sempre ligados (:LazyExtras)
+├── lazy-lock.json               versões exatas dos plugins
+├── lua/
+│   ├── config/
+│   │   ├── lazy.lua             bootstrap, linguagens condicionais, desempenho
+│   │   ├── options.lua          clipboard + chama custom/setup.lua
+│   │   ├── keymaps.lua          (vazio; atalhos ficam nas specs)
+│   │   └── autocmds.lua         (vazio)
+│   ├── plugins/                 QUAIS plugins e QUAIS atalhos
+│   │   ├── ui.lua               which-key, dashboard, tema, barra de status
+│   │   ├── disable.lua          plugins desligados
+│   │   ├── editor.lua           substitutos (diagnósticos, buscar/substituir)
+│   │   ├── dev.lua              runner, clangd, Java/Spring, Kubernetes, servidores
+│   │   ├── cmake.lua            atalhos do CMake
+│   │   ├── web.lua              live server, emmet, autotag, debug no navegador, cores
+│   │   ├── refactor.lua         refatoração
+│   │   ├── ai.lua               pedidos prontos do Claude
+│   │   ├── interactive_templates.lua  templates, snippets, úteis
+│   │   └── noice.lua            esconde o contador de busca padrão
+│   └── custom/                  a LÓGICA (carregada só quando usada)
+│       ├── setup.lua            comandos (:Template, :Servers...), otimizações do tree-sitter
+│       ├── runner.lua           executar/compilar/testar
+│       ├── cmake.lua            CMake sem plugin
+│       ├── cpp.lua              implementar no .cpp
+│       ├── cores.lua            núcleos de CPU
+│       ├── templates.lua        motor de templates
+│       ├── snippets.lua         criar/listar snippets
+│       ├── uteis.lua            comandos, dependências, zip/scp
+│       ├── liveserver.lua       live server em Lua
+│       ├── browser.lua          apoio ao debug no navegador
+│       ├── requests.lua         coleção .http e geração pelas rotas
+│       ├── ai.lua               pedidos ao Claude Code
+│       ├── servers.lua          portas, rede, SSH, monitor, túneis, serviços
+│       ├── deploy.lua           preparar servidor, stack, deploy, Oracle
+│       ├── devcheck.lua         dependências do sistema
+│       ├── dashboard.lua        tela inicial
+│       ├── wk_labels.lua        rótulos do which-key
+│       └── searchcount.lua      contador de busca flutuante
+├── templates/<categoria>/       templates de arquivo e de projeto (.tree)
+├── snippets/<filetype>.json     snippets (formato VS Code)
+├── ts/                          consultas enxutas do tree-sitter (desempenho)
+└── queries/go/                  consulta para o print-debug da refatoração em Go
+```
+
+---
+
+## 27. Cola de atalhos
+
+Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader>/` grep, `<leader>e` explorador, `<leader>gg` lazygit, `gd` definição, `K` documentação, `<leader>ca` ações de código, `<leader>cr` renomear, `<leader>cf` formatar, `]d`/`[d` diagnósticos, `<leader>db` breakpoint, `<leader>dc` iniciar debug. Lista completa: https://www.lazyvim.org/keymaps
+
+| Atalho | Ação |
+|---|---|
+| **Executar** | |
+| `<leader>rr` `rb` `rt` `rT` | executar · compilar · testar projeto · testar arquivo |
+| `<leader>rf` `ri` `rx` `rX` `rd` | só o arquivo · com entrada · sanitizers · TSan · depurar |
+| `<leader>rs` `rc` `rl` | tarefas · comando livre · repetir |
+| **CMake** | |
+| `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
+| `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |
+| **Código** | |
+| `<leader>ci` `ch` `cH` `cT` `cI` `cX` `cM` | C++: implementar · .h/.cpp · split · tipos · info · AST · memória |
+| `<leader>cx` + `f F v i I s p e l c` | refatorar (ver [seção 12](#12-refatoração--leadercx)) |
+| `<leader>cs` | símbolos (LSP) |
+| **Java** | |
+| `<leader>jo jv jc jm jg jt jn jp jb ju jr jW jB je` | ver [seção 9](#9-java-e-spring--leaderj) |
+| **Web / HTTP** | |
+| `<leader>Ws` `Wo` `Wn` `Wi` | live server · abrir · scripts npm · npm install |
+| `<leader>Ro` `Ra` | coleção .http · gerar das rotas |
+| **IA** | |
+| `<leader>ae` `aR` `aT` `aD` `ax` `ap` `am` `aq` | explicar · revisar · testes · documentar · corrigir · pedido · modelo · fechar diffs |
+| **Templates / Snippets / Úteis** | |
+| `<leader>Tn` `Ta` `Te` `To` | novo · aplicar · exportar · pasta |
+| `<leader>Ts` `Tl` `TS` | novo snippet · listar · pasta |
+| `<leader>Ux` `Uv` `Ucz` `Ucg` `Ud` `Ue` | comando · dependência · zip · tar.gz · descompactar · enviar |
+| **Diagnósticos / busca** | |
+| `<leader>xx` `xX` `sr` | diagnósticos buffer · projeto · buscar e substituir |
+| **Cloud** | |
+| `<leader>kk` `kK` `ka` `kd` `kc` `kD` | k9s · kubectl.nvim · apply · delete · contexto · lazydocker |
+| **Servidores** | |
+| `<leader>ks` `kp` `kn` `kr` `km` `kt` `kS` `kf` | menu · portas · rede · SSH · checagens · túneis · serviços · firewall |
+| `<leader>kb` `kx` `kw` `kv` | preparar servidor · stack · publicar/deploy · VPS Oracle |
+
+**Comandos:**
+- `:Template`, `:TemplateApply`, `:TemplateExport [pasta]`
+- `:SnippetNew`, `:Snippets`
+- `:DevCheck`
+- `:Requests`, `:RequestsFromRoutes`
+- `:LiveServer`, `:LiveServerOpen`
+- `:Servers [portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar]`
+- `:Kubectl`, `:Kubectx`, `:Kubens`
