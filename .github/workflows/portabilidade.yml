@@ -20,7 +20,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7 # Node 24 (a v4 usava o Node 20, em desuso)
 
       - uses: rhysd/action-setup-vim@v1
         with:
