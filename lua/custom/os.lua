@@ -531,6 +531,9 @@ function M.ssh_enable_script(pubkey, user, ip)
       "fi",
       "",
       "# 5) liga",
+      "# o teste abaixo precisa de /run/sshd, que só existe com o serviço rodando",
+      "# (Ubuntu recente sobe o SSH sob demanda, pelo ssh.socket)",
+      "sudo install -d -m 0755 /run/sshd",
       "sudo sshd -t",
       "sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd",
     })

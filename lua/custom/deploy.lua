@@ -380,6 +380,9 @@ else
   sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak-neovim
   { echo "# endurecido pelo neovim (backup: sshd_config.bak-neovim)"; echo "$CONF"; cat /etc/ssh/sshd_config.bak-neovim; } | sudo tee /etc/ssh/sshd_config >/dev/null
 fi
+# "Missing privilege separation directory": /run/sshd só existe com o serviço
+# rodando (Ubuntu 22.10+ sobe o SSH sob demanda pelo ssh.socket)
+sudo install -d -m 0755 /run/sshd
 sudo sshd -t
 sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd
 echo "SSH: só chave, sem root e sem senha"
