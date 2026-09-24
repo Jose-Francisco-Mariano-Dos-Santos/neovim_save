@@ -260,6 +260,13 @@ ok(CPP.param_shape({ "int a" }) ~= CPP.param_shape({ "double a" }), "sobrecarga 
 ---------------------------------------------------------------
 section("Cadastro e remoção de servidores")
 local S = require("custom.servers")
+local hs = { host = "10.99.1.5", port = 22 }
+ok(
+  S.ssh_error_hint(hs, "Connection refused"):find("nada escuta")
+    and S.ssh_error_hint(hs, "Permission denied (publickey)"):find("chave")
+    and not S.ssh_error_hint(hs, "Connection timed out"):find("chave"),
+  "mensagem do SSH diz o motivo (fora do ar ≠ falta de chave)"
+)
 local function ph(t)
   local h, p, u = S.parse_host(t)
   return ("%s|%s|%s"):format(h, p or "", u or "")
