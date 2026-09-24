@@ -15,8 +15,20 @@ return {
     keys = {
       { "<leader>Ws", live("toggle"), desc = "Live Server (liga/desliga)" },
       { "<leader>Wo", live("open"), desc = "Abrir no Navegador" },
-      { "<leader>Wn", function() require("custom.runner").tasks() end, desc = "Scripts npm / tarefas" },
-      { "<leader>Wi", function() require("custom.runner").exec("npm install", vim.fs.root(0, "package.json")) end, desc = "npm install" },
+      {
+        "<leader>Wn",
+        function()
+          require("custom.runner").tasks()
+        end,
+        desc = "Scripts npm / tarefas",
+      },
+      {
+        "<leader>Wi",
+        function()
+          require("custom.runner").exec("npm install", vim.fs.root(0, "package.json"))
+        end,
+        desc = "npm install",
+      },
     },
   },
   {
@@ -60,8 +72,18 @@ return {
         cssls = {},
         emmet_language_server = {
           filetypes = {
-            "html", "css", "scss", "sass", "less", "javascriptreact", "typescriptreact",
-            "svelte", "vue", "htmlangular", "php", "blade",
+            "html",
+            "css",
+            "scss",
+            "sass",
+            "less",
+            "javascriptreact",
+            "typescriptreact",
+            "svelte",
+            "vue",
+            "htmlangular",
+            "php",
+            "blade",
           },
         },
       },
@@ -83,8 +105,20 @@ return {
   {
     "folke/snacks.nvim",
     keys = {
-      { "<leader>Ro", function() require("custom.requests").open() end, desc = "Coleção de Requisições (.http)" },
-      { "<leader>Ra", function() require("custom.requests").generate() end, desc = "Gerar Requisições das Rotas" },
+      {
+        "<leader>Ro",
+        function()
+          require("custom.requests").open()
+        end,
+        desc = "Coleção de Requisições (.http)",
+      },
+      {
+        "<leader>Ra",
+        function()
+          require("custom.requests").generate()
+        end,
+        desc = "Gerar Requisições das Rotas",
+      },
     },
   },
 
@@ -149,7 +183,16 @@ return {
         })
       end
 
-      for _, ft in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact", "html", "svelte", "vue", "htmlangular" }) do
+      for _, ft in ipairs({
+        "javascript",
+        "typescript",
+        "javascriptreact",
+        "typescriptreact",
+        "html",
+        "svelte",
+        "vue",
+        "htmlangular",
+      }) do
         dap.configurations[ft] = dap.configurations[ft] or {}
         vim.list_extend(dap.configurations[ft], configs)
       end
@@ -187,7 +230,11 @@ return {
         end
         local q = l < 0.5 and l * (1 + s) or l + s - l * s
         local p = 2 * l - q
-        return ("#%02x%02x%02x"):format(clamp(f(p, q, h + 1 / 3) * 255), clamp(f(p, q, h) * 255), clamp(f(p, q, h - 1 / 3) * 255))
+        return ("#%02x%02x%02x"):format(
+          clamp(f(p, q, h + 1 / 3) * 255),
+          clamp(f(p, q, h) * 255),
+          clamp(f(p, q, h - 1 / 3) * 255)
+        )
       end
       opts.highlighters = opts.highlighters or {}
       opts.highlighters.rgb_color = {

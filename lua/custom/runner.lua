@@ -120,7 +120,17 @@ M.projects = {
       local mvn = wrapper(root, "mvnw", "mvn")
       return vim.tbl_map(function(goal)
         return mvn .. " " .. goal
-      end, { "clean", "compile", "test", "package", "install", "clean install", "spring-boot:run", "dependency:tree", "versions:display-dependency-updates" })
+      end, {
+        "clean",
+        "compile",
+        "test",
+        "package",
+        "install",
+        "clean install",
+        "spring-boot:run",
+        "dependency:tree",
+        "versions:display-dependency-updates",
+      })
     end,
   },
   {
@@ -231,7 +241,15 @@ M.projects = {
       return "terraform validate"
     end,
     tasks = function()
-      return { "terraform init", "terraform fmt -recursive", "terraform validate", "terraform plan", "terraform apply", "terraform destroy", "terraform output" }
+      return {
+        "terraform init",
+        "terraform fmt -recursive",
+        "terraform validate",
+        "terraform plan",
+        "terraform apply",
+        "terraform destroy",
+        "terraform output",
+      }
     end,
   },
   {
@@ -247,12 +265,19 @@ M.projects = {
       return "docker compose ps"
     end,
     tasks = function()
-      return { "docker compose up -d", "docker compose down", "docker compose logs -f", "docker compose ps", "docker compose build --no-cache", "docker compose restart" }
+      return {
+        "docker compose up -d",
+        "docker compose down",
+        "docker compose logs -f",
+        "docker compose ps",
+        "docker compose build --no-cache",
+        "docker compose restart",
+      }
     end,
   },
   {
     name = "make",
-    markers = { "Makefile", "makefile" },
+    markers = { "Makefile", "makefile", "GNUmakefile" },
     run = function()
       return "make run"
     end,
@@ -263,9 +288,19 @@ M.projects = {
       return "make test"
     end,
     tasks = function(root)
-      local tasks = {}
-      for target in read(root .. "/Makefile"):gmatch("\n([%w_%-]+):[^=]") do
-        tasks[#tasks + 1] = "make " .. target
+      local tasks, seen = {}, {}
+      -- mesma ordem de procura do make; "\n" na frente pega o alvo da 1ª linha
+      for _, name in ipairs({ "GNUmakefile", "makefile", "Makefile" }) do
+        local text = read(root .. "/" .. name)
+        if text ~= "" then
+          for target in ("\n" .. text):gmatch("\n([%w_%-]+):[^=]") do
+            if not seen[target] then
+              seen[target] = true
+              tasks[#tasks + 1] = "make " .. target
+            end
+          end
+          break
+        end
       end
       return tasks
     end,
@@ -410,7 +445,11 @@ function M.input_file(file, create)
   if create then
     local path = dir .. "/input.txt"
     vim.cmd("vsplit " .. vim.fn.fnameescape(path))
-    vim.notify("Criei input.txt: preencha a entrada, salve e rode de novo (<leader>ri)", vim.log.levels.INFO, { title = "Runner" })
+    vim.notify(
+      "Criei input.txt: preencha a entrada, salve e rode de novo (<leader>ri)",
+      vim.log.levels.INFO,
+      { title = "Runner" }
+    )
   end
 end
 
@@ -447,16 +486,28 @@ function M.run_file_sanitize(thread)
     end
   elseif O.is_win then
     if thread then
-      return vim.notify("ThreadSanitizer não existe no MinGW. Use clang/MSVC, ou rode no Linux/macOS/WSL.", vim.log.levels.WARN, { title = "Runner" })
+      return vim.notify(
+        "ThreadSanitizer não existe no MinGW. Use clang/MSVC, ou rode no Linux/macOS/WSL.",
+        vim.log.levels.WARN,
+        { title = "Runner" }
+      )
     end
-    vim.notify("MinGW não tem AddressSanitizer: rodando só com as checagens da STL (_GLIBCXX_DEBUG). Para ASan: clang ou MSVC.", vim.log.levels.WARN, { title = "Runner" })
+    vim.notify(
+      "MinGW não tem AddressSanitizer: rodando só com as checagens da STL (_GLIBCXX_DEBUG). Para ASan: clang ou MSVC.",
+      vim.log.levels.WARN,
+      { title = "Runner" }
+    )
     flags = { "-g", "-O0", "-D_GLIBCXX_DEBUG", "-fstack-protector-strong" }
   else
     flags = thread and M.thread_flags or M.sanitize_flags
   end
   -- o TSan quebra com o ASLR dos kernels 6.x ("unexpected memory mapping"):
   -- setarch -R desliga o ASLR só para este processo (Linux; não precisa de root)
-  local launcher = thread and O.is_linux and vim.fn.executable("setarch") == 1 and ("setarch " .. vim.uv.os_uname().machine .. " -R") or nil
+  local launcher = thread
+      and O.is_linux
+      and vim.fn.executable("setarch") == 1
+      and ("setarch " .. vim.uv.os_uname().machine .. " -R")
+    or nil
   local cmd = compile_cmd(ft, file, flags, launcher)
   local input = M.input_file(file, false)
   M.exec(cmd .. (input and (" < " .. vim.fn.shellescape(input)) or ""), vim.fs.dirname(file))
@@ -475,25 +526,37 @@ function M.debug_file()
   local out = out_path(file)
   local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-g", "-O0", file, "-o", out })
   vim.notify("Compilando para debug...", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
-  vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
-    if res.code ~= 0 then
-      vim.fn.setqflist({}, " ", { title = "Compilação", lines = vim.split(res.stderr or "", "\n", { trimempty = true }) })
-      vim.cmd("botright copen")
-      vim.notify("Erro de compilação (veja a quickfix)", vim.log.levels.ERROR, { title = "Runner", id = "runner_debug" })
-      return
-    end
-    vim.notify("Iniciando debugger", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
-    local input = M.input_file(file, false)
-    require("dap").run({
-      type = "codelldb",
-      request = "launch",
-      name = "Debug: " .. vim.fn.fnamemodify(file, ":t"),
-      program = out,
-      cwd = vim.fs.dirname(file),
-      stopOnEntry = false,
-      stdio = input and { input } or nil,
-    })
-  end))
+  vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        vim.fn.setqflist(
+          {},
+          " ",
+          { title = "Compilação", lines = vim.split(res.stderr or "", "\n", { trimempty = true }) }
+        )
+        vim.cmd("botright copen")
+        vim.notify(
+          "Erro de compilação (veja a quickfix)",
+          vim.log.levels.ERROR,
+          { title = "Runner", id = "runner_debug" }
+        )
+        return
+      end
+      vim.notify("Iniciando debugger", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
+      local input = M.input_file(file, false)
+      require("dap").run({
+        type = "codelldb",
+        request = "launch",
+        name = "Debug: " .. vim.fn.fnamemodify(file, ":t"),
+        program = out,
+        cwd = vim.fs.dirname(file),
+        stopOnEntry = false,
+        stdio = input and { input } or nil,
+      })
+    end)
+  )
 end
 
 function M.test_file()
@@ -523,11 +586,14 @@ end
 function M.custom()
   local _, root = M.detect()
   root = root or vim.fn.getcwd()
-  Snacks.input({ prompt = "Comando em " .. vim.fn.fnamemodify(root, ":~"), default = M.last and M.last.cmd or "" }, function(cmd)
-    if cmd and cmd ~= "" then
-      M.exec(cmd, root)
+  Snacks.input(
+    { prompt = "Comando em " .. vim.fn.fnamemodify(root, ":~"), default = M.last and M.last.cmd or "" },
+    function(cmd)
+      if cmd and cmd ~= "" then
+        M.exec(cmd, root)
+      end
     end
-  end)
+  )
 end
 
 function M.rerun()

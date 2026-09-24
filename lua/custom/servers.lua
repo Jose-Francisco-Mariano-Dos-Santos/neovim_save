@@ -137,7 +137,14 @@ end
 function M.is_private(host)
   local a, b = (host or ""):match("^(%d+)%.(%d+)%.%d+%.%d+$")
   a, b = tonumber(a), tonumber(b)
-  if host == "localhost" or host == "::1" or a == 127 or a == 10 or (a == 192 and b == 168) or (a == 172 and b and b >= 16 and b <= 31) then
+  if
+    host == "localhost"
+    or host == "::1"
+    or a == 127
+    or a == 10
+    or (a == 192 and b == 168)
+    or (a == 172 and b and b >= 16 and b <= 31)
+  then
     return true
   end
   return false
@@ -218,13 +225,17 @@ M.ssh_base = ssh_base
 --- cb(ok, stdout, stderr) no loop principal.
 function M.run(server, sh, cb)
   local cmd = server and vim.list_extend(ssh_base(server, { batch = true }), { sh }) or O.shell(sh)
-  vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
-    local err = res.stderr or ""
-    if server and res.code == 255 then
-      err = err .. "\n(sem acesso SSH não interativo: use uma chave — menu do servidor → Copiar minha chave)"
-    end
-    cb(res.code == 0, res.stdout or "", err)
-  end))
+  vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(res)
+      local err = res.stderr or ""
+      if server and res.code == 255 then
+        err = err .. "\n(sem acesso SSH não interativo: use uma chave — menu do servidor → Copiar minha chave)"
+      end
+      cb(res.code == 0, res.stdout or "", err)
+    end)
+  )
 end
 
 --- Abre um terminal (interativo: senha do sudo, logs ao vivo, shell).
@@ -238,7 +249,10 @@ function M.term(server, sh, title)
   end
   title = " " .. (title or (type(sh) == "string" and sh) or "ssh") .. (server and (" · " .. server.name) or "") .. " "
   if _G.Snacks and Snacks.terminal then
-    Snacks.terminal.open(cmd, { auto_close = false, win = { position = "float", width = 0.9, height = 0.85, title = title } })
+    Snacks.terminal.open(
+      cmd,
+      { auto_close = false, win = { position = "float", width = 0.9, height = 0.85, title = title } }
+    )
   else
     vim.cmd.tabnew()
     vim.fn.jobstart(cmd, { term = true })
@@ -391,7 +405,8 @@ end
 M.parse_ss = O.parse_ss
 
 local function ports_lines(list, header)
-  local lines = { header, "", ("  %-5s %6s  %-6s  %-28s %s"):format("PROTO", "PORTA", "ACESSO", "ENDEREÇOS", "PROCESSO (PID)") }
+  local lines =
+    { header, "", ("  %-5s %6s  %-6s  %-28s %s"):format("PROTO", "PORTA", "ACESSO", "ENDEREÇOS", "PROCESSO (PID)") }
   local items, hl = {}, { { 0, "Title" }, { 2, "Comment" } }
   for _, e in ipairs(list) do
     lines[#lines + 1] = ("  %-5s %6d  %-6s  %-28s %s"):format(
@@ -407,7 +422,8 @@ local function ports_lines(list, header)
     end
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = "  ACESSO: local = só esta máquina · rede = um IP específico · todas = aberta em todas as interfaces"
+  lines[#lines + 1] =
+    "  ACESSO: local = só esta máquina · rede = um IP específico · todas = aberta em todas as interfaces"
   hl[#hl + 1] = { #lines - 1, "Comment" }
   return lines, items, hl
 end
@@ -437,9 +453,14 @@ function M.local_ports()
           if not (e and e.pid) then
             return notify("Processo desconhecido (de outro usuário? use sudo no terminal)", vim.log.levels.WARN)
           end
-          if vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(e.proc, e.pid, e.port), "&Sim\n&Não", 2) == 1 then
+          if
+            vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(e.proc, e.pid, e.port), "&Sim\n&Não", 2) == 1
+          then
             local ok, err = pcall(uv.kill, e.pid, "sigterm")
-            notify(ok and ("Encerrado: " .. e.proc) or ("Falhou: " .. tostring(err)), ok and vim.log.levels.INFO or vim.log.levels.ERROR)
+            notify(
+              ok and ("Encerrado: " .. e.proc) or ("Falhou: " .. tostring(err)),
+              ok and vim.log.levels.INFO or vim.log.levels.ERROR
+            )
             vim.defer_fn(v.refresh, 500)
           end
         end,
@@ -475,13 +496,18 @@ end
 local function parallel(tasks, cb)
   local results, pending = {}, vim.tbl_count(tasks)
   for key, argv in pairs(tasks) do
-    local ok = pcall(vim.system, argv, { text = true }, vim.schedule_wrap(function(res)
-      results[key] = res.code == 0 and vim.trim(res.stdout or "") or ""
-      pending = pending - 1
-      if pending == 0 then
-        cb(results)
-      end
-    end))
+    local ok = pcall(
+      vim.system,
+      argv,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        results[key] = res.code == 0 and vim.trim(res.stdout or "") or ""
+        pending = pending - 1
+        if pending == 0 then
+          cb(results)
+        end
+      end)
+    )
     if not ok then -- programa não existe neste sistema
       results[key] = ""
       pending = pending - 1
@@ -496,10 +522,18 @@ end
 local function net_tasks()
   local t = { public = { "curl", "-s", "--max-time", "4", "https://api.ipify.org" } }
   if O.is_win then
-    t.route = { "powershell.exe", "-NoProfile", "-Command",
-      "Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | ForEach-Object { \"$($_.NextHop) via $($_.InterfaceAlias)\" }" }
-    t.dns = { "powershell.exe", "-NoProfile", "-Command",
-      "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { \"$($_.InterfaceAlias): $($_.ServerAddresses -join ', ')\" }" }
+    t.route = {
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      'Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | ForEach-Object { "$($_.NextHop) via $($_.InterfaceAlias)" }',
+    }
+    t.dns = {
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { \"$($_.InterfaceAlias): $($_.ServerAddresses -join ', ')\" }",
+    }
   elseif O.is_mac then
     t.route = { "sh", "-c", "route -n get default 2>/dev/null | awk '/gateway|interface/ {print $1, $2}'" }
     t.dns = { "sh", "-c", "scutil --dns | awk '/nameserver/ {print $3}' | sort -u" }
@@ -522,7 +556,11 @@ function M.network()
         for name, addrs in pairs(uv.interface_addresses() or {}) do
           for _, a in ipairs(addrs) do
             if a.family == "inet" or a.family == "ipv4" then
-              lines[#lines + 1] = ("    %-18s %-16s%s"):format(name, a.ip, a.ip == lan and "  ← rede local" or (a.internal and "  (só este PC)" or ""))
+              lines[#lines + 1] = ("    %-18s %-16s%s"):format(
+                name,
+                a.ip,
+                a.ip == lan and "  ← rede local" or (a.internal and "  (só este PC)" or "")
+              )
             end
           end
         end
@@ -552,7 +590,18 @@ function M.check(target, cb)
   cb = vim.schedule_wrap(cb)
   local t0 = uv.hrtime()
   if target:match("^https?://") then
-    vim.system({ "curl", "-sS", "-o", "/dev/null", "-L", "-w", "%{http_code}", "--max-time", tostring(M.config.timeout / 1000), target }, { text = true }, function(res)
+    vim.system({
+      "curl",
+      "-sS",
+      "-o",
+      "/dev/null",
+      "-L",
+      "-w",
+      "%{http_code}",
+      "--max-time",
+      tostring(M.config.timeout / 1000),
+      target,
+    }, { text = true }, function(res)
       local code = tonumber(res.stdout or "")
       local ms = (uv.hrtime() - t0) / 1e6
       if code and code >= 200 and code < 400 then
@@ -612,7 +661,10 @@ function M.check_all(cb, quiet)
       local prev = M.results[c.name]
       if not prev or prev.ok ~= ok then
         if prev and not quiet then
-          notify((ok and "✓ %s voltou (%s)" or "✗ %s caiu: %s"):format(c.name, detail), ok and vim.log.levels.INFO or vim.log.levels.ERROR)
+          notify(
+            (ok and "✓ %s voltou (%s)" or "✗ %s caiu: %s"):format(c.name, detail),
+            ok and vim.log.levels.INFO or vim.log.levels.ERROR
+          )
         end
         M.results[c.name] = { ok = ok, detail = detail, since = os.time() }
       else
@@ -639,9 +691,13 @@ function M.monitor_toggle()
   end
   monitor_timer = assert(uv.new_timer())
   M.check_all(nil, true)
-  monitor_timer:start(M.config.interval * 1000, M.config.interval * 1000, vim.schedule_wrap(function()
-    M.check_all()
-  end))
+  monitor_timer:start(
+    M.config.interval * 1000,
+    M.config.interval * 1000,
+    vim.schedule_wrap(function()
+      M.check_all()
+    end)
+  )
   notify(("Monitor ligado: %d checagem(ns) a cada %ds"):format(#M.load().checks, M.config.interval))
 end
 
@@ -676,18 +732,29 @@ function M.checks_view()
       M.check_all(function()
         local checks = M.load().checks
         local lines = {
-          ("  Monitor: %s · intervalo %ds · %d checagem(ns)"):format(monitor_timer and "LIGADO" or "desligado", M.config.interval, #checks),
+          ("  Monitor: %s · intervalo %ds · %d checagem(ns)"):format(
+            monitor_timer and "LIGADO" or "desligado",
+            M.config.interval,
+            #checks
+          ),
           "",
         }
         local items, hl = {}, { { 0, "Title" } }
         for _, c in ipairs(checks) do
           local r = M.results[c.name] or { ok = false, detail = "?", since = os.time() }
-          lines[#lines + 1] = ("  %s %-18s %-40s %s (há %s)"):format(r.ok and "✓" or "✗", c.name, c.target, r.detail, ago(r.since))
+          lines[#lines + 1] = ("  %s %-18s %-40s %s (há %s)"):format(
+            r.ok and "✓" or "✗",
+            c.name,
+            c.target,
+            r.detail,
+            ago(r.since)
+          )
           items[#lines] = c
           hl[#hl + 1] = { #lines - 1, r.ok and "DiagnosticOk" or "DiagnosticError" }
         end
         if #checks == 0 then
-          lines[#lines + 1] = "  (nenhuma) — tecla a adiciona: host:porta (ex: 1.2.3.4:5432) ou URL (https://site/health)"
+          lines[#lines + 1] =
+            "  (nenhuma) — tecla a adiciona: host:porta (ex: 1.2.3.4:5432) ou URL (https://site/health)"
         end
         set(lines, items, hl)
       end, true)
@@ -764,22 +831,39 @@ function M.tunnel_start(t, cb)
     table.insert(cmd, 2, "-N") -- sem shell remoto, só o encaminhamento
     local dest = table.remove(cmd)
     vim.list_extend(cmd, {
-      "-o", "ExitOnForwardFailure=yes",
-      "-o", "ServerAliveInterval=30",
-      "-L", ("%d:%s:%d"):format(t["local"], t.remote_host or "127.0.0.1", t.remote),
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-o",
+      "ServerAliveInterval=30",
+      "-L",
+      ("%d:%s:%d"):format(t["local"], t.remote_host or "127.0.0.1", t.remote),
       dest,
     })
     local key = tunnel_key(t)
-    local proc = vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
-      if M.active[key] then
-        M.active[key] = nil
-        notify(("Túnel %s encerrado (código %d) %s"):format(t.name or key, res.code, vim.trim(res.stderr or "")), vim.log.levels.WARN)
-      end
-    end))
+    local proc = vim.system(
+      cmd,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        if M.active[key] then
+          M.active[key] = nil
+          notify(
+            ("Túnel %s encerrado (código %d) %s"):format(t.name or key, res.code, vim.trim(res.stderr or "")),
+            vim.log.levels.WARN
+          )
+        end
+      end)
+    )
     M.active[key] = { tunnel = t, proc = proc }
     vim.defer_fn(function()
       if M.active[key] then
-        notify(("Túnel ativo: localhost:%d → %s %s:%d"):format(t["local"], t.server, t.remote_host or "127.0.0.1", t.remote))
+        notify(
+          ("Túnel ativo: localhost:%d → %s %s:%d"):format(
+            t["local"],
+            t.server,
+            t.remote_host or "127.0.0.1",
+            t.remote
+          )
+        )
       end
       if cb then
         cb()
@@ -812,25 +896,37 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 --- Pergunta os dados de um túnel novo (porta remota já conhecida é opcional)
 function M.tunnel_new(server, remote_port, cb)
   local function ask_ports(s)
-    vim.ui.input({ prompt = "Porta remota (no servidor): ", default = remote_port and tostring(remote_port) or "" }, function(rp)
-      rp = tonumber(rp)
-      if not rp then
-        return
-      end
-      vim.ui.input({ prompt = "Porta local (nesta máquina): ", default = tostring(rp < 1024 and rp + 10000 or rp) }, function(lp)
-        lp = tonumber(lp)
-        if not lp then
+    vim.ui.input(
+      { prompt = "Porta remota (no servidor): ", default = remote_port and tostring(remote_port) or "" },
+      function(rp)
+        rp = tonumber(rp)
+        if not rp then
           return
         end
-        local t = { name = ("%s %d"):format(s.name, rp), server = s.name, ["local"] = lp, remote_host = "127.0.0.1", remote = rp }
-        if vim.fn.confirm("Salvar este túnel na lista?", "&Sim\n&Não", 1) == 1 then
-          local data = M.load()
-          data.tunnels[#data.tunnels + 1] = t
-          M.save(data)
-        end
-        M.tunnel_start(t, cb)
-      end)
-    end)
+        vim.ui.input(
+          { prompt = "Porta local (nesta máquina): ", default = tostring(rp < 1024 and rp + 10000 or rp) },
+          function(lp)
+            lp = tonumber(lp)
+            if not lp then
+              return
+            end
+            local t = {
+              name = ("%s %d"):format(s.name, rp),
+              server = s.name,
+              ["local"] = lp,
+              remote_host = "127.0.0.1",
+              remote = rp,
+            }
+            if vim.fn.confirm("Salvar este túnel na lista?", "&Sim\n&Não", 1) == 1 then
+              local data = M.load()
+              data.tunnels[#data.tunnels + 1] = t
+              M.save(data)
+            end
+            M.tunnel_start(t, cb)
+          end
+        )
+      end
+    )
   end
   if server then
     return ask_ports(server)
@@ -854,7 +950,14 @@ function M.tunnels_view()
         if not seen[key] then
           seen[key] = true
           local on = M.active[key] ~= nil
-          lines[#lines + 1] = ("  %s %-20s localhost:%-6d → %s %s:%d"):format(on and "●" or "○", t.name or key, t["local"], t.server, t.remote_host or "127.0.0.1", t.remote)
+          lines[#lines + 1] = ("  %s %-20s localhost:%-6d → %s %s:%d"):format(
+            on and "●" or "○",
+            t.name or key,
+            t["local"],
+            t.server,
+            t.remote_host or "127.0.0.1",
+            t.remote
+          )
           items[#lines] = t
           hl[#hl + 1] = { #lines - 1, on and "DiagnosticOk" or "Comment" }
         end
@@ -945,39 +1048,72 @@ function M.services(server)
   if not server and not O.is_linux then
     return M.local_services_other()
   end
-  M.run(server, "systemctl list-units --type=service --state=running --no-legend --plain --no-pager", function(ok, out, err)
-    if not ok then
-      return notify(err, vim.log.levels.ERROR)
-    end
-    local list = {}
-    for line in out:gmatch("[^\n]+") do
-      local unit, desc = line:match("^(%S+)%.service%s+%S+%s+%S+%s+%S+%s+(.*)$")
-      if unit then
-        list[#list + 1] = { unit = unit, desc = desc }
+  M.run(
+    server,
+    "systemctl list-units --type=service --state=running --no-legend --plain --no-pager",
+    function(ok, out, err)
+      if not ok then
+        return notify(err, vim.log.levels.ERROR)
       end
-    end
-    vim.ui.select(list, {
-      prompt = "Serviços rodando" .. where(server),
-      format_item = function(s)
-        return ("%-32s %s"):format(s.unit, s.desc)
-      end,
-    }, function(s)
-      if not s then
-        return
-      end
-      local actions = {
-        { "Status", function() output_view("systemctl status " .. s.unit, server, "systemctl status --no-pager -n 30 " .. s.unit) end },
-        { "Logs ao vivo", function() M.term(server, sudo(server) .. "journalctl -u " .. s.unit .. " -f -n 200", "logs " .. s.unit) end },
-        { "Reiniciar", function() M.term(server, sudo(server) .. "systemctl restart " .. s.unit .. " && systemctl status --no-pager -n 5 " .. s.unit, "restart " .. s.unit) end },
-        { "Parar", function() M.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit) end },
-      }
-      vim.ui.select(actions, { prompt = s.unit, format_item = function(a) return a[1] end }, function(a)
-        if a then
-          a[2]()
+      local list = {}
+      for line in out:gmatch("[^\n]+") do
+        local unit, desc = line:match("^(%S+)%.service%s+%S+%s+%S+%s+%S+%s+(.*)$")
+        if unit then
+          list[#list + 1] = { unit = unit, desc = desc }
         end
+      end
+      vim.ui.select(list, {
+        prompt = "Serviços rodando" .. where(server),
+        format_item = function(s)
+          return ("%-32s %s"):format(s.unit, s.desc)
+        end,
+      }, function(s)
+        if not s then
+          return
+        end
+        local actions = {
+          {
+            "Status",
+            function()
+              output_view("systemctl status " .. s.unit, server, "systemctl status --no-pager -n 30 " .. s.unit)
+            end,
+          },
+          {
+            "Logs ao vivo",
+            function()
+              M.term(server, sudo(server) .. "journalctl -u " .. s.unit .. " -f -n 200", "logs " .. s.unit)
+            end,
+          },
+          {
+            "Reiniciar",
+            function()
+              M.term(
+                server,
+                sudo(server) .. "systemctl restart " .. s.unit .. " && systemctl status --no-pager -n 5 " .. s.unit,
+                "restart " .. s.unit
+              )
+            end,
+          },
+          {
+            "Parar",
+            function()
+              M.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
+            end,
+          },
+        }
+        vim.ui.select(actions, {
+          prompt = s.unit,
+          format_item = function(a)
+            return a[1]
+          end,
+        }, function(a)
+          if a then
+            a[2]()
+          end
+        end)
       end)
-    end)
-  end)
+    end
+  )
 end
 
 function M.docker(server)
@@ -986,9 +1122,14 @@ function M.docker(server)
     if server then
       return M.run(server, "docker ps -a --format '" .. format .. "'", cb)
     end
-    local ok = pcall(vim.system, { "docker", "ps", "-a", "--format", format }, { text = true }, vim.schedule_wrap(function(res)
-      cb(res.code == 0, res.stdout or "", res.stderr or "")
-    end))
+    local ok = pcall(
+      vim.system,
+      { "docker", "ps", "-a", "--format", format },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        cb(res.code == 0, res.stdout or "", res.stderr or "")
+      end)
+    )
     if not ok then
       cb(false, "", "docker não encontrado neste PC")
     end
@@ -1015,14 +1156,57 @@ function M.docker(server)
         return
       end
       local actions = {
-        { "Logs ao vivo", function() M.term(server, "docker logs -f --tail 200 " .. c.name, "logs " .. c.name) end },
-        { "Shell dentro do container", function() M.term(server, "docker exec -it " .. c.name .. ' sh -c "command -v bash >/dev/null && exec bash || exec sh"', "shell " .. c.name) end },
-        { "Reiniciar", function() M.term(server, "docker restart " .. c.name .. " && docker ps --filter name=" .. c.name, "restart " .. c.name) end },
-        { "Parar", function() M.term(server, "docker stop " .. c.name, "stop " .. c.name) end },
-        { "Iniciar", function() M.term(server, "docker start " .. c.name, "start " .. c.name) end },
-        { "Uso de CPU/memória", function() output_view("docker stats " .. c.name, server, "docker stats --no-stream " .. c.name) end },
+        {
+          "Logs ao vivo",
+          function()
+            M.term(server, "docker logs -f --tail 200 " .. c.name, "logs " .. c.name)
+          end,
+        },
+        {
+          "Shell dentro do container",
+          function()
+            M.term(
+              server,
+              "docker exec -it " .. c.name .. ' sh -c "command -v bash >/dev/null && exec bash || exec sh"',
+              "shell " .. c.name
+            )
+          end,
+        },
+        {
+          "Reiniciar",
+          function()
+            M.term(
+              server,
+              "docker restart " .. c.name .. " && docker ps --filter name=" .. c.name,
+              "restart " .. c.name
+            )
+          end,
+        },
+        {
+          "Parar",
+          function()
+            M.term(server, "docker stop " .. c.name, "stop " .. c.name)
+          end,
+        },
+        {
+          "Iniciar",
+          function()
+            M.term(server, "docker start " .. c.name, "start " .. c.name)
+          end,
+        },
+        {
+          "Uso de CPU/memória",
+          function()
+            output_view("docker stats " .. c.name, server, "docker stats --no-stream " .. c.name)
+          end,
+        },
       }
-      vim.ui.select(actions, { prompt = c.name, format_item = function(a) return a[1] end }, function(a)
+      vim.ui.select(actions, {
+        prompt = c.name,
+        format_item = function(a)
+          return a[1]
+        end,
+      }, function(a)
         if a then
           a[2]()
         end
@@ -1037,7 +1221,12 @@ function M.firewall(server)
   end
   local s = sudo(server)
   local actions = {
-    { "Ver regras", function() M.term(server, s .. "ufw status verbose", "ufw status") end },
+    {
+      "Ver regras",
+      function()
+        M.term(server, s .. "ufw status verbose", "ufw status")
+      end,
+    },
     {
       "Liberar porta",
       function()
@@ -1054,16 +1243,39 @@ function M.firewall(server)
         vim.ui.input({ prompt = "IP de origem: " }, function(ip)
           vim.ui.input({ prompt = "Porta: " }, function(p)
             if ip and ip ~= "" and p and p:match("^%d+$") then
-              M.term(server, ("%sufw allow from %s to any port %s && %sufw status"):format(s, ip, p, s), "ufw allow " .. p)
+              M.term(
+                server,
+                ("%sufw allow from %s to any port %s && %sufw status"):format(s, ip, p, s),
+                "ufw allow " .. p
+              )
             end
           end)
         end)
       end,
     },
-    { "Remover regra", function() M.term(server, s .. "ufw status numbered && printf 'Número da regra: ' && read n && " .. s .. "ufw delete $n", "ufw delete") end },
-    { "Ativar firewall", function() M.term(server, s .. "ufw allow OpenSSH; " .. s .. "ufw enable && " .. s .. "ufw status", "ufw enable") end },
+    {
+      "Remover regra",
+      function()
+        M.term(
+          server,
+          s .. "ufw status numbered && printf 'Número da regra: ' && read n && " .. s .. "ufw delete $n",
+          "ufw delete"
+        )
+      end,
+    },
+    {
+      "Ativar firewall",
+      function()
+        M.term(server, s .. "ufw allow OpenSSH; " .. s .. "ufw enable && " .. s .. "ufw status", "ufw enable")
+      end,
+    },
   }
-  vim.ui.select(actions, { prompt = "Firewall (ufw)" .. where(server), format_item = function(a) return a[1] end }, function(a)
+  vim.ui.select(actions, {
+    prompt = "Firewall (ufw)" .. where(server),
+    format_item = function(a)
+      return a[1]
+    end,
+  }, function(a)
     if a then
       a[2]()
     end
@@ -1072,7 +1284,12 @@ end
 
 --- escolhe uma ação de uma lista {rótulo, função}
 local function pick(actions, prompt)
-  vim.ui.select(actions, { prompt = prompt, format_item = function(a) return a[1] end }, function(a)
+  vim.ui.select(actions, {
+    prompt = prompt,
+    format_item = function(a)
+      return a[1]
+    end,
+  }, function(a)
     if a then
       a[2]()
     end
@@ -1086,97 +1303,238 @@ end
 --- Serviços deste PC no macOS (launchctl) e no Windows (Get-Service)
 function M.local_services_other()
   if O.is_win then
-    local list_cmd = ps("Get-Service | Where-Object Status -eq 'Running' | ForEach-Object { \"$($_.Name)`t$($_.DisplayName)\" }")
-    vim.system(list_cmd, { text = true }, vim.schedule_wrap(function(res)
+    local list_cmd =
+      ps("Get-Service | Where-Object Status -eq 'Running' | ForEach-Object { \"$($_.Name)`t$($_.DisplayName)\" }")
+    vim.system(
+      list_cmd,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        local list = {}
+        for line in (res.stdout or ""):gmatch("[^\r\n]+") do
+          local name, desc = line:match("^([^\t]+)\t(.*)$")
+          if name then
+            list[#list + 1] = { name = name, desc = desc }
+          end
+        end
+        vim.ui.select(list, {
+          prompt = "Serviços rodando · Windows",
+          format_item = function(x)
+            return ("%-32s %s"):format(x.name, x.desc)
+          end,
+        }, function(x)
+          if not x then
+            return
+          end
+          local n = x.name:gsub("'", "''")
+          pick({
+            {
+              "Status",
+              function()
+                M.term(
+                  nil,
+                  ps(("Get-Service '%s' | Format-List *; Read-Host 'Enter para fechar'"):format(n)),
+                  "status " .. x.name
+                )
+              end,
+            },
+            {
+              "Eventos da última hora",
+              function()
+                M.term(
+                  nil,
+                  ps(
+                    ("Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddHours(-1)} -ErrorAction SilentlyContinue | Where-Object Message -match '%s' | Select-Object -First 30 | Format-List TimeCreated,Message; Read-Host 'Enter para fechar'"):format(
+                      n
+                    )
+                  ),
+                  "eventos " .. x.name
+                )
+              end,
+            },
+            {
+              "Reiniciar (administrador)",
+              function()
+                M.term(
+                  nil,
+                  O.script_cmd(
+                    ("Restart-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n),
+                    true
+                  ),
+                  "restart " .. x.name
+                )
+              end,
+            },
+            {
+              "Parar (administrador)",
+              function()
+                M.term(
+                  nil,
+                  O.script_cmd(
+                    ("Stop-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n),
+                    true
+                  ),
+                  "stop " .. x.name
+                )
+              end,
+            },
+          }, x.name)
+        end)
+      end)
+    )
+    return
+  end
+  -- macOS: agentes/daemons do launchd com processo rodando
+  vim.system(
+    { "launchctl", "list" },
+    { text = true },
+    vim.schedule_wrap(function(res)
       local list = {}
-      for line in (res.stdout or ""):gmatch("[^\r\n]+") do
-        local name, desc = line:match("^([^\t]+)\t(.*)$")
-        if name then
-          list[#list + 1] = { name = name, desc = desc }
+      for line in (res.stdout or ""):gmatch("[^\n]+") do
+        local pid, status, label = line:match("^(%S+)%s+(%S+)%s+(%S+)$")
+        if pid and pid:match("^%d+$") then
+          list[#list + 1] = { label = label, pid = pid, status = status }
         end
       end
+      table.sort(list, function(a, b)
+        return a.label < b.label
+      end)
       vim.ui.select(list, {
-        prompt = "Serviços rodando · Windows",
-        format_item = function(x) return ("%-32s %s"):format(x.name, x.desc) end,
+        prompt = "Serviços rodando · macOS (launchd)",
+        format_item = function(x)
+          return ("%-48s pid %s"):format(x.label, x.pid)
+        end,
       }, function(x)
         if not x then
           return
         end
-        local n = x.name:gsub("'", "''")
+        local q = O.quote(x.label)
         pick({
-          { "Status", function() M.term(nil, ps(("Get-Service '%s' | Format-List *; Read-Host 'Enter para fechar'"):format(n)), "status " .. x.name) end },
-          { "Eventos da última hora", function()
-            M.term(nil, ps(("Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddHours(-1)} -ErrorAction SilentlyContinue | Where-Object Message -match '%s' | Select-Object -First 30 | Format-List TimeCreated,Message; Read-Host 'Enter para fechar'"):format(n)), "eventos " .. x.name)
-          end },
-          { "Reiniciar (administrador)", function() M.term(nil, O.script_cmd(("Restart-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n), true), "restart " .. x.name) end },
-          { "Parar (administrador)", function() M.term(nil, O.script_cmd(("Stop-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n), true), "stop " .. x.name) end },
-        }, x.name)
+          {
+            "Status",
+            function()
+              M.term(
+                nil,
+                "launchctl print gui/$(id -u)/" .. q .. " 2>/dev/null || launchctl print system/" .. q,
+                "status " .. x.label
+              )
+            end,
+          },
+          {
+            "Logs ao vivo",
+            function()
+              M.term(
+                nil,
+                "log stream --style compact --predicate "
+                  .. O.quote('subsystem == "' .. x.label .. '" OR processIdentifier == ' .. x.pid),
+                "logs " .. x.label
+              )
+            end,
+          },
+          {
+            "Reiniciar",
+            function()
+              M.term(
+                nil,
+                "launchctl kickstart -k gui/$(id -u)/" .. q .. " || sudo launchctl kickstart -k system/" .. q,
+                "restart " .. x.label
+              )
+            end,
+          },
+          {
+            "Parar",
+            function()
+              M.term(nil, "launchctl stop " .. q .. " || sudo launchctl stop " .. q, "stop " .. x.label)
+            end,
+          },
+        }, x.label)
       end)
-    end))
-    return
-  end
-  -- macOS: agentes/daemons do launchd com processo rodando
-  vim.system({ "launchctl", "list" }, { text = true }, vim.schedule_wrap(function(res)
-    local list = {}
-    for line in (res.stdout or ""):gmatch("[^\n]+") do
-      local pid, status, label = line:match("^(%S+)%s+(%S+)%s+(%S+)$")
-      if pid and pid:match("^%d+$") then
-        list[#list + 1] = { label = label, pid = pid, status = status }
-      end
-    end
-    table.sort(list, function(a, b) return a.label < b.label end)
-    vim.ui.select(list, {
-      prompt = "Serviços rodando · macOS (launchd)",
-      format_item = function(x) return ("%-48s pid %s"):format(x.label, x.pid) end,
-    }, function(x)
-      if not x then
-        return
-      end
-      local q = O.quote(x.label)
-      pick({
-        { "Status", function() M.term(nil, "launchctl print gui/$(id -u)/" .. q .. " 2>/dev/null || launchctl print system/" .. q, "status " .. x.label) end },
-        { "Logs ao vivo", function() M.term(nil, "log stream --style compact --predicate " .. O.quote('subsystem == "' .. x.label .. '" OR processIdentifier == ' .. x.pid), "logs " .. x.label) end },
-        { "Reiniciar", function() M.term(nil, "launchctl kickstart -k gui/$(id -u)/" .. q .. " || sudo launchctl kickstart -k system/" .. q, "restart " .. x.label) end },
-        { "Parar", function() M.term(nil, "launchctl stop " .. q .. " || sudo launchctl stop " .. q, "stop " .. x.label) end },
-      }, x.label)
     end)
-  end))
+  )
 end
 
 --- Firewall deste PC no Windows (Firewall do Windows) e no macOS (firewall de apps)
 function M.local_firewall_other()
   if O.is_win then
     return pick({
-      { "Ver estado e regras de entrada ativas", function()
-        M.term(nil, ps("Get-NetFirewallProfile | Format-Table Name,Enabled; Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow | Select-Object -First 60 DisplayName,Profile | Format-Table -AutoSize; Read-Host 'Enter para fechar'"), "firewall")
-      end },
-      { "Liberar porta só para a rede local (administrador)", function()
-        vim.ui.input({ prompt = "Porta TCP: " }, function(p)
-          if tonumber(p) then
-            local script = O.firewall_allow_lan(tonumber(p))
-            M.term(nil, O.script_cmd(script, true), "liberar " .. p)
-          end
-        end)
-      end },
-      { "Remover regras criadas pelo Neovim (administrador)", function()
-        M.term(nil, O.script_cmd("Get-NetFirewallRule -Name 'nvim-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Write-Host 'Regras nvim-* removidas'; Read-Host 'Enter para fechar'", true), "firewall")
-      end },
-      { "Ativar o firewall (administrador)", function()
-        M.term(nil, O.script_cmd("Set-NetFirewallProfile -All -Enabled True; Get-NetFirewallProfile | Format-Table Name,Enabled; Read-Host 'Enter para fechar'", true), "firewall")
-      end },
+      {
+        "Ver estado e regras de entrada ativas",
+        function()
+          M.term(
+            nil,
+            ps(
+              "Get-NetFirewallProfile | Format-Table Name,Enabled; Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow | Select-Object -First 60 DisplayName,Profile | Format-Table -AutoSize; Read-Host 'Enter para fechar'"
+            ),
+            "firewall"
+          )
+        end,
+      },
+      {
+        "Liberar porta só para a rede local (administrador)",
+        function()
+          vim.ui.input({ prompt = "Porta TCP: " }, function(p)
+            if tonumber(p) then
+              local script = O.firewall_allow_lan(tonumber(p))
+              M.term(nil, O.script_cmd(script, true), "liberar " .. p)
+            end
+          end)
+        end,
+      },
+      {
+        "Remover regras criadas pelo Neovim (administrador)",
+        function()
+          M.term(
+            nil,
+            O.script_cmd(
+              "Get-NetFirewallRule -Name 'nvim-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Write-Host 'Regras nvim-* removidas'; Read-Host 'Enter para fechar'",
+              true
+            ),
+            "firewall"
+          )
+        end,
+      },
+      {
+        "Ativar o firewall (administrador)",
+        function()
+          M.term(
+            nil,
+            O.script_cmd(
+              "Set-NetFirewallProfile -All -Enabled True; Get-NetFirewallProfile | Format-Table Name,Enabled; Read-Host 'Enter para fechar'",
+              true
+            ),
+            "firewall"
+          )
+        end,
+      },
     }, "Firewall do Windows")
   end
   local fw = "/usr/libexec/ApplicationFirewall/socketfilterfw"
   pick({
-    { "Ver estado e apps permitidos", function() M.term(nil, fw .. " --getglobalstate; " .. fw .. " --getstealthmode; " .. fw .. " --listapps", "firewall") end },
-    { "Ativar o firewall", function() M.term(nil, "sudo " .. fw .. " --setglobalstate on && " .. fw .. " --getglobalstate", "firewall") end },
-    { "Permitir um programa (caminho)", function()
-      vim.ui.input({ prompt = "Caminho do programa (ex: /opt/homebrew/bin/node): ", completion = "file" }, function(p)
-        if p and p ~= "" then
-          M.term(nil, ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)), "firewall")
-        end
-      end)
-    end },
+    {
+      "Ver estado e apps permitidos",
+      function()
+        M.term(nil, fw .. " --getglobalstate; " .. fw .. " --getstealthmode; " .. fw .. " --listapps", "firewall")
+      end,
+    },
+    {
+      "Ativar o firewall",
+      function()
+        M.term(nil, "sudo " .. fw .. " --setglobalstate on && " .. fw .. " --getglobalstate", "firewall")
+      end,
+    },
+    {
+      "Permitir um programa (caminho)",
+      function()
+        vim.ui.input({ prompt = "Caminho do programa (ex: /opt/homebrew/bin/node): ", completion = "file" }, function(p)
+          if p and p ~= "" then
+            M.term(
+              nil,
+              ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)),
+              "firewall"
+            )
+          end
+        end)
+      end,
+    },
   }, "Firewall do macOS (por aplicativo)")
 end
 
@@ -1232,7 +1590,7 @@ function M.remote_ports(server)
 end
 
 local status_script = table.concat({
-  "echo \"== $(hostname) · $(uptime -p 2>/dev/null)\"",
+  'echo "== $(hostname) · $(uptime -p 2>/dev/null)"',
   "echo; echo '== CARGA'; cat /proc/loadavg; nproc | sed 's/^/núcleos: /'",
   "echo; echo '== MEMÓRIA'; free -h",
   "echo; echo '== DISCO'; df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -h",
@@ -1263,7 +1621,9 @@ function M.add_server(cb)
           default_port = tostring(typed_port)
           notes[#notes + 1] = ("Separei a porta %d do endereço (usada como porta SSH)."):format(typed_port)
         else
-          notes[#notes + 1] = ("Separei :%d do endereço — parece a porta de uma app, não do SSH (que costuma ser 22)."):format(typed_port)
+          notes[#notes + 1] = ("Separei :%d do endereço — parece a porta de uma app, não do SSH (que costuma ser 22)."):format(
+            typed_port
+          )
         end
       end
       if M.is_private(host) then
@@ -1281,21 +1641,30 @@ function M.add_server(cb)
             if port == nil then
               return
             end
-            vim.ui.input({ prompt = "Chave (vazio = padrão do ssh): ", default = "", completion = "file" }, function(key)
-              local data = M.load()
-              data.servers[#data.servers + 1] =
-                { name = name, host = host, user = user ~= "" and user or nil, port = tonumber(port) or 22, key = key ~= "" and key or nil }
-              M.save(data)
-              notify("Servidor salvo: " .. name .. " (" .. M.config.file .. ")")
-              if cb then
-                cb(server_by_name(name))
+            vim.ui.input(
+              { prompt = "Chave (vazio = padrão do ssh): ", default = "", completion = "file" },
+              function(key)
+                local data = M.load()
+                data.servers[#data.servers + 1] = {
+                  name = name,
+                  host = host,
+                  user = user ~= "" and user or nil,
+                  port = tonumber(port) or 22,
+                  key = key ~= "" and key or nil,
+                }
+                M.save(data)
+                notify("Servidor salvo: " .. name .. " (" .. M.config.file .. ")")
+                if cb then
+                  cb(server_by_name(name))
+                end
               end
-            end)
+            )
           end)
         end)
       end
       if M.is_this_pc(host) then
-        local msg = host .. " é este próprio PC.\nApps rodando aqui já aparecem no painel em ESTE PC NA REDE LOCAL, sem cadastro.\nCadastrar mesmo assim?"
+        local msg = host
+          .. " é este próprio PC.\nApps rodando aqui já aparecem no painel em ESTE PC NA REDE LOCAL, sem cadastro.\nCadastrar mesmo assim?"
         if vim.fn.confirm(msg, "&Não\n&Sim", 1) ~= 2 then
           return
         end
@@ -1305,12 +1674,15 @@ function M.add_server(cb)
   end)
 end
 
---- Remove um servidor da lista (e as apps, túneis e checagens ligados a ele).
+--- Remove um servidor da lista (e as apps, túneis e o stack ligados a ele).
+--- As checagens ficam: são alvos soltos (host:porta ou URL), sem servidor.
 --- Nada é apagado no servidor. Hosts do ~/.ssh/config são só ocultados.
 function M.remove_server(server, done)
   local data = M.load()
   if server.from_ssh_config then
-    local msg = ("Ocultar %s do painel?\nO ~/.ssh/config não é alterado (volte a mostrar em :Servers ocultos)."):format(server.name)
+    local msg = ("Ocultar %s do painel?\nO ~/.ssh/config não é alterado (volte a mostrar em :Servers ocultos)."):format(
+      server.name
+    )
     if vim.fn.confirm(msg, "&Sim\n&Não", 2) == 1 then
       table.insert(data.hidden, server.name)
       M.save(data)
@@ -1328,9 +1700,18 @@ function M.remove_server(server, done)
   local tunnels = vim.tbl_filter(mine, data.tunnels)
   local lines = { ("Remover %s da lista?"):format(server.name) }
   if #apps + #tunnels > 0 then
-    lines[#lines + 1] = ("Junto: %d app(s)%s e %d túnel(is) salvos."):format(#apps, #apps > 0 and (" (" .. table.concat(vim.tbl_map(function(d)
-      return d.name
-    end, apps), ", ") .. ")") or "", #tunnels)
+    lines[#lines + 1] = ("Junto: %d app(s)%s e %d túnel(is) salvos."):format(
+      #apps,
+      #apps > 0
+          and (" (" .. table.concat(
+            vim.tbl_map(function(d)
+              return d.name
+            end, apps),
+            ", "
+          ) .. ")")
+        or "",
+      #tunnels
+    )
   end
   lines[#lines + 1] = "Nada é apagado no servidor. Para desligar uma app lá, use d nela antes."
   if vim.fn.confirm(table.concat(lines, "\n"), "&Sim\n&Não", 2) ~= 1 then
@@ -1386,7 +1767,12 @@ function M.pick_server(cb)
       if s.add then
         return s.name
       end
-      return ("%-20s %s%s%s"):format(s.name, s.user and (s.user .. "@") or "", s.host or "", s.from_ssh_config and "  (~/.ssh/config)" or "")
+      return ("%-20s %s%s%s"):format(
+        s.name,
+        s.user and (s.user .. "@") or "",
+        s.host or "",
+        s.from_ssh_config and "  (~/.ssh/config)" or ""
+      )
     end,
   }, function(s)
     if not s then
@@ -1406,64 +1792,144 @@ function M.run_command(server)
   local hist = M.cmd_history[server.name] or {}
   M.cmd_history[server.name] = hist
   local function ask(default)
-    vim.ui.input({ prompt = ("Comando em %s: "):format(server.name), default = default or hist[#hist] or "" }, function(cmd)
-      if not cmd or vim.trim(cmd) == "" then
-        return
-      end
-      cmd = vim.trim(cmd)
-      hist = vim.tbl_filter(function(c)
-        return c ~= cmd
-      end, hist)
-      hist[#hist + 1] = cmd
-      M.cmd_history[server.name] = hist
-      local output = ""
-      M.view({
-        title = ("$ %s%s"):format(cmd:sub(1, 60), where(server)),
-        fit = true,
-        render = function(set)
-          local t0 = uv.hrtime()
-          set({ "  rodando…" })
-          M.run(server, cmd, function(ok, out, err)
-            output = vim.trim(out .. (err ~= "" and ("\n" .. err) or ""))
-            local ms = (uv.hrtime() - t0) / 1e6
-            local lines = { ("  %s  %s · %d ms"):format(ok and "✔ ok" or "✖ erro", server.name, ms), "" }
-            for _, l in ipairs(vim.split(output ~= "" and output or "(sem saída)", "\n")) do
-              lines[#lines + 1] = "  " .. l
-            end
-            set(lines, {}, { { 0, ok and "DiagnosticOk" or "DiagnosticError" } })
-          end)
-        end,
-        keys = {
-          { "e", function(_, v) v.close(); ask(cmd) end, "editar" },
-          { "y", function() vim.fn.setreg("+", output); notify("Saída copiada") end, "copiar" },
-          { "h", function(_, v)
-            v.close()
-            vim.ui.select(vim.fn.reverse(vim.deepcopy(hist)), { prompt = "Histórico · " .. server.name }, function(c)
-              if c then
-                ask(c)
+    vim.ui.input(
+      { prompt = ("Comando em %s: "):format(server.name), default = default or hist[#hist] or "" },
+      function(cmd)
+        if not cmd or vim.trim(cmd) == "" then
+          return
+        end
+        cmd = vim.trim(cmd)
+        hist = vim.tbl_filter(function(c)
+          return c ~= cmd
+        end, hist)
+        hist[#hist + 1] = cmd
+        M.cmd_history[server.name] = hist
+        local output = ""
+        M.view({
+          title = ("$ %s%s"):format(cmd:sub(1, 60), where(server)),
+          fit = true,
+          render = function(set)
+            local t0 = uv.hrtime()
+            set({ "  rodando…" })
+            M.run(server, cmd, function(ok, out, err)
+              output = vim.trim(out .. (err ~= "" and ("\n" .. err) or ""))
+              local ms = (uv.hrtime() - t0) / 1e6
+              local lines = { ("  %s  %s · %d ms"):format(ok and "✔ ok" or "✖ erro", server.name, ms), "" }
+              for _, l in ipairs(vim.split(output ~= "" and output or "(sem saída)", "\n")) do
+                lines[#lines + 1] = "  " .. l
               end
+              set(lines, {}, { { 0, ok and "DiagnosticOk" or "DiagnosticError" } })
             end)
-          end, "histórico" },
-        },
-      })
-    end)
+          end,
+          keys = {
+            {
+              "e",
+              function(_, v)
+                v.close()
+                ask(cmd)
+              end,
+              "editar",
+            },
+            {
+              "y",
+              function()
+                vim.fn.setreg("+", output)
+                notify("Saída copiada")
+              end,
+              "copiar",
+            },
+            {
+              "h",
+              function(_, v)
+                v.close()
+                vim.ui.select(
+                  vim.fn.reverse(vim.deepcopy(hist)),
+                  { prompt = "Histórico · " .. server.name },
+                  function(c)
+                    if c then
+                      ask(c)
+                    end
+                  end
+                )
+              end,
+              "histórico",
+            },
+          },
+        })
+      end
+    )
   end
   ask()
 end
 
 function M.server_menu(server)
   local actions = {
-    { "Abrir SSH (terminal)", function() M.term(server, nil, "ssh") end },
-    { "Executar comando (resultado numa janela)", function() M.run_command(server) end },
-    { "Status (carga, memória, disco, rede)", function() output_view("Status", server, status_script) end },
-    { "Portas escutando", function() M.remote_ports(server) end },
-    { "Serviços (systemd)", function() M.services(server) end },
-    { "Docker", function() M.docker(server) end },
-    { "Firewall (ufw)", function() M.firewall(server) end },
-    { "Preparar servidor (segurança + Docker)", function() require("custom.deploy").prepare(server) end },
-    { "Stack de containers (Postgres, Redis, proxy/HTTPS)", function() require("custom.deploy").stack_menu(server) end },
-    { "Oracle Cloud: abrir portas (Security List)", function() require("custom.deploy").oci_ports(server) end },
-    { "Novo túnel (porta remota → local)", function() M.tunnel_new(server) end },
+    {
+      "Abrir SSH (terminal)",
+      function()
+        M.term(server, nil, "ssh")
+      end,
+    },
+    {
+      "Executar comando (resultado numa janela)",
+      function()
+        M.run_command(server)
+      end,
+    },
+    {
+      "Status (carga, memória, disco, rede)",
+      function()
+        output_view("Status", server, status_script)
+      end,
+    },
+    {
+      "Portas escutando",
+      function()
+        M.remote_ports(server)
+      end,
+    },
+    {
+      "Serviços (systemd)",
+      function()
+        M.services(server)
+      end,
+    },
+    {
+      "Docker",
+      function()
+        M.docker(server)
+      end,
+    },
+    {
+      "Firewall (ufw)",
+      function()
+        M.firewall(server)
+      end,
+    },
+    {
+      "Preparar servidor (segurança + Docker)",
+      function()
+        require("custom.deploy").prepare(server)
+      end,
+    },
+    {
+      "Stack de containers (Postgres, Redis, proxy/HTTPS)",
+      function()
+        require("custom.deploy").stack_menu(server)
+      end,
+    },
+    {
+      "Oracle Cloud: abrir portas (Security List)",
+      function()
+        require("custom.deploy").oci_ports(server)
+      end,
+    },
+    {
+      "Novo túnel (porta remota → local)",
+      function()
+        M.tunnel_new(server)
+      end,
+    },
     {
       "Testar uma porta daqui",
       function()
@@ -1476,26 +1942,31 @@ function M.server_menu(server)
         end)
       end,
     },
-    { "Copiar minha chave SSH (ssh-copy-id)", function()
-      if O.has("ssh-copy-id") then
-        local cmd = ssh_base(server)
-        cmd[1] = "ssh-copy-id"
-        return M.term(nil, cmd, "ssh-copy-id")
-      end
-      -- sem ssh-copy-id (Windows): manda a chave pública pelo próprio ssh
-      local pub = vim.fn.glob("~/.ssh/id_ed25519.pub")
-      pub = pub ~= "" and pub or vim.fn.glob("~/.ssh/id_rsa.pub")
-      if pub == "" then
-        return notify("Nenhuma chave em ~/.ssh (crie com: ssh-keygen -t ed25519)", vim.log.levels.WARN)
-      end
-      local remote = "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo chave-copiada"
-      local argv = vim.tbl_map(O.quote, vim.list_extend(ssh_base(server), { remote }))
-      local reader = O.is_win and ("type " .. O.quote(pub)) or ("cat " .. O.quote(pub))
-      M.term(nil, reader .. " | " .. table.concat(argv, " "), "copiar chave")
-    end },
+    {
+      "Copiar minha chave SSH (ssh-copy-id)",
+      function()
+        if O.has("ssh-copy-id") then
+          local cmd = ssh_base(server)
+          cmd[1] = "ssh-copy-id"
+          return M.term(nil, cmd, "ssh-copy-id")
+        end
+        -- sem ssh-copy-id (Windows): manda a chave pública pelo próprio ssh
+        local pub = vim.fn.glob("~/.ssh/id_ed25519.pub")
+        pub = pub ~= "" and pub or vim.fn.glob("~/.ssh/id_rsa.pub")
+        if pub == "" then
+          return notify("Nenhuma chave em ~/.ssh (crie com: ssh-keygen -t ed25519)", vim.log.levels.WARN)
+        end
+        local remote =
+          "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo chave-copiada"
+        local argv = vim.tbl_map(O.quote, vim.list_extend(ssh_base(server), { remote }))
+        local reader = O.is_win and ("type " .. O.quote(pub)) or ("cat " .. O.quote(pub))
+        M.term(nil, reader .. " | " .. table.concat(argv, " "), "copiar chave")
+      end,
+    },
   }
   actions[#actions + 1] = {
-    server.from_ssh_config and "Ocultar do painel (não altera o ~/.ssh/config)" or "Remover da lista (com as apps e túneis dele)",
+    server.from_ssh_config and "Ocultar do painel (não altera o ~/.ssh/config)"
+      or "Remover da lista (com as apps e túneis dele)",
     function()
       M.remove_server(server)
     end,
@@ -1551,101 +2022,201 @@ function M.export()
     if not choice then
       return
     end
-    vim.ui.input({ prompt = "Salvar em: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" }, function(path)
-      if not path or path == "" then
-        return
+    vim.ui.input(
+      { prompt = "Salvar em: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" },
+      function(path)
+        if not path or path == "" then
+          return
+        end
+        local data = M.load()
+        if not choice[1] then
+          data = strip_ips(data)
+        end
+        data.exportado = { em = os.date("%Y-%m-%d %H:%M"), com_ips = choice[1] }
+        local f = io.open(vim.fn.expand(path), "w")
+        if not f then
+          return notify("Não consegui gravar em " .. path, vim.log.levels.ERROR)
+        end
+        f:write(vim.json.encode(data))
+        f:close()
+        notify(
+          ("Exportado para %s (%d servidor(es), %d deploy(s))%s"):format(
+            path,
+            #data.servers,
+            #data.deploys,
+            choice[1] and " — contém IPs" or " — sem IPs"
+          )
+        )
       end
-      local data = M.load()
-      if not choice[1] then
-        data = strip_ips(data)
-      end
-      data.exportado = { em = os.date("%Y-%m-%d %H:%M"), com_ips = choice[1] }
-      local f = io.open(vim.fn.expand(path), "w")
-      if not f then
-        return notify("Não consegui gravar em " .. path, vim.log.levels.ERROR)
-      end
-      f:write(vim.json.encode(data))
-      f:close()
-      notify(("Exportado para %s (%d servidor(es), %d deploy(s))%s"):format(path, #data.servers, #data.deploys, choice[1] and " — contém IPs" or " — sem IPs"))
-    end)
+    )
   end)
 end
 
 --- Importa um arquivo exportado, somando ao que já existe (não sobrescreve nada)
 function M.import()
-  vim.ui.input({ prompt = "Arquivo exportado: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" }, function(path)
-    if not path or path == "" then
-      return
-    end
-    local f = io.open(vim.fn.expand(path), "r")
-    if not f then
-      return notify("Arquivo não encontrado: " .. path, vim.log.levels.ERROR)
-    end
-    local ok, incoming = pcall(vim.json.decode, f:read("*a"))
-    f:close()
-    if not ok or type(incoming) ~= "table" then
-      return notify("Arquivo inválido (não é um JSON exportado)", vim.log.levels.ERROR)
-    end
-    local data = M.load()
-    -- chave de identidade de cada tipo de item: igual = já existe, é pulado
-    local ids = {
-      servers = function(x) return x.name end,
-      checks = function(x) return x.target end,
-      tunnels = function(x) return (x.server or "") .. ":" .. tostring(x["local"]) end,
-      deploys = function(x) return (x.name or "") .. "@" .. (x.server or "") end,
-      stacks = function(x) return x.server end,
-    }
-    local added, skipped, fill = {}, 0, {}
-    for kind, id in pairs(ids) do
-      local have = {}
-      for _, x in ipairs(data[kind]) do
-        have[id(x)] = true
+  vim.ui.input(
+    { prompt = "Arquivo exportado: ", default = vim.fn.expand("~/servidores-exportados.json"), completion = "file" },
+    function(path)
+      if not path or path == "" then
+        return
       end
-      added[kind] = 0
-      for _, x in ipairs(incoming[kind] or {}) do
-        if have[id(x)] then
-          skipped = skipped + 1
-        else
-          table.insert(data[kind], x)
-          added[kind] = added[kind] + 1
-          if kind == "servers" and (x.host == nil or x.host == "" or x.host == "IP") then
-            fill[#fill + 1] = x.name
+      local f = io.open(vim.fn.expand(path), "r")
+      if not f then
+        return notify("Arquivo não encontrado: " .. path, vim.log.levels.ERROR)
+      end
+      local ok, incoming = pcall(vim.json.decode, f:read("*a"))
+      f:close()
+      if not ok or type(incoming) ~= "table" then
+        return notify("Arquivo inválido (não é um JSON exportado)", vim.log.levels.ERROR)
+      end
+      local data = M.load()
+      -- chave de identidade de cada tipo de item: igual = já existe, é pulado
+      local ids = {
+        servers = function(x)
+          return x.name
+        end,
+        checks = function(x)
+          return x.target
+        end,
+        tunnels = function(x)
+          return (x.server or "") .. ":" .. tostring(x["local"])
+        end,
+        deploys = function(x)
+          return (x.name or "") .. "@" .. (x.server or "")
+        end,
+        stacks = function(x)
+          return x.server
+        end,
+      }
+      local added, skipped, fill = {}, 0, {}
+      for kind, id in pairs(ids) do
+        local have = {}
+        for _, x in ipairs(data[kind]) do
+          have[id(x)] = true
+        end
+        added[kind] = 0
+        for _, x in ipairs(incoming[kind] or {}) do
+          if have[id(x)] then
+            skipped = skipped + 1
+          else
+            table.insert(data[kind], x)
+            added[kind] = added[kind] + 1
+            if kind == "servers" and (x.host == nil or x.host == "" or x.host == "IP") then
+              fill[#fill + 1] = x.name
+            end
           end
         end
       end
+      M.save(data)
+      local msg = ("Importado: %d servidor(es), %d deploy(s), %d checagem(ns), %d túnel(is); %d já existiam (mantidos)"):format(
+        added.servers,
+        added.deploys,
+        added.checks,
+        added.tunnels,
+        skipped
+      )
+      if #fill > 0 then
+        msg = msg .. "\nPreencha o IP de: " .. table.concat(fill, ", ") .. " (:Servers editar)"
+      end
+      notify(msg, #fill > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
     end
-    M.save(data)
-    local msg = ("Importado: %d servidor(es), %d deploy(s), %d checagem(ns), %d túnel(is); %d já existiam (mantidos)"):format(
-      added.servers, added.deploys, added.checks, added.tunnels, skipped)
-    if #fill > 0 then
-      msg = msg .. "\nPreencha o IP de: " .. table.concat(fill, ", ") .. " (:Servers editar)"
-    end
-    notify(msg, #fill > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
-  end)
+  )
 end
 
 ---------------------------------------------------------------
 -- Menu principal
 ---------------------------------------------------------------
 M.sections = {
-  { "painel", "Painel: servidores, apps, containers e rede (visão geral)", function() require("custom.painel").open() end },
+  {
+    "painel",
+    "Painel: servidores, apps, containers e rede (visão geral)",
+    function()
+      require("custom.painel").open()
+    end,
+  },
   { "portas", "Portas locais (o que está escutando)", M.local_ports },
   { "rede", "Rede local (IPs, gateway, DNS, IP público)", M.network },
   { "remoto", "Servidores (SSH)", M.remote },
   { "checks", "Checagens e monitor", M.checks_view },
   { "tuneis", "Túneis SSH", M.tunnels_view },
-  { "servicos", "Serviços locais (systemd)", function() M.services(nil) end },
-  { "docker", "Docker local", function() M.docker(nil) end },
-  { "firewall", "Firewall local (ufw)", function() M.firewall(nil) end },
-  { "preparar", "Preparar servidor novo (segurança + Docker)", function() require("custom.deploy").prepare() end },
-  { "deploy", "Publicar / deploy do projeto atual", function() require("custom.deploy").project() end },
-  { "stack", "Stack de containers de um servidor", function() require("custom.deploy").stack_menu() end },
-  { "vps", "Criar VPS na Oracle Cloud (Free Tier)", function() require("custom.deploy").oci_create() end },
+  {
+    "servicos",
+    "Serviços locais (systemd)",
+    function()
+      M.services(nil)
+    end,
+  },
+  {
+    "docker",
+    "Docker local",
+    function()
+      M.docker(nil)
+    end,
+  },
+  {
+    "firewall",
+    "Firewall local (ufw)",
+    function()
+      M.firewall(nil)
+    end,
+  },
+  {
+    "preparar",
+    "Preparar servidor novo (segurança + Docker)",
+    function()
+      require("custom.deploy").prepare()
+    end,
+  },
+  {
+    "deploy",
+    "Publicar / deploy do projeto atual",
+    function()
+      require("custom.deploy").project()
+    end,
+  },
+  {
+    "stack",
+    "Stack de containers de um servidor",
+    function()
+      require("custom.deploy").stack_menu()
+    end,
+  },
+  {
+    "vps",
+    "Criar VPS na Oracle Cloud (Free Tier)",
+    function()
+      require("custom.deploy").oci_create()
+    end,
+  },
   { "monitor", "Ligar/desligar monitor", M.monitor_toggle },
-  { "editar", "Editar servers.json", function() vim.cmd.edit(vim.fn.fnameescape(M.config.file)) end },
-  { "seguranca", "Segurança: o que este PC está expondo (riscos)", function() require("custom.seguranca").open() end },
-  { "compartilhar", "Compartilhar pasta ou app (rede local / internet, com prazo)", function() require("custom.compartilhar").open() end },
-  { "ssh-local", "Este PC: permitir acesso SSH (só chave, rede local, com prazo)", function() require("custom.seguranca").local_ssh() end },
+  {
+    "editar",
+    "Editar servers.json",
+    function()
+      vim.cmd.edit(vim.fn.fnameescape(M.config.file))
+    end,
+  },
+  {
+    "seguranca",
+    "Segurança: o que este PC está expondo (riscos)",
+    function()
+      require("custom.seguranca").open()
+    end,
+  },
+  {
+    "compartilhar",
+    "Compartilhar pasta ou app (rede local / internet, com prazo)",
+    function()
+      require("custom.compartilhar").open()
+    end,
+  },
+  {
+    "ssh-local",
+    "Este PC: permitir acesso SSH (só chave, rede local, com prazo)",
+    function()
+      require("custom.seguranca").local_ssh()
+    end,
+  },
   { "exportar", "Exportar servidores (levar para outra máquina)", M.export },
   { "importar", "Importar servidores de um arquivo exportado", M.import },
   { "ocultos", "Mostrar de novo hosts do ~/.ssh/config ocultados", M.hidden_menu },

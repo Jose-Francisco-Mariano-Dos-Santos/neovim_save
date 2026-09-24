@@ -16,8 +16,20 @@
 ------------------------------------------------------------------
 local M = {}
 
-local root_markers = { "pom.xml", "build.gradle", "build.gradle.kts", "artisan", "go.mod", "package.json", "composer.json", ".git" }
-local skip_dirs = { node_modules = true, vendor = true, target = true, build = true, dist = true, [".git"] = true, [".next"] = true, bin = true, obj = true, storage = true }
+local root_markers =
+  { "pom.xml", "build.gradle", "build.gradle.kts", "artisan", "go.mod", "package.json", "composer.json", ".git" }
+local skip_dirs = {
+  node_modules = true,
+  vendor = true,
+  target = true,
+  build = true,
+  dist = true,
+  [".git"] = true,
+  [".next"] = true,
+  bin = true,
+  obj = true,
+  storage = true,
+}
 local exts = { java = "java", kt = "java", js = "js", ts = "js", mjs = "js", cjs = "js", php = "php", go = "go" }
 local methods = { get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE", del = "DELETE" }
 
@@ -107,7 +119,12 @@ function parsers.js(text, add)
   -- para não confundir com chamadas de cliente como axios.get('/x'))
   local function server_call(pos, obj, verb, path)
     local method = methods[verb]
-    local server = obj == "app" or obj == "server" or obj == "fastify" or obj == "instance" or obj == "r" or obj:lower():find("route")
+    local server = obj == "app"
+      or obj == "server"
+      or obj == "fastify"
+      or obj == "instance"
+      or obj == "r"
+      or obj:lower():find("route")
     if method and server then
       add(method, path, pos)
     end
@@ -172,7 +189,8 @@ function M.scan(root)
         local key = method .. " " .. path
         if not seen[key] then
           seen[key] = true
-          routes[#routes + 1] = { method = method, path = path, file = vim.fs.relpath(root, f.path) or f.path, line = line_of(text, pos) }
+          routes[#routes + 1] =
+            { method = method, path = path, file = vim.fs.relpath(root, f.path) or f.path, line = line_of(text, pos) }
         end
       end, f.path)
     end
@@ -194,7 +212,11 @@ function M.base_url(root)
     end
   end
   local port
-  if vim.uv.fs_stat(root .. "/pom.xml") or vim.uv.fs_stat(root .. "/build.gradle") or vim.uv.fs_stat(root .. "/build.gradle.kts") then
+  if
+    vim.uv.fs_stat(root .. "/pom.xml")
+    or vim.uv.fs_stat(root .. "/build.gradle")
+    or vim.uv.fs_stat(root .. "/build.gradle.kts")
+  then
     port = port_in({ "src/main/resources/application.properties" }, "server%.port%s*=%s*(%d+)")
       or port_in({ "src/main/resources/application.yml", "src/main/resources/application.yaml" }, "\n%s*port:%s*(%d+)")
       or "8080"
@@ -204,7 +226,16 @@ function M.base_url(root)
     port = port_in({ "main.go", "cmd/main.go", "cmd/server/main.go", "cmd/api/main.go" }, '"[%w%.]*:(%d+)"') or "8080"
   else
     port = port_in({ ".env" }, "PORT%s*=%s*(%d+)")
-      or port_in({ "src/index.ts", "src/main.ts", "src/server.ts", "src/app.ts", "index.js", "server.js", "app.js", "src/index.js" }, "listen%s*%(%s*[{%s%w:]*(%d%d%d%d)")
+      or port_in({
+        "src/index.ts",
+        "src/main.ts",
+        "src/server.ts",
+        "src/app.ts",
+        "index.js",
+        "server.js",
+        "app.js",
+        "src/index.js",
+      }, "listen%s*%(%s*[{%s%w:]*(%d%d%d%d)")
       or port_in({ "src/index.ts", "src/main.ts", "src/server.ts", "index.js", "server.js" }, "PORT[^\n]-(%d%d%d%d)")
       or "3000"
   end
@@ -231,7 +262,11 @@ function M.generate()
   local root = M.root()
   local routes = M.scan(root)
   if #routes == 0 then
-    vim.notify("Nenhuma rota encontrada em " .. vim.fn.fnamemodify(root, ":~"), vim.log.levels.WARN, { title = "Requisições" })
+    vim.notify(
+      "Nenhuma rota encontrada em " .. vim.fn.fnamemodify(root, ":~"),
+      vim.log.levels.WARN,
+      { title = "Requisições" }
+    )
     return
   end
   local dir = root .. "/http"
@@ -251,7 +286,11 @@ function M.generate()
     end
   end
   if added == 0 then
-    vim.notify("Nenhuma rota nova (" .. #routes .. " já na coleção)", vim.log.levels.INFO, { title = "Requisições" })
+    vim.notify(
+      "Nenhuma rota nova (" .. #routes .. " já na coleção)",
+      vim.log.levels.INFO,
+      { title = "Requisições" }
+    )
   else
     local f = assert(io.open(file, "a"))
     if existing ~= "" and not existing:match("\n\n$") then
@@ -259,7 +298,11 @@ function M.generate()
     end
     f:write(table.concat(lines, "\n") .. "\n")
     f:close()
-    vim.notify(("%d rota(s) adicionada(s) em http/api.http"):format(added), vim.log.levels.INFO, { title = "Requisições" })
+    vim.notify(
+      ("%d rota(s) adicionada(s) em http/api.http"):format(added),
+      vim.log.levels.INFO,
+      { title = "Requisições" }
+    )
   end
   vim.cmd.edit(vim.fn.fnameescape(file))
   vim.cmd.checktime()

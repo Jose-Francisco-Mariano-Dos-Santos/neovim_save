@@ -131,14 +131,19 @@ end
 ---------------------------------------------------------------
 --- comando remoto que roda `script` (qualquer tamanho/aspas) num arquivo temporário
 function M.remote_cmd(script)
-  return ('f=$(mktemp) && echo %s | base64 -d > "$f" && bash "$f"; rc=$?; rm -f "$f"; exit $rc'):format(vim.base64.encode(script))
+  return ('f=$(mktemp) && echo %s | base64 -d > "$f" && bash "$f"; rc=$?; rm -f "$f"; exit $rc'):format(
+    vim.base64.encode(script)
+  )
 end
 
 --- Abre um terminal com `cmd` (lista) e chama on_exit(código) ao terminar
 function M.terminal(cmd, title, on_exit)
   local buf
   if _G.Snacks and Snacks.terminal then
-    local t = Snacks.terminal.open(cmd, { auto_close = false, win = { position = "float", width = 0.9, height = 0.85, title = " " .. title .. " " } })
+    local t = Snacks.terminal.open(
+      cmd,
+      { auto_close = false, win = { position = "float", width = 0.9, height = 0.85, title = " " .. title .. " " } }
+    )
     buf = t and t.buf
   else
     vim.cmd.tabnew()
@@ -163,7 +168,8 @@ end
 --- Roda um script no servidor (bash, via ssh) ou local (server=nil) num terminal.
 --- Local: bash/sh no Linux/macOS, PowerShell no Windows (admin = janela elevada).
 function M.run_script(server, script, title, on_exit, admin)
-  local cmd = server and vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(script) }) or O.script_cmd(script, admin)
+  local cmd = server and vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(script) })
+    or O.script_cmd(script, admin)
   M.terminal(cmd, title .. where(server), on_exit)
 end
 
@@ -314,7 +320,10 @@ local function firewall_script(f, ports)
       "# menos o SSH. Trocar por ufw costuma conflitar; aqui só liberamos as portas.",
     })
     for _, p in ipairs(ports) do
-      lines[#lines + 1] = ("sudo iptables -C INPUT -p tcp --dport %d -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(p, p)
+      lines[#lines + 1] = ("sudo iptables -C INPUT -p tcp --dport %d -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(
+        p,
+        p
+      )
     end
     vim.list_extend(lines, { "sudo netfilter-persistent save", "sudo iptables -S INPUT" })
   else
@@ -352,8 +361,9 @@ local function user_script(f, name)
     'sudo chmod 600 "$H/.ssh/authorized_keys"',
     'echo "pronto: $U (grupo $G)"',
   }, "\n")
-  -- como root não precisa (e às vezes nem existe) sudo
-  return (f.root and script:gsub("sudo ", "") or script)
+  -- como root não precisa (e às vezes nem existe) sudo: vira um "sudo" que só
+  -- executa o comando (tirar a palavra do texto quebraria "getent group sudo")
+  return f.root and ('sudo() { "$@"; }\n' .. script) or script
 end
 
 local harden_script = [[
@@ -433,7 +443,10 @@ end
 --- Troca o usuário salvo do servidor (servers.json)
 local function set_server_user(server, user)
   if server.from_ssh_config then
-    return notify(("Este servidor vem do ~/.ssh/config: troque 'User %s' lá (Host %s)"):format(user, server.name), vim.log.levels.WARN)
+    return notify(
+      ("Este servidor vem do ~/.ssh/config: troque 'User %s' lá (Host %s)"):format(user, server.name),
+      vim.log.levels.WARN
+    )
   end
   local data = S.load()
   for _, s in ipairs(data.servers) do
@@ -474,12 +487,18 @@ function M.prepare(server)
                 local test = vim.tbl_extend("force", srv, { user = name, alias = nil })
                 S.run(test, "sudo -n true && echo ok", function(ok)
                   if not ok then
-                    return notify("Usuário criado, mas o login como " .. name .. " falhou — confira antes de endurecer o SSH", vim.log.levels.WARN)
+                    return notify(
+                      "Usuário criado, mas o login como " .. name .. " falhou — confira antes de endurecer o SSH",
+                      vim.log.levels.WARN
+                    )
                   end
-                  ask_yes(("Login como %s funcionou. Usar %s neste servidor daqui para frente?"):format(name, name), function()
-                    set_server_user(srv, name)
-                    again()
-                  end)
+                  ask_yes(
+                    ("Login como %s funcionou. Usar %s neste servidor daqui para frente?"):format(name, name),
+                    function()
+                      set_server_user(srv, name)
+                      again()
+                    end
+                  )
                 end)
               end)
             end)
@@ -493,7 +512,11 @@ function M.prepare(server)
                 "# Faça o passo 1 primeiro",
                 "",
                 "Este passo desliga o login de **root** e por **senha**.",
-                "Hoje você entra como `" .. (f.user or "?") .. "`" .. (f.root and " (root)" or " sem sudo sem senha") .. ",",
+                "Hoje você entra como `"
+                  .. (f.user or "?")
+                  .. "`"
+                  .. (f.root and " (root)" or " sem sudo sem senha")
+                  .. ",",
                 "então ficaria **trancado para fora** do servidor.",
                 "",
                 "1. Rode o passo 1 (cria um usuário com sudo e copia a sua chave).",
@@ -505,7 +528,11 @@ function M.prepare(server)
               finished("Endurecer SSH")(code)
               -- confirma que ainda dá para entrar (conexão nova)
               S.run(srv, "true", function(ok)
-                notify(ok and "Nova conexão SSH testada: ok" or "ATENÇÃO: nova conexão SSH falhou — não feche o terminal aberto e reverta /etc/ssh/sshd_config.d/00-endurecer.conf", ok and vim.log.levels.INFO or vim.log.levels.ERROR)
+                notify(
+                  ok and "Nova conexão SSH testada: ok"
+                    or "ATENÇÃO: nova conexão SSH falhou — não feche o terminal aberto e reverta /etc/ssh/sshd_config.d/00-endurecer.conf",
+                  ok and vim.log.levels.INFO or vim.log.levels.ERROR
+                )
                 again()
               end)
             end, { "Mantém esta conexão aberta; no fim testa uma conexão nova automaticamente." })
@@ -524,7 +551,8 @@ function M.prepare(server)
               end
               local note = { "Portas: " .. table.concat(ports, ", ") }
               if f.oci then
-                note[#note + 1] = "Oracle Cloud: libere também na Security List (menu do servidor → Oracle Cloud: abrir portas)."
+                note[#note + 1] =
+                  "Oracle Cloud: libere também na Security List (menu do servidor → Oracle Cloud: abrir portas)."
               end
               M.confirm_run(srv, "Firewall", firewall_script(f, ports), finished("Firewall", again), note)
             end)
@@ -544,10 +572,27 @@ function M.prepare(server)
         },
       }
       if f.oci then
-        steps[#steps + 1] = { "   Oracle Cloud: abrir portas na Security List", function() M.oci_ports(srv) end }
+        steps[#steps + 1] = {
+          "   Oracle Cloud: abrir portas na Security List",
+          function()
+            M.oci_ports(srv)
+          end,
+        }
       end
-      steps[#steps + 1] = { "   Stack de containers (Postgres, Redis, proxy/HTTPS)", function() M.stack_menu(srv) end }
-      local title = ("%s · %s %s %s · usuário %s%s"):format(srv.name, f.id or "?", f.ver or "", f.arch or "", f.user or "?", f.oci and " · Oracle Cloud" or "")
+      steps[#steps + 1] = {
+        "   Stack de containers (Postgres, Redis, proxy/HTTPS)",
+        function()
+          M.stack_menu(srv)
+        end,
+      }
+      local title = ("%s · %s %s %s · usuário %s%s"):format(
+        srv.name,
+        f.id or "?",
+        f.ver or "",
+        f.arch or "",
+        f.user or "?",
+        f.oci and " · Oracle Cloud" or ""
+      )
       select(steps, title, function(s)
         return s[1]
       end, function(s)
@@ -637,14 +682,18 @@ function M.stack_files(st, apps)
       vim.list_extend(cf, { "{", "\temail " .. st.email, "}", "" })
     end
     for _, s in ipairs(sites) do
-      vim.list_extend(cf, { s.domain .. " {", "\tencode gzip zstd", ("\treverse_proxy 127.0.0.1:%d"):format(s.port), "}", "" })
+      vim.list_extend(
+        cf,
+        { s.domain .. " {", "\tencode gzip zstd", ("\treverse_proxy 127.0.0.1:%d"):format(s.port), "}", "" }
+      )
     end
     if #sites == 0 then
       cf[#cf + 1] = "# (nenhum site publicado ainda)"
     end
     files["Caddyfile"] = table.concat(cf, "\n")
   elseif st.proxy == "nginx" then
-    svc([[
+    svc(
+      [[
   nginx:
     image: nginx:alpine
     restart: unless-stopped
@@ -661,7 +710,8 @@ function M.stack_files(st, apps)
     volumes:
       - ./certbot/www:/var/www/certbot
       - ./certbot/conf:/etc/letsencrypt
-    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done']])
+    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done']]
+    )
     local proxy_headers = table.concat({
       "        proxy_set_header Host $host;",
       "        proxy_set_header X-Real-IP $remote_addr;",
@@ -722,7 +772,7 @@ function M.stack_files(st, apps)
     if d.mode ~= "systemd" then
       local p = d.publish or {}
       local bind = p.mode == "ip" and ("0.0.0.0:%d"):format(p.public_port or d.port) or ("127.0.0.1:%d"):format(d.port)
-      local env = { ("PORT: \"%d\""):format(d.port) }
+      local env = { ('PORT: "%d"'):format(d.port) }
       if st.postgres then
         vim.list_extend(env, {
           "DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD}@postgres:5432/app",
@@ -748,9 +798,12 @@ function M.stack_files(st, apps)
         "    restart: unless-stopped",
         "    env_file: ../apps/" .. d.name .. "/.env   # variáveis de produção (fica só no servidor)",
         "    environment:",
-        table.concat(vim.tbl_map(function(e)
-          return "      " .. e
-        end, env), "\n"),
+        table.concat(
+          vim.tbl_map(function(e)
+            return "      " .. e
+          end, env),
+          "\n"
+        ),
         "    ports:",
         ('      - "%s:%d"'):format(bind, d.port),
       }
@@ -834,9 +887,9 @@ function M.stack_script(st, apps, opts)
       "# libera as portas públicas no firewall do servidor (ufw, firewalld ou iptables da Oracle)",
       "abrir() {",
       "  if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then sudo ufw allow \"$1/tcp\"",
-      "  elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --add-port=\"$1/tcp\" && sudo firewall-cmd -q --reload",
+      '  elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --add-port="$1/tcp" && sudo firewall-cmd -q --reload',
       "  elif [ -f /etc/iptables/rules.v4 ]; then",
-      "    sudo iptables -C INPUT -p tcp --dport \"$1\" -j ACCEPT 2>/dev/null || { sudo iptables -I INPUT 1 -p tcp --dport \"$1\" -m conntrack --ctstate NEW -j ACCEPT; sudo netfilter-persistent save; }",
+      '    sudo iptables -C INPUT -p tcp --dport "$1" -j ACCEPT 2>/dev/null || { sudo iptables -I INPUT 1 -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT; sudo netfilter-persistent save; }',
       "  fi",
       "}",
     })
@@ -862,12 +915,17 @@ function M.stack_script(st, apps, opts)
   out[#out + 1] = "$DC up -d --remove-orphans" .. build
   if st.proxy == "nginx" and #sites > 0 then
     vim.list_extend(out, {
-      "for d in " .. table.concat(vim.tbl_map(function(s)
-        return s.domain
-      end, sites), " ") .. "; do",
+      "for d in " .. table.concat(
+        vim.tbl_map(function(s)
+          return s.domain
+        end, sites),
+        " "
+      ) .. "; do",
       '  if [ ! -f "certbot/conf/live/$d/fullchain.pem" ]; then',
       '    echo "certificado para $d..."',
-      '    $DC run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d "$d" ' .. (st.email ~= "" and ("--email " .. sh(st.email)) or "--register-unsafely-without-email") .. ' --agree-tos --no-eff-email -n \\',
+      '    $DC run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d "$d" '
+        .. ((st.email or "") ~= "" and ("--email " .. sh(st.email)) or "--register-unsafely-without-email")
+        .. " --agree-tos --no-eff-email -n \\",
       '      && cp "nginx-src/$d.https.conf" "nginx/$d.conf"',
       "  fi",
       "done",
@@ -893,19 +951,24 @@ local function choose_proxy(st, cb)
   if st.proxy then
     return cb()
   end
-  select({
-    { "caddy", "Caddy — HTTPS automático, config mínima (recomendado)" },
-    { "nginx", "Nginx + certbot — o mais conhecido" },
-  }, "Proxy com HTTPS para este servidor", function(x)
-    return x[2]
-  end, function(x)
-    st.proxy = x[1]
-    input("E-mail para os avisos do Let's Encrypt (Enter = nenhum): ", st.email or "", function(email)
-      st.email = email
-      save_stack(st)
-      cb()
-    end)
-  end)
+  select(
+    {
+      { "caddy", "Caddy — HTTPS automático, config mínima (recomendado)" },
+      { "nginx", "Nginx + certbot — o mais conhecido" },
+    },
+    "Proxy com HTTPS para este servidor",
+    function(x)
+      return x[2]
+    end,
+    function(x)
+      st.proxy = x[1]
+      input("E-mail para os avisos do Let's Encrypt (Enter = nenhum): ", st.email or "", function(email)
+        st.email = email
+        save_stack(st)
+        cb()
+      end)
+    end
+  )
 end
 
 local cf_explain = {
@@ -930,67 +993,110 @@ function M.stack_menu(server)
       return b and "[x] " or "[ ] "
     end
     local items = {
-      { on(st.postgres) .. "Postgres 16 (127.0.0.1:5432, senha gerada no servidor)", function()
-        st.postgres = not st.postgres
-        save_stack(st)
-        M.stack_menu(srv)
-      end },
-      { on(st.redis) .. "Redis 7 (127.0.0.1:6379, com senha)", function()
-        st.redis = not st.redis
-        save_stack(st)
-        M.stack_menu(srv)
-      end },
-      { "Proxy/HTTPS: " .. (st.proxy or "nenhum") .. " (trocar)", function()
-        st.proxy = nil
-        select({ { "caddy", "Caddy (HTTPS automático)" }, { "nginx", "Nginx + certbot" }, { false, "Nenhum" } }, "Proxy", function(x)
-          return x[2]
-        end, function(x)
-          st.proxy = x[1] or nil
+      {
+        on(st.postgres) .. "Postgres 16 (127.0.0.1:5432, senha gerada no servidor)",
+        function()
+          st.postgres = not st.postgres
           save_stack(st)
           M.stack_menu(srv)
-        end)
-      end },
-      { "E-mail do Let's Encrypt: " .. ((st.email or "") ~= "" and st.email or "(nenhum)"), function()
-        input("E-mail: ", st.email or "", function(v)
-          st.email = v
+        end,
+      },
+      {
+        on(st.redis) .. "Redis 7 (127.0.0.1:6379, com senha)",
+        function()
+          st.redis = not st.redis
           save_stack(st)
           M.stack_menu(srv)
-        end)
-      end },
-      { on(st.cloudflared) .. "Cloudflare Tunnel (publicar sem abrir portas)", function()
-        if st.cloudflared then
-          st.cloudflared = false
-          save_stack(st)
-          return M.stack_menu(srv)
-        end
-        M.explain("Cloudflare Tunnel", cf_explain)
-        input("Token do túnel (Enter = cancelar): ", "", function(token)
-          if token == "" then
-            return
+        end,
+      },
+      {
+        "Proxy/HTTPS: " .. (st.proxy or "nenhum") .. " (trocar)",
+        function()
+          st.proxy = nil
+          select(
+            { { "caddy", "Caddy (HTTPS automático)" }, { "nginx", "Nginx + certbot" }, { false, "Nenhum" } },
+            "Proxy",
+            function(x)
+              return x[2]
+            end,
+            function(x)
+              st.proxy = x[1] or nil
+              save_stack(st)
+              M.stack_menu(srv)
+            end
+          )
+        end,
+      },
+      {
+        "E-mail do Let's Encrypt: " .. ((st.email or "") ~= "" and st.email or "(nenhum)"),
+        function()
+          input("E-mail: ", st.email or "", function(v)
+            st.email = v
+            save_stack(st)
+            M.stack_menu(srv)
+          end)
+        end,
+      },
+      {
+        on(st.cloudflared) .. "Cloudflare Tunnel (publicar sem abrir portas)",
+        function()
+          if st.cloudflared then
+            st.cloudflared = false
+            save_stack(st)
+            return M.stack_menu(srv)
           end
-          st.cloudflared = true
-          save_stack(st)
-          M.apply_stack(srv, { cf_token = token })
-        end)
-      end },
-      { "▶ Aplicar (gravar configs e subir os containers)", function()
-        M.apply_stack(srv)
-      end },
-      { "Status dos containers", function()
-        M.run_script(srv, 'cd ~/stack && { docker compose ps 2>/dev/null || sudo docker compose ps; }; echo; df -h / | tail -1', "docker compose ps")
-      end },
-      { "Logs ao vivo (todos)", function()
-        M.run_script(srv, 'cd ~/stack && { docker compose logs -f --tail 100 2>/dev/null || sudo docker compose logs -f --tail 100; }', "logs")
-      end },
-      { "Ver senhas (~/stack/.env)", function()
-        M.run_script(srv, "cat ~/stack/.env; echo; read -rp 'Enter para fechar'", ".env")
-      end },
+          M.explain("Cloudflare Tunnel", cf_explain)
+          input("Token do túnel (Enter = cancelar): ", "", function(token)
+            if token == "" then
+              return
+            end
+            st.cloudflared = true
+            save_stack(st)
+            M.apply_stack(srv, { cf_token = token })
+          end)
+        end,
+      },
+      {
+        "▶ Aplicar (gravar configs e subir os containers)",
+        function()
+          M.apply_stack(srv)
+        end,
+      },
+      {
+        "Status dos containers",
+        function()
+          M.run_script(
+            srv,
+            "cd ~/stack && { docker compose ps 2>/dev/null || sudo docker compose ps; }; echo; df -h / | tail -1",
+            "docker compose ps"
+          )
+        end,
+      },
+      {
+        "Logs ao vivo (todos)",
+        function()
+          M.run_script(
+            srv,
+            "cd ~/stack && { docker compose logs -f --tail 100 2>/dev/null || sudo docker compose logs -f --tail 100; }",
+            "logs"
+          )
+        end,
+      },
+      {
+        "Ver senhas (~/stack/.env)",
+        function()
+          M.run_script(srv, "cat ~/stack/.env; echo; read -rp 'Enter para fechar'", ".env")
+        end,
+      },
     }
     local apps = deploys_of(srv.name)
     for _, d in ipairs(apps) do
-      items[#items + 1] = { ("  app %s → %s"):format(d.name, M.url(d, srv)), function()
-        M.deploy_menu(d)
-      end }
+      items[#items + 1] = {
+        ("  app %s → %s"):format(d.name, M.url(d, srv)),
+        function()
+          M.deploy_menu(d)
+        end,
+      }
     end
     select(items, "Stack · " .. srv.name, function(x)
       return x[1]
@@ -1006,8 +1112,10 @@ end
 local function project_root()
   local file = api.nvim_buf_get_name(0)
   local start = file ~= "" and file or vim.fn.getcwd()
-  return vim.fs.root(start, { "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "Cargo.toml", "Dockerfile", ".git" })
-    or vim.fn.getcwd()
+  return vim.fs.root(
+    start,
+    { "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "Cargo.toml", "Dockerfile", ".git" }
+  ) or vim.fn.getcwd()
 end
 
 local function project_kind(dir)
@@ -1093,7 +1201,10 @@ local function ensure_dockerfile(d, cb)
   end
   local kind = project_kind(d.dir)
   if not kind then
-    notify("Sem Dockerfile e tipo de projeto não reconhecido: crie um Dockerfile (há modelos em templates/docker)", vim.log.levels.WARN)
+    notify(
+      "Sem Dockerfile e tipo de projeto não reconhecido: crie um Dockerfile (há modelos em templates/docker)",
+      vim.log.levels.WARN
+    )
     return
   end
   ask_yes(("O projeto não tem Dockerfile. Criar um para %s?"):format(kind), function()
@@ -1152,62 +1263,70 @@ end
 --- Pergunta como publicar → cb(publish)
 local function choose_publish(d, server, cb)
   local st = stack_of(server.name)
-  select({
-    { "dominio", "Domínio próprio + HTTPS (ex: api.meusite.com.br)" },
-    { "sslip", "Sem domínio, com HTTPS grátis (nome.IP.sslip.io)" },
-    { "cloudflare", "Cloudflare Tunnel (sem abrir portas no servidor)" },
-    { "ip", "IP:porta do servidor (http://IP:porta, sem HTTPS — teste rápido)" },
-    { "privado", "Privado (só por túnel SSH, <leader>kt)" },
-  }, "Como publicar " .. d.name .. "?", function(x)
-    return x[2]
-  end, function(x)
-    local mode = x[1]
-    if mode == "dominio" then
-      input("Domínio: ", (d.publish or {}).domain or "", function(domain)
-        if domain == "" then
-          return
-        end
-        choose_proxy(st, function()
-          check_dns(domain, server, function()
-            cb({ mode = mode, domain = domain })
+  select(
+    {
+      { "dominio", "Domínio próprio + HTTPS (ex: api.meusite.com.br)" },
+      { "sslip", "Sem domínio, com HTTPS grátis (nome.IP.sslip.io)" },
+      { "cloudflare", "Cloudflare Tunnel (sem abrir portas no servidor)" },
+      { "ip", "IP:porta do servidor (http://IP:porta, sem HTTPS — teste rápido)" },
+      { "privado", "Privado (só por túnel SSH, <leader>kt)" },
+    },
+    "Como publicar " .. d.name .. "?",
+    function(x)
+      return x[2]
+    end,
+    function(x)
+      local mode = x[1]
+      if mode == "dominio" then
+        input("Domínio: ", (d.publish or {}).domain or "", function(domain)
+          if domain == "" then
+            return
+          end
+          choose_proxy(st, function()
+            check_dns(domain, server, function()
+              cb({ mode = mode, domain = domain })
+            end)
           end)
         end)
-      end)
-    elseif mode == "sslip" then
-      local domain = sslip(d.name, server)
-      if not domain then
-        return notify("sslip.io precisa do IP do servidor no campo host (hoje: " .. tostring(server.host) .. ")", vim.log.levels.ERROR)
-      end
-      choose_proxy(st, function()
-        cb({ mode = mode, domain = domain })
-      end)
-    elseif mode == "cloudflare" then
-      local done = function()
-        input("Hostname que você vai criar no painel (opcional, só para mostrar): ", "", function(h)
-          cb({ mode = mode, domain = h ~= "" and h or nil })
-        end)
-      end
-      if st.cloudflared then
-        return done()
-      end
-      M.explain("Cloudflare Tunnel", cf_explain)
-      input("Token do túnel (Enter = cancelar): ", "", function(token)
-        if token == "" then
-          return
+      elseif mode == "sslip" then
+        local domain = sslip(d.name, server)
+        if not domain then
+          return notify(
+            "sslip.io precisa do IP do servidor no campo host (hoje: " .. tostring(server.host) .. ")",
+            vim.log.levels.ERROR
+          )
         end
-        st.cloudflared = true
-        save_stack(st)
-        M._cf_token = token -- vai no próximo deploy/aplicar
-        done()
-      end)
-    elseif mode == "ip" then
-      input("Porta pública: ", tostring(d.port), function(p)
-        cb({ mode = mode, public_port = tonumber(p) or d.port })
-      end)
-    else
-      cb({ mode = mode })
+        choose_proxy(st, function()
+          cb({ mode = mode, domain = domain })
+        end)
+      elseif mode == "cloudflare" then
+        local done = function()
+          input("Hostname que você vai criar no painel (opcional, só para mostrar): ", "", function(h)
+            cb({ mode = mode, domain = h ~= "" and h or nil })
+          end)
+        end
+        if st.cloudflared then
+          return done()
+        end
+        M.explain("Cloudflare Tunnel", cf_explain)
+        input("Token do túnel (Enter = cancelar): ", "", function(token)
+          if token == "" then
+            return
+          end
+          st.cloudflared = true
+          save_stack(st)
+          M._cf_token = token -- vai no próximo deploy/aplicar
+          done()
+        end)
+      elseif mode == "ip" then
+        input("Porta pública: ", tostring(d.port), function(p)
+          cb({ mode = mode, public_port = tonumber(p) or d.port })
+        end)
+      else
+        cb({ mode = mode })
+      end
     end
-  end)
+  )
 end
 
 local EXCLUDES = { ".git", "node_modules", "target", "build", "dist", ".env", ".venv", "__pycache__", ".cache" }
@@ -1225,7 +1344,9 @@ function M.upload(d, server, cb)
       return fail(err)
     end
     if O.has("rsync") and not O.is_win then
-      local base = S.ssh_base(server)
+      -- BatchMode: sem pedir senha/confirmação escondido em segundo plano
+      -- (sem chave, falha na hora com a mensagem do ssh)
+      local base = S.ssh_base(server, { batch = true })
       local target = table.remove(base)
       table.remove(base, 1)
       local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
@@ -1234,15 +1355,23 @@ function M.upload(d, server, cb)
         vim.list_extend(args, { "--exclude", x })
       end
       vim.list_extend(args, { "-e", e, d.dir .. "/", ("%s:%s/"):format(target, dest) })
-      return vim.system(args, { text = true }, vim.schedule_wrap(function(res)
-        cb(res.code == 0, res.stderr)
-      end))
+      return vim.system(
+        args,
+        { text = true },
+        vim.schedule_wrap(function(res)
+          cb(res.code == 0, res.stderr)
+        end)
+      )
     end
     -- tar | ssh: o tar.exe já vem no Windows 10+; aqui o "cano" é feito em Lua
     local remote = ("cd %s && find . -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} + && tar -xzf -"):format(dest)
-    local ssh = vim.system(vim.list_extend(S.ssh_base(server, { batch = true }), { remote }), { stdin = true }, vim.schedule_wrap(function(res)
-      cb(res.code == 0, res.stderr)
-    end))
+    local ssh = vim.system(
+      vim.list_extend(S.ssh_base(server, { batch = true }), { remote }),
+      { stdin = true },
+      vim.schedule_wrap(function(res)
+        cb(res.code == 0, res.stderr)
+      end)
+    )
     local args = { "tar", "-czf", "-" }
     for _, x in ipairs(EXCLUDES) do
       args[#args + 1] = "--exclude=" .. x
@@ -1270,10 +1399,13 @@ end
 
 local function systemd_script(d)
   local exec = (d.exec or ""):gsub("'", [['"'"']])
+  -- o heredoc abaixo não tem aspas (precisa expandir $N/$D/$U): escapa $, ` e \
+  -- do comando para ele chegar intacto (ex: --port $PORT); % é especial no systemd
+  exec = exec:gsub("[\\$`]", "\\%0"):gsub("%%", "%%%%")
   return table.concat({
     "set -e",
     ("N=%s; D=$HOME/apps/%s; U=$(id -un)"):format(d.name, d.name),
-    "touch \"$D/.env\"",
+    'touch "$D/.env"',
     "sudo tee /etc/systemd/system/$N.service >/dev/null <<EOF",
     "[Unit]",
     "Description=$N (deploy pelo Neovim)",
@@ -1305,7 +1437,10 @@ function M.deploy(d)
     return notify("Servidor " .. d.server .. " não está mais na lista", vim.log.levels.ERROR)
   end
   if not O.has("rsync") and not O.has("tar") then
-    return notify("Para enviar o código é preciso rsync ou tar neste PC (DevCheck → Servidores e rede)", vim.log.levels.ERROR)
+    return notify(
+      "Para enviar o código é preciso rsync ou tar neste PC (DevCheck → Servidores e rede)",
+      vim.log.levels.ERROR
+    )
   end
   local function go()
     local st = stack_of(server.name)
@@ -1323,9 +1458,14 @@ function M.deploy(d)
       script = remote,
       note = {
         "Deploy de " .. d.name .. " → " .. M.url(d, server),
-        ("1) no seu PC: %s de %s para ~/apps/%s"):format((O.has("rsync") and not O.is_win) and "rsync" or "tar | ssh", vim.fn.fnamemodify(d.dir, ":~"), d.name),
+        ("1) no seu PC: %s de %s para ~/apps/%s"):format(
+          (O.has("rsync") and not O.is_win) and "rsync" or "tar | ssh",
+          vim.fn.fnamemodify(d.dir, ":~"),
+          d.name
+        ),
         "   (sem .git, node_modules, target, build, dist, .env — o .env de produção fica no servidor)",
-        "2) no servidor, o script abaixo (editável): " .. (d.mode == "systemd" and "serviço systemd + proxy" or "docker compose up -d --build " .. d.name),
+        "2) no servidor, o script abaixo (editável): "
+          .. (d.mode == "systemd" and "serviço systemd + proxy" or "docker compose up -d --build " .. d.name),
       },
       run = function(text)
         notify(("Enviando %s para %s..."):format(d.name, server.name))
@@ -1333,11 +1473,16 @@ function M.deploy(d)
           if not ok then
             return notify("Falha ao enviar o código:\n" .. tostring(err), vim.log.levels.ERROR)
           end
-          M.run_script(server, text, "deploy " .. d.name, finished("Deploy " .. d.name, function(done)
-            if done and d.publish and d.publish.mode ~= "privado" then
-              notify("No ar: " .. M.url(d, server))
-            end
-          end))
+          M.run_script(
+            server,
+            text,
+            "deploy " .. d.name,
+            finished("Deploy " .. d.name, function(done)
+              if done and d.publish and d.publish.mode ~= "privado" then
+                notify("No ar: " .. M.url(d, server))
+              end
+            end)
+          )
         end)
       end,
     })
@@ -1358,35 +1503,46 @@ local function new_deploy(dir)
       return notify("Nome inválido: use letras minúsculas, números e -", vim.log.levels.ERROR)
     end
     S.pick_server(function(server)
-      select({
-        { "docker", "Container (recomendado): nada instalado no servidor além do Docker" },
-        { "systemd", "Serviço systemd: roda direto no servidor (precisa do runtime lá)" },
-      }, "Como rodar " .. name .. "?", function(x)
-        return x[2]
-      end, function(m)
-        input("Porta em que a app escuta: ", tostring(port), function(p)
-          local d = { name = name, server = server.name, dir = dir, mode = m[1], port = tonumber(p) or port, kind = kind }
-          local function finish()
-            choose_publish(d, server, function(publish)
-              d.publish = publish
-              save_deploy(d)
-              notify(("Deploy de %s salvo → %s"):format(name, M.url(d, server)))
-              ask_yes("Fazer o primeiro deploy agora?", function()
-                M.deploy(d)
+      select(
+        {
+          { "docker", "Container (recomendado): nada instalado no servidor além do Docker" },
+          { "systemd", "Serviço systemd: roda direto no servidor (precisa do runtime lá)" },
+        },
+        "Como rodar " .. name .. "?",
+        function(x)
+          return x[2]
+        end,
+        function(m)
+          input("Porta em que a app escuta: ", tostring(port), function(p)
+            local d =
+              { name = name, server = server.name, dir = dir, mode = m[1], port = tonumber(p) or port, kind = kind }
+            local function finish()
+              choose_publish(d, server, function(publish)
+                d.publish = publish
+                save_deploy(d)
+                notify(("Deploy de %s salvo → %s"):format(name, M.url(d, server)))
+                ask_yes("Fazer o primeiro deploy agora?", function()
+                  M.deploy(d)
+                end)
               end)
-            end)
-          end
-          if m[1] == "systemd" then
-            local exec = ({ node = "npm start", maven = "java -jar target/*.jar", gradle = "java -jar build/libs/*.jar", go = "./" .. name })[kind] or ""
-            input("Comando para iniciar (no servidor, dentro de ~/apps/" .. name .. "): ", exec, function(e)
-              d.exec = e
+            end
+            if m[1] == "systemd" then
+              local exec = ({
+                node = "npm start",
+                maven = "java -jar target/*.jar",
+                gradle = "java -jar build/libs/*.jar",
+                go = "./" .. name,
+              })[kind] or ""
+              input("Comando para iniciar (no servidor, dentro de ~/apps/" .. name .. "): ", exec, function(e)
+                d.exec = e
+                finish()
+              end)
+            else
               finish()
-            end)
-          else
-            finish()
-          end
-        end)
-      end)
+            end
+          end)
+        end
+      )
     end)
   end)
 end
@@ -1397,8 +1553,8 @@ function M.remove_script(d, wipe)
   local out = { "N=" .. sh(d.name) }
   if d.mode == "systemd" then
     vim.list_extend(out, {
-      "sudo systemctl disable --now \"$N\" 2>/dev/null || true",
-      "sudo rm -f \"/etc/systemd/system/$N.service\"",
+      'sudo systemctl disable --now "$N" 2>/dev/null || true',
+      'sudo rm -f "/etc/systemd/system/$N.service"',
       "sudo systemctl daemon-reload",
     })
   else
@@ -1427,9 +1583,9 @@ function M.remove_script(d, wipe)
       "# fecha a porta pública que só esta app usava",
       "P=" .. port,
       "if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then sudo ufw delete allow \"$P/tcp\" || true",
-      "elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --remove-port=\"$P/tcp\" && sudo firewall-cmd -q --reload",
+      'elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --remove-port="$P/tcp" && sudo firewall-cmd -q --reload',
       "elif [ -f /etc/iptables/rules.v4 ]; then",
-      "  sudo iptables -D INPUT -p tcp --dport \"$P\" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && sudo netfilter-persistent save",
+      '  sudo iptables -D INPUT -p tcp --dport "$P" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && sudo netfilter-persistent save',
       "fi",
     })
   end
@@ -1454,35 +1610,52 @@ function M.remove(d, done)
   end
   local function shutdown(wipe)
     local note = {
-      d.mode == "systemd" and "Para e apaga o serviço systemd da app." or "Para e apaga o container da app (o resto do stack continua).",
-      wipe and "APAGA ~/apps/" .. d.name .. " no servidor, inclusive o .env de produção." or "Os arquivos em ~/apps/" .. d.name .. " ficam no servidor.",
+      d.mode == "systemd" and "Para e apaga o serviço systemd da app."
+        or "Para e apaga o container da app (o resto do stack continua).",
+      wipe and "APAGA ~/apps/" .. d.name .. " no servidor, inclusive o .env de produção."
+        or "Os arquivos em ~/apps/" .. d.name .. " ficam no servidor.",
     }
-    M.confirm_run(server, "Desligar " .. d.name, M.remove_script(d, wipe), finished("Desligar " .. d.name, function(ok)
-      if not ok then
-        return
-      end
-      forget()
-      if proxied then
-        ask_yes("Atualizar o proxy do servidor (tirar o endereço de " .. d.name .. ")?", function()
-          M.apply_stack(server)
-        end)
-      end
-    end), note)
+    M.confirm_run(
+      server,
+      "Desligar " .. d.name,
+      M.remove_script(d, wipe),
+      finished("Desligar " .. d.name, function(ok)
+        if not ok then
+          return
+        end
+        forget()
+        if proxied then
+          ask_yes("Atualizar o proxy do servidor (tirar o endereço de " .. d.name .. ")?", function()
+            M.apply_stack(server)
+          end)
+        end
+      end),
+      note
+    )
   end
   local items = {
-    { "Só remover da lista (a app continua rodando no servidor)", function()
-      ask_yes("Remover " .. d.name .. " da lista?", forget, true)
-    end },
+    {
+      "Só remover da lista (a app continua rodando no servidor)",
+      function()
+        ask_yes("Remover " .. d.name .. " da lista?", forget, true)
+      end,
+    },
   }
   if server then
-    table.insert(items, 1, { "Desligar no servidor e remover da lista (mantém os arquivos)", function()
-      shutdown(false)
-    end })
-    items[#items + 1] = { "Desligar e apagar tudo no servidor (~/apps/" .. d.name .. ", inclusive o .env)", function()
-      ask_yes("Apagar ~/apps/" .. d.name .. " em " .. server.name .. "? Não tem volta.", function()
-        shutdown(true)
-      end, true)
-    end }
+    table.insert(items, 1, {
+      "Desligar no servidor e remover da lista (mantém os arquivos)",
+      function()
+        shutdown(false)
+      end,
+    })
+    items[#items + 1] = {
+      "Desligar e apagar tudo no servidor (~/apps/" .. d.name .. ", inclusive o .env)",
+      function()
+        ask_yes("Apagar ~/apps/" .. d.name .. " em " .. server.name .. "? Não tem volta.", function()
+          shutdown(true)
+        end, true)
+      end,
+    }
   end
   select(items, ("Remover %s (%s)"):format(d.name, server and server.name or "servidor não cadastrado"), function(x)
     return x[1]
@@ -1494,40 +1667,97 @@ end
 --- Menu de um deploy salvo
 function M.deploy_menu(d)
   local server = S.server_by_name(d.server)
-  local url = M.url(d, server)
-  local logs = d.mode == "systemd" and ("journalctl -u %s -f -n 200"):format(d.name)
-    or ("cd ~/stack && { docker compose logs -f --tail 200 %s 2>/dev/null || sudo docker compose logs -f --tail 200 %s; }"):format(d.name, d.name)
-  select({
-    { "▶ Deploy agora (enviar código e reiniciar)", function() M.deploy(d) end },
-    { "Logs ao vivo", function() M.run_script(server, logs, "logs " .. d.name) end },
-    { "Abrir no navegador: " .. url, function()
-      if url:match("^https?://") then
-        vim.ui.open(url)
-      else
-        notify(url)
+  if not server then
+    -- sem servidor, logs/.env rodariam NESTE PC: só dá para tirar da lista
+    return select(
+      {
+        {
+          "Remover da lista",
+          function()
+            M.remove(d)
+          end,
+        },
+        {
+          "Cadastrar um servidor chamado " .. d.server,
+          function()
+            S.add_server()
+          end,
+        },
+      },
+      ("%s → %s (servidor não está mais na lista)"):format(d.name, d.server),
+      function(x)
+        return x[1]
+      end,
+      function(x)
+        x[2]()
       end
-    end },
-    { "Mudar forma de publicar", function()
-      choose_publish(d, server, function(publish)
-        d.publish = publish
-        save_deploy(d)
-        ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
-          M.apply_stack(server, { cf_token = M._cf_token })
-          M._cf_token = nil
-        end)
-      end)
-    end },
-    { "Editar .env de produção (no servidor)", function()
-      M.run_script(server, ("${EDITOR:-nano} ~/apps/%s/.env"):format(d.name), ".env " .. d.name)
-    end },
-    { "Remover (só da lista, ou desligando no servidor)", function()
-      M.remove(d)
-    end },
-  }, ("%s → %s (%s)"):format(d.name, d.server, d.mode), function(x)
-    return x[1]
-  end, function(x)
-    x[2]()
-  end)
+    )
+  end
+  local url = M.url(d, server)
+  -- sudo: o usuário criado no "Preparar" não está no grupo que lê o journal
+  local logs = d.mode == "systemd" and ('$([ "$(id -u)" = 0 ] || echo sudo) journalctl -u %s -f -n 200'):format(d.name)
+    or ("cd ~/stack && { docker compose logs -f --tail 200 %s 2>/dev/null || sudo docker compose logs -f --tail 200 %s; }"):format(
+      d.name,
+      d.name
+    )
+  select(
+    {
+      {
+        "▶ Deploy agora (enviar código e reiniciar)",
+        function()
+          M.deploy(d)
+        end,
+      },
+      {
+        "Logs ao vivo",
+        function()
+          M.run_script(server, logs, "logs " .. d.name)
+        end,
+      },
+      {
+        "Abrir no navegador: " .. url,
+        function()
+          if url:match("^https?://") then
+            vim.ui.open(url)
+          else
+            notify(url)
+          end
+        end,
+      },
+      {
+        "Mudar forma de publicar",
+        function()
+          choose_publish(d, server, function(publish)
+            d.publish = publish
+            save_deploy(d)
+            ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
+              M.apply_stack(server, { cf_token = M._cf_token })
+              M._cf_token = nil
+            end)
+          end)
+        end,
+      },
+      {
+        "Editar .env de produção (no servidor)",
+        function()
+          M.run_script(server, ("${EDITOR:-nano} ~/apps/%s/.env"):format(d.name), ".env " .. d.name)
+        end,
+      },
+      {
+        "Remover (só da lista, ou desligando no servidor)",
+        function()
+          M.remove(d)
+        end,
+      },
+    },
+    ("%s → %s (%s)"):format(d.name, d.server, d.mode),
+    function(x)
+      return x[1]
+    end,
+    function(x)
+      x[2]()
+    end
+  )
 end
 
 --- <leader>kw: deploy do projeto atual (cria a configuração na 1ª vez)
@@ -1580,7 +1810,7 @@ local explain_cli = {
   "",
   "## Instalar",
   "- `:DevCheck` → *Servidores e rede* → **oci** (instala pelo gerenciador do seu sistema), ou:",
-  "  - Linux: `bash -c \"$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)\" -- --accept-all-defaults`",
+  '  - Linux: `bash -c "$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults`',
   "  - macOS: `brew install oci-cli`",
   "  - Windows: `winget install -e --id Oracle.OCI-CLI`",
   "",
@@ -1638,29 +1868,37 @@ function M.oci_status(cb)
   if not tenancy then
     return cb(false, "config")
   end
-  vim.system({ "oci", "iam", "availability-domain", "list", "--compartment-id", tenancy, "--output", "json" }, { text = true }, vim.schedule_wrap(function(res)
-    if res.code ~= 0 then
-      return cb(false, "auth", res.stderr)
-    end
-    local ok, data = pcall(vim.json.decode, res.stdout)
-    local ads = {}
-    for _, ad in ipairs(ok and data.data or {}) do
-      ads[#ads + 1] = ad.name
-    end
-    cb(true, tenancy, ads)
-  end))
+  vim.system(
+    { "oci", "iam", "availability-domain", "list", "--compartment-id", tenancy, "--output", "json" },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        return cb(false, "auth", res.stderr)
+      end
+      local ok, data = pcall(vim.json.decode, res.stdout)
+      local ads = {}
+      for _, ad in ipairs(ok and data.data or {}) do
+        ads[#ads + 1] = ad.name
+      end
+      cb(true, tenancy, ads)
+    end)
+  )
 end
 
 local function oci_json(args, cb)
   local cmd = vim.list_extend({ "oci" }, args)
   vim.list_extend(cmd, { "--output", "json" })
-  vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
-    if res.code ~= 0 then
-      return cb(nil, res.stderr ~= "" and res.stderr or res.stdout)
-    end
-    local ok, data = pcall(vim.json.decode, res.stdout ~= "" and res.stdout or "{}")
-    cb(ok and data or nil, not ok and "resposta inválida do oci" or nil)
-  end))
+  vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        return cb(nil, res.stderr ~= "" and res.stderr or res.stdout)
+      end
+      local ok, data = pcall(vim.json.decode, res.stdout ~= "" and res.stdout or "{}")
+      cb(ok and data or nil, not ok and "resposta inválida do oci" or nil)
+    end)
+  )
 end
 
 local function pubkeys()
@@ -1682,7 +1920,11 @@ function M.oci_create()
       lines[#lines + 1] = ""
       vim.list_extend(lines, explain_cli)
       if tenancy == "auth" then
-        table.insert(lines, 1, "> oci CLI encontrado, mas a autenticação falhou: " .. vim.split(tostring(ads or ""), "\n")[1])
+        table.insert(
+          lines,
+          1,
+          "> oci CLI encontrado, mas a autenticação falhou: " .. vim.split(tostring(ads or ""), "\n")[1]
+        )
         table.insert(lines, 2, "")
       end
       for i, l in ipairs(lines) do
@@ -1700,144 +1942,190 @@ function M.oci_create()
       end)
     end
     input("Nome da VPS: ", "vps-oracle", function(name)
-      select({
-        { "VM.Standard.A1.Flex", "Ampere ARM — grátis até 4 núcleos / 24 GB (recomendado)", arm = true },
-        { "VM.Standard.E2.1.Micro", "AMD x86 — 1 núcleo / 1 GB" },
-      }, "Shape (Always Free)", function(x)
-        return x[2]
-      end, function(shape)
-        local function after_shape(ocpus, mem)
-          select({
-            { "Canonical Ubuntu", "24.04", "Ubuntu 24.04 (usuário ubuntu)", "ubuntu" },
-            { "Canonical Ubuntu", "22.04", "Ubuntu 22.04 (usuário ubuntu)", "ubuntu" },
-            { "Oracle Linux", "9", "Oracle Linux 9 (usuário opc)", "opc" },
-          }, "Sistema", function(x)
-            return x[3]
-          end, function(os)
-            notify("Buscando imagem e rede na Oracle...")
-            oci_json({ "network", "subnet", "list", "--compartment-id", tenancy, "--all" }, function(subs, err)
-              if not subs then
-                return notify("oci: " .. tostring(err), vim.log.levels.ERROR)
-              end
-              local public = vim.tbl_filter(function(s)
-                return s["prohibit-public-ip-on-vnic"] == false and s["lifecycle-state"] == "AVAILABLE"
-              end, subs.data or {})
-              if #public == 0 then
-                return M.explain("Falta uma rede pública", {
-                  "# Nenhuma subnet pública encontrada",
-                  "",
-                  "Crie a rede uma vez pelo painel (é grátis):",
-                  "",
-                  "1. ☰ → **Networking → Virtual cloud networks → Start VCN Wizard**.",
-                  "2. **Create VCN with Internet Connectivity** → dê um nome → *Next* → *Create*.",
-                  "3. Volte aqui e rode o assistente de novo.",
-                })
-              end
-              oci_json({
-                "compute", "image", "list", "--compartment-id", tenancy,
-                "--operating-system", os[1], "--operating-system-version", os[2],
-                "--shape", shape[1], "--sort-by", "TIMECREATED", "--sort-order", "DESC", "--limit", "1",
-              }, function(imgs, err2)
-                local image = imgs and imgs.data and imgs.data[1]
-                if not image then
-                  return notify("Imagem não encontrada para " .. os[3] .. " / " .. shape[1] .. ": " .. tostring(err2), vim.log.levels.ERROR)
-                end
-                local function launch(subnet, ad, key)
-                  local cmd = {
-                    "oci compute instance launch",
-                    "  --compartment-id " .. tenancy,
-                    "  --availability-domain " .. O.quote(ad),
-                    "  --display-name " .. O.quote(name),
-                    "  --shape " .. shape[1],
-                  }
-                  if shape.arm then
-                    cmd[#cmd + 1] = "  --shape-config " .. O.quote(vim.json.encode({ ocpus = ocpus, memoryInGBs = mem }))
+      select(
+        {
+          { "VM.Standard.A1.Flex", "Ampere ARM — grátis até 4 núcleos / 24 GB (recomendado)", arm = true },
+          { "VM.Standard.E2.1.Micro", "AMD x86 — 1 núcleo / 1 GB" },
+        },
+        "Shape (Always Free)",
+        function(x)
+          return x[2]
+        end,
+        function(shape)
+          local function after_shape(ocpus, mem)
+            select(
+              {
+                { "Canonical Ubuntu", "24.04", "Ubuntu 24.04 (usuário ubuntu)", "ubuntu" },
+                { "Canonical Ubuntu", "22.04", "Ubuntu 22.04 (usuário ubuntu)", "ubuntu" },
+                { "Oracle Linux", "9", "Oracle Linux 9 (usuário opc)", "opc" },
+              },
+              "Sistema",
+              function(x)
+                return x[3]
+              end,
+              function(os)
+                notify("Buscando imagem e rede na Oracle...")
+                oci_json({ "network", "subnet", "list", "--compartment-id", tenancy, "--all" }, function(subs, err)
+                  if not subs then
+                    return notify("oci: " .. tostring(err), vim.log.levels.ERROR)
                   end
-                  vim.list_extend(cmd, {
-                    "  --image-id " .. image.id,
-                    "  --subnet-id " .. subnet.id,
-                    "  --assign-public-ip true",
-                    "  --ssh-authorized-keys-file " .. O.quote(key),
-                    "  --wait-for-state RUNNING --output json",
-                  })
-                  M.preview({
-                    title = "Criar VPS " .. name,
-                    script = O.join_lines(cmd),
-                    note = {
-                      ("%s · %s · %s"):format(shape[1], os[3], image["display-name"] or ""),
-                      "Subnet: " .. (subnet["display-name"] or subnet.id) .. " · AD: " .. ad,
-                      "Espera a VPS ficar RUNNING (1 a 3 minutos) e salva o servidor na lista.",
-                    },
-                    run = function(text)
-                      notify("Criando " .. name .. " na Oracle (1 a 3 minutos)...")
-                      vim.system(O.shell(O.one_line(text)), { text = true }, vim.schedule_wrap(function(res)
-                        if res.code ~= 0 then
-                          local msg = res.stderr or ""
-                          if msg:find("Out of host capacity") or msg:find("OutOfCapacity") then
-                            msg = "Sem capacidade neste Availability Domain (comum no A1 grátis): tente outro AD, menos OCPUs, ou mais tarde.\n" .. msg
-                          end
-                          return notify(msg, vim.log.levels.ERROR)
-                        end
-                        local okj, out = pcall(vim.json.decode, res.stdout)
-                        local id = okj and out.data and out.data.id
-                        oci_json({ "compute", "instance", "list-vnics", "--instance-id", id }, function(vnics)
-                          local ip = vnics and vnics.data and vnics.data[1] and vnics.data[1]["public-ip"]
-                          if not ip then
-                            return notify("VPS criada, mas sem IP público ainda: veja no painel", vim.log.levels.WARN)
-                          end
-                          local data = S.load()
-                          data.servers[#data.servers + 1] = {
-                            name = name, host = ip, user = os[4], port = 22, key = key:gsub("%.pub$", ""),
-                            oci = { instance = id, subnet = subnet.id },
-                          }
-                          S.save(data)
-                          notify(("VPS %s pronta: %s (usuário %s). O SSH pode levar ~1 min para aceitar conexões."):format(name, ip, os[4]))
-                          ask_yes("Abrir as portas 80/443 na Security List agora?", function()
-                            M.oci_ports(S.server_by_name(name), { 80, 443 })
-                          end)
-                        end)
-                      end))
-                    end,
-                  })
-                end
-                local function pick_key(subnet, ad)
-                  if #keys == 1 then
-                    return launch(subnet, ad, keys[1])
+                  local public = vim.tbl_filter(function(s)
+                    return s["prohibit-public-ip-on-vnic"] == false and s["lifecycle-state"] == "AVAILABLE"
+                  end, subs.data or {})
+                  if #public == 0 then
+                    return M.explain("Falta uma rede pública", {
+                      "# Nenhuma subnet pública encontrada",
+                      "",
+                      "Crie a rede uma vez pelo painel (é grátis):",
+                      "",
+                      "1. ☰ → **Networking → Virtual cloud networks → Start VCN Wizard**.",
+                      "2. **Create VCN with Internet Connectivity** → dê um nome → *Next* → *Create*.",
+                      "3. Volte aqui e rode o assistente de novo.",
+                    })
                   end
-                  select(keys, "Chave SSH pública", function(k)
-                    return vim.fn.fnamemodify(k, ":~")
-                  end, function(k)
-                    launch(subnet, ad, k)
+                  oci_json({
+                    "compute",
+                    "image",
+                    "list",
+                    "--compartment-id",
+                    tenancy,
+                    "--operating-system",
+                    os[1],
+                    "--operating-system-version",
+                    os[2],
+                    "--shape",
+                    shape[1],
+                    "--sort-by",
+                    "TIMECREATED",
+                    "--sort-order",
+                    "DESC",
+                    "--limit",
+                    "1",
+                  }, function(imgs, err2)
+                    local image = imgs and imgs.data and imgs.data[1]
+                    if not image then
+                      return notify(
+                        "Imagem não encontrada para " .. os[3] .. " / " .. shape[1] .. ": " .. tostring(err2),
+                        vim.log.levels.ERROR
+                      )
+                    end
+                    local function launch(subnet, ad, key)
+                      local cmd = {
+                        "oci compute instance launch",
+                        "  --compartment-id " .. tenancy,
+                        "  --availability-domain " .. O.quote(ad),
+                        "  --display-name " .. O.quote(name),
+                        "  --shape " .. shape[1],
+                      }
+                      if shape.arm then
+                        cmd[#cmd + 1] = "  --shape-config "
+                          .. O.quote(vim.json.encode({ ocpus = ocpus, memoryInGBs = mem }))
+                      end
+                      vim.list_extend(cmd, {
+                        "  --image-id " .. image.id,
+                        "  --subnet-id " .. subnet.id,
+                        "  --assign-public-ip true",
+                        "  --ssh-authorized-keys-file " .. O.quote(key),
+                        "  --wait-for-state RUNNING --output json",
+                      })
+                      M.preview({
+                        title = "Criar VPS " .. name,
+                        script = O.join_lines(cmd),
+                        note = {
+                          ("%s · %s · %s"):format(shape[1], os[3], image["display-name"] or ""),
+                          "Subnet: " .. (subnet["display-name"] or subnet.id) .. " · AD: " .. ad,
+                          "Espera a VPS ficar RUNNING (1 a 3 minutos) e salva o servidor na lista.",
+                        },
+                        run = function(text)
+                          notify("Criando " .. name .. " na Oracle (1 a 3 minutos)...")
+                          vim.system(
+                            O.shell(O.one_line(text)),
+                            { text = true },
+                            vim.schedule_wrap(function(res)
+                              if res.code ~= 0 then
+                                local msg = res.stderr or ""
+                                if msg:find("Out of host capacity") or msg:find("OutOfCapacity") then
+                                  msg = "Sem capacidade neste Availability Domain (comum no A1 grátis): tente outro AD, menos OCPUs, ou mais tarde.\n"
+                                    .. msg
+                                end
+                                return notify(msg, vim.log.levels.ERROR)
+                              end
+                              local okj, out = pcall(vim.json.decode, res.stdout)
+                              local id = okj and out.data and out.data.id
+                              oci_json({ "compute", "instance", "list-vnics", "--instance-id", id }, function(vnics)
+                                local ip = vnics and vnics.data and vnics.data[1] and vnics.data[1]["public-ip"]
+                                if not ip then
+                                  return notify(
+                                    "VPS criada, mas sem IP público ainda: veja no painel",
+                                    vim.log.levels.WARN
+                                  )
+                                end
+                                local data = S.load()
+                                data.servers[#data.servers + 1] = {
+                                  name = name,
+                                  host = ip,
+                                  user = os[4],
+                                  port = 22,
+                                  key = key:gsub("%.pub$", ""),
+                                  oci = { instance = id, subnet = subnet.id },
+                                }
+                                S.save(data)
+                                notify(
+                                  ("VPS %s pronta: %s (usuário %s). O SSH pode levar ~1 min para aceitar conexões."):format(
+                                    name,
+                                    ip,
+                                    os[4]
+                                  )
+                                )
+                                ask_yes("Abrir as portas 80/443 na Security List agora?", function()
+                                  M.oci_ports(S.server_by_name(name), { 80, 443 })
+                                end)
+                              end)
+                            end)
+                          )
+                        end,
+                      })
+                    end
+                    local function pick_key(subnet, ad)
+                      if #keys == 1 then
+                        return launch(subnet, ad, keys[1])
+                      end
+                      select(keys, "Chave SSH pública", function(k)
+                        return vim.fn.fnamemodify(k, ":~")
+                      end, function(k)
+                        launch(subnet, ad, k)
+                      end)
+                    end
+                    local function pick_ad(subnet)
+                      if #ads <= 1 then
+                        return pick_key(subnet, ads[1])
+                      end
+                      select(ads, "Availability Domain (se der 'sem capacidade', tente outro)", nil, function(ad)
+                        pick_key(subnet, ad)
+                      end)
+                    end
+                    if #public == 1 then
+                      return pick_ad(public[1])
+                    end
+                    select(public, "Subnet pública", function(s)
+                      return (s["display-name"] or "?") .. " " .. (s["cidr-block"] or "")
+                    end, pick_ad)
                   end)
-                end
-                local function pick_ad(subnet)
-                  if #ads <= 1 then
-                    return pick_key(subnet, ads[1])
-                  end
-                  select(ads, "Availability Domain (se der 'sem capacidade', tente outro)", nil, function(ad)
-                    pick_key(subnet, ad)
-                  end)
-                end
-                if #public == 1 then
-                  return pick_ad(public[1])
-                end
-                select(public, "Subnet pública", function(s)
-                  return (s["display-name"] or "?") .. " " .. (s["cidr-block"] or "")
-                end, pick_ad)
+                end)
+              end
+            )
+          end
+          if shape.arm then
+            input("OCPUs (1 a 4): ", "4", function(o)
+              input("Memória em GB (até 24): ", tostring(math.min(24, (tonumber(o) or 4) * 6)), function(m)
+                after_shape(tonumber(o) or 4, tonumber(m) or 24)
               end)
             end)
-          end)
+          else
+            after_shape()
+          end
         end
-        if shape.arm then
-          input("OCPUs (1 a 4): ", "4", function(o)
-            input("Memória em GB (até 24): ", tostring(math.min(24, (tonumber(o) or 4) * 6)), function(m)
-              after_shape(tonumber(o) or 4, tonumber(m) or 24)
-            end)
-          end)
-        else
-          after_shape()
-        end
-      end)
+      )
     end)
   end)
 end
@@ -1933,13 +2221,27 @@ function M.oci_ports(server, ports)
               vim.fn.writefile({ vim.json.encode(rules) }, file)
               M.preview({
                 title = "Security List · " .. srv.name,
-                script = O.join_lines({ "oci network security-list update --security-list-id " .. sl, "  --ingress-security-rules " .. O.quote("file://" .. file) .. " --force" }),
-                note = { "Adiciona TCP " .. table.concat(added, ", ") .. " de 0.0.0.0/0 (mantém as regras atuais).", "Regras novas em: " .. file },
+                script = O.join_lines({
+                  "oci network security-list update --security-list-id " .. sl,
+                  "  --ingress-security-rules " .. O.quote("file://" .. file) .. " --force",
+                }),
+                note = {
+                  "Adiciona TCP " .. table.concat(added, ", ") .. " de 0.0.0.0/0 (mantém as regras atuais).",
+                  "Regras novas em: " .. file,
+                },
                 run = function(text)
-                  vim.system(O.shell(O.one_line(text)), { text = true }, vim.schedule_wrap(function(r)
-                    os.remove(file)
-                    notify(r.code == 0 and ("Security List: portas %s abertas"):format(table.concat(added, ", ")) or ("oci: " .. (r.stderr or "")), r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
-                  end))
+                  vim.system(
+                    O.shell(O.one_line(text)),
+                    { text = true },
+                    vim.schedule_wrap(function(r)
+                      os.remove(file)
+                      notify(
+                        r.code == 0 and ("Security List: portas %s abertas"):format(table.concat(added, ", "))
+                          or ("oci: " .. (r.stderr or "")),
+                        r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR
+                      )
+                    end)
+                  )
                 end,
               })
             end)
@@ -1949,5 +2251,8 @@ function M.oci_ports(server, ports)
     end)
   end)
 end
+
+-- para testes
+M._user_script, M._systemd_script = user_script, systemd_script
 
 return M

@@ -15,12 +15,24 @@ return {
       { "<leader>Tn", call("templates", "new"), desc = "Novo a partir de Template" },
       { "<leader>Ta", call("templates", "apply"), desc = "Aplicar Template no Buffer" },
       { "<leader>Te", call("templates", "export"), desc = "Exportar Pastas/Arquivos → Template" },
-      { "<leader>To", function() Snacks.explorer({ cwd = require("custom.templates").dir }) end, desc = "Pasta de Templates" },
+      {
+        "<leader>To",
+        function()
+          Snacks.explorer({ cwd = require("custom.templates").dir })
+        end,
+        desc = "Pasta de Templates",
+      },
       -- Snippets personalizados
       { "<leader>Ts", call("snippets", "new"), desc = "Novo Snippet" },
       { "<leader>Ts", call("snippets", "new_from_selection"), mode = "x", desc = "Snippet da Seleção" },
       { "<leader>Tl", call("snippets", "list"), desc = "Listar/Inserir Snippets" },
-      { "<leader>TS", function() Snacks.explorer({ cwd = require("custom.snippets").dir }) end, desc = "Pasta de Snippets" },
+      {
+        "<leader>TS",
+        function()
+          Snacks.explorer({ cwd = require("custom.snippets").dir })
+        end,
+        desc = "Pasta de Snippets",
+      },
       -- Uteis
       { "<leader>Ux", call("uteis", "prompt_run_command"), desc = "Executar comando" },
       { "<leader>Uv", call("uteis", "prompt_check_dependency"), desc = "Verificar dependência" },

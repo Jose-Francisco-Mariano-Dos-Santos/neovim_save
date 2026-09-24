@@ -3,7 +3,8 @@
 ------------------------------------------------------------------
 local M = {}
 
-local chromes = { "google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge" }
+local chromes =
+  { "google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge" }
 local is_win = vim.fn.has("win32") == 1
 local is_mac = not is_win and vim.fn.has("mac") == 1
 

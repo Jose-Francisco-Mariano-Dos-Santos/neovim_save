@@ -33,17 +33,21 @@ function M.send(text)
   end
   vim.cmd("ClaudeCode")
   local timer, tries = assert(vim.uv.new_timer()), 0
-  timer:start(500, 500, vim.schedule_wrap(function()
-    tries = tries + 1
-    if require("claudecode").is_claude_connected() or tries > 40 then
-      timer:stop()
-      timer:close()
-      -- espera o prompt do Claude aparecer antes de colar
-      vim.defer_fn(function()
-        term.send_to_terminal(text, { submit = true, focus = true })
-      end, 1000)
-    end
-  end))
+  timer:start(
+    500,
+    500,
+    vim.schedule_wrap(function()
+      tries = tries + 1
+      if require("claudecode").is_claude_connected() or tries > 40 then
+        timer:stop()
+        timer:close()
+        -- espera o prompt do Claude aparecer antes de colar
+        vim.defer_fn(function()
+          term.send_to_terminal(text, { submit = true, focus = true })
+        end, 1000)
+      end
+    end)
+  )
 end
 
 local prompts = {

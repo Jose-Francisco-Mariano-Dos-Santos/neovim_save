@@ -805,7 +805,7 @@ Serve para testar o site/app no celular ou em outro PC **da mesma rede Wi-Fi**, 
 | Go | `:8080` (sem `localhost` na frente) |
 | Python | `flask run --host 0.0.0.0` · `uvicorn app:app --host 0.0.0.0` |
 
-3. **Não abriu no celular?** O firewall deste PC pode estar bloqueando: selecione a porta no Painel e aperte `l`. Ele libera a porta **só para a rede local** (192.168.0.0/16 e 10.0.0.0/8), com prévia antes de rodar.
+3. **Não abriu no celular?** O firewall deste PC pode estar bloqueando: selecione a porta no Painel e aperte `l`. Ele libera a porta **só para a rede local** (192.168.0.0/16, 10.0.0.0/8 e 172.16.0.0/12), com prévia antes de rodar.
 4. **Mesma rede:** celular e PC precisam estar na mesma rede. Wi-Fi de visitante costuma isolar os aparelhos.
 
 > **Não confunda com o "IP:porta" do deploy** ([seção 19.4](#194-as-5-formas-de-publicar)). Aquele publica numa **VPS** para a internet, em `http://IP-DO-SERVIDOR:porta`. Este aqui é **o seu PC na sua rede**.

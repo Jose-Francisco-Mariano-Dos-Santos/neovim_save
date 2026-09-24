@@ -83,6 +83,9 @@ end
 ---@field close fun()        fecha de verdade
 ---@field hits? integer      acessos (compartilhamentos)
 ---@field asking? boolean
+---@field kind? string          "ssh-local" = serviço do sistema (não fecha ao sair)
+---@field manual_close? boolean fechar pede confirmação/senha (sai da lista só se der certo)
+---@field closing? boolean      fechamento em andamento (não pergunta de novo)
 
 M.items = {} ---@type table<string, Exposure>
 
@@ -107,6 +110,20 @@ function M.close(id, why)
   if not e then
     return
   end
+  if e.manual_close then
+    -- fechar pede confirmação/senha (ex: SSH deste PC com sudo): o item só
+    -- sai da lista quando o close der certo, e não pergunta de novo
+    e.closing = true
+    notify(
+      ("Para fechar %s%s confirme no terminal que abriu (precisa da senha)."):format(
+        e.label,
+        why and (" (" .. why .. "),") or ","
+      ),
+      vim.log.levels.WARN
+    )
+    pcall(e.close)
+    return
+  end
   M.items[id] = nil
   pcall(e.close)
   notify(("Fechado: %s%s"):format(e.label, why and (" (" .. why .. ")") or ""))
@@ -120,20 +137,29 @@ end
 
 --- prazo vencido: pergunta; sem resposta no tempo, fecha
 local function ask_expired(e)
-  if e.asking then
+  if e.asking or e.closing then
     return
   end
   e.asking = true
   local answered = false
   local t = uv.new_timer()
-  t:start(M.config.ask_timeout * 1000, 0, vim.schedule_wrap(function()
-    t:close()
-    if not answered and M.items[e.id] then
-      M.close(e.id, "sem resposta em " .. M.human(M.config.ask_timeout))
-    end
-  end))
+  t:start(
+    M.config.ask_timeout * 1000,
+    0,
+    vim.schedule_wrap(function()
+      t:close()
+      if not answered and M.items[e.id] then
+        M.close(e.id, "sem resposta em " .. M.human(M.config.ask_timeout))
+      end
+    end)
+  )
   vim.ui.select({ "Fechar agora", "Manter mais 30 min", "Manter mais 2 h", "Manter sem prazo" }, {
-    prompt = ("%s %s está aberto (%s) há %s. Fechar?"):format(M.icons[e.risk], e.label, e.audience, M.human(os.time() - e.started)),
+    prompt = ("%s %s está aberto (%s) há %s. Fechar?"):format(
+      M.icons[e.risk],
+      e.label,
+      e.audience,
+      M.human(os.time() - e.started)
+    ),
   }, function(choice)
     answered = true
     e.asking = false
@@ -156,11 +182,29 @@ end
 -- Varredura deste PC (o que está aberto por fora do Neovim)
 ---------------------------------------------------------------
 local SYSTEM_PROCS = {
-  ["systemd-resolve"] = true, cupsd = true, ["cups-browsed"] = true, containerd = true, ["avahi-daemon"] = true,
-  dnsmasq = true, systemd = true, sshd = true, ["kdeconnectd"] = true, ["docker-proxy"] = true, dockerd = true,
+  ["systemd-resolve"] = true,
+  cupsd = true,
+  ["cups-browsed"] = true,
+  containerd = true,
+  ["avahi-daemon"] = true,
+  dnsmasq = true,
+  systemd = true,
+  sshd = true,
+  ["kdeconnectd"] = true,
+  ["docker-proxy"] = true,
+  dockerd = true,
   -- macOS / Windows
-  rapportd = true, ControlCenter = true, launchd = true, mDNSResponder = true, sharingd = true,
-  System = true, svchost = true, lsass = true, wininit = true, services = true, spoolsv = true,
+  rapportd = true,
+  ControlCenter = true,
+  launchd = true,
+  mDNSResponder = true,
+  sharingd = true,
+  System = true,
+  svchost = true,
+  lsass = true,
+  wininit = true,
+  services = true,
+  spoolsv = true,
 }
 
 --- cb({ports, containers, ssh}) — tudo assíncrono
@@ -178,7 +222,14 @@ function M.scan(cb)
     local list = {}
     for _, e in ipairs(all) do
       -- "nvim" = compartilhamentos/Live Server do próprio Neovim (já aparecem acima)
-      if e.proto == "tcp" and e.exp ~= "local" and e.port >= 1024 and e.proc and e.proc ~= "nvim" and not SYSTEM_PROCS[e.proc] then
+      if
+        e.proto == "tcp"
+        and e.exp ~= "local"
+        and e.port >= 1024
+        and e.proc
+        and e.proc ~= "nvim"
+        and not SYSTEM_PROCS[e.proc]
+      then
         list[#list + 1] = e
       end
     end
@@ -195,7 +246,10 @@ function M.scan(cb)
     end)
   end)
   -- containers deste PC com porta publicada na rede (sem shell: igual nos três sistemas)
-  local ok_docker = pcall(vim.system, { "docker", "ps", "--format", "{{.Names}}\t{{.RunningFor}}\t{{.Ports}}" }, { text = true },
+  local ok_docker = pcall(
+    vim.system,
+    { "docker", "ps", "--format", "{{.Names}}\t{{.RunningFor}}\t{{.Ports}}" },
+    { text = true },
     vim.schedule_wrap(function(res)
       if res.code == 0 then
         for line in (res.stdout or ""):gmatch("[^\r\n]+") do
@@ -207,7 +261,8 @@ function M.scan(cb)
         end
       end
       done()
-    end))
+    end)
+  )
   if not ok_docker then
     done() -- sem docker neste PC
   end
@@ -250,7 +305,11 @@ local function check_long_running()
     end
     for _, c in ipairs(r.containers) do
       local key = "ctr:" .. c.name
-      if c.public and not warned[key] and (c.age:find("hour") or c.age:find("day") or c.age:find("week") or c.age:find("month")) then
+      if
+        c.public
+        and not warned[key]
+        and (c.age:find("hour") or c.age:find("day") or c.age:find("week") or c.age:find("month"))
+      then
         warned[key] = true
         msgs[#msgs + 1] = ("%s container %s publicado na rede (%s)"):format(MED, c.name, c.age)
       end
@@ -260,7 +319,9 @@ local function check_long_running()
     if r.ssh and r.ssh.on and st.ssh_until and st.ssh_until < os.time() and not warned.ssh then
       warned.ssh = true
       vim.ui.select({ "Desligar agora", "Manter ligado" }, {
-        prompt = ("SSH deste PC foi ligado com prazo até %s (já passou). Desligar?"):format(os.date("%d/%m %H:%M", st.ssh_until)),
+        prompt = ("SSH deste PC foi ligado com prazo até %s (já passou). Desligar?"):format(
+          os.date("%d/%m %H:%M", st.ssh_until)
+        ),
       }, function(choice)
         if choice == "Desligar agora" then
           M.ssh_disable()
@@ -271,7 +332,11 @@ local function check_long_running()
       end)
     end
     if #msgs > 0 then
-      notify(table.concat(msgs, "\n") .. "\n\nConsumindo recursos ou exposto sem necessidade? <leader>kz para ver e encerrar.", vim.log.levels.WARN)
+      notify(
+        table.concat(msgs, "\n")
+          .. "\n\nConsumindo recursos ou exposto sem necessidade? <leader>kz para ver e encerrar.",
+        vim.log.levels.WARN
+      )
     end
   end)
 end
@@ -323,6 +388,9 @@ function M.ssh_disable(after)
       st.ssh_until = nil
       write_state(st)
       M.items["ssh-local"] = nil
+      notify("Fechado: SSH deste PC")
+    elseif M.items["ssh-local"] then
+      M.items["ssh-local"].closing = false -- falhou: o prazo volta a perguntar
     end
     if after then
       after()
@@ -336,18 +404,26 @@ function M.local_ssh()
   M.scan(function(r)
     if r.ssh and r.ssh.on then
       local extra = r.ssh.password and " — ACEITA SENHA (risco alto)" or " — só com chave"
-      return vim.ui.select({ "Desligar SSH deste PC", "Endurecer (só chave, sem root)", "Autorizar a chave de outro aparelho", "Manter como está" }, {
+      return vim.ui.select({
+        "Desligar SSH deste PC",
+        "Endurecer (só chave, sem root)",
+        "Autorizar a chave de outro aparelho",
+        "Manter como está",
+      }, {
         prompt = "SSH deste PC está LIGADO" .. extra,
       }, function(choice)
         if choice == "Desligar SSH deste PC" then
           M.ssh_disable()
         elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
-          vim.ui.input({ prompt = "Chave pública do outro aparelho (conteúdo do .pub; Enter = nenhuma): " }, function(key)
-            if key then
-              local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
-              D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
+          vim.ui.input(
+            { prompt = "Chave pública do outro aparelho (conteúdo do .pub; Enter = nenhuma): " },
+            function(key)
+              if key then
+                local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
+                D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
+              end
             end
-          end)
+          )
         end
       end)
     end
@@ -374,37 +450,42 @@ function M.local_ssh()
       if key == nil then
         return
       end
-      vim.ui.select({ { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { 24 * 3600, "1 dia" }, { false, "Até eu desligar" } }, {
-        prompt = "Por quanto tempo deixar o SSH ligado?",
-        format_item = function(x)
-          return x[2]
-        end,
-      }, function(dur)
-        if not dur then
-          return
-        end
-        local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
-        D.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
-          if code ~= 0 then
+      vim.ui.select(
+        { { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { 24 * 3600, "1 dia" }, { false, "Até eu desligar" } },
+        {
+          prompt = "Por quanto tempo deixar o SSH ligado?",
+          format_item = function(x)
+            return x[2]
+          end,
+        },
+        function(dur)
+          if not dur then
             return
           end
-          local st = read_state()
-          st.ssh_until = dur[1] and (os.time() + dur[1]) or nil
-          write_state(st)
-          M.register({
-            id = "ssh-local",
-            kind = "ssh-local",
-            label = "SSH deste PC",
-            audience = "rede local",
-            risk = "medio",
-            url = ("ssh %s@%s"):format(user(), lan_ip()),
-            ttl = dur[1] or nil,
-            close = function()
-              M.ssh_disable()
-            end,
-          })
-        end, nil, { admin = admin })
-      end)
+          local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
+          D.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
+            if code ~= 0 then
+              return
+            end
+            local st = read_state()
+            st.ssh_until = dur[1] and (os.time() + dur[1]) or nil
+            write_state(st)
+            M.register({
+              id = "ssh-local",
+              kind = "ssh-local",
+              manual_close = true, -- desligar precisa de confirmação + sudo
+              label = "SSH deste PC",
+              audience = "rede local",
+              risk = "medio",
+              url = ("ssh %s@%s"):format(user(), lan_ip()),
+              ttl = dur[1] or nil,
+              close = function()
+                M.ssh_disable()
+              end,
+            })
+          end, nil, { admin = admin })
+        end
+      )
     end)
   end)
 end
@@ -481,7 +562,11 @@ function M.open()
       end
       local function row(icon, a, b, c, d, item, group)
         local w = width()
-        add(("  %s %s %s %s %s"):format(icon, fit(a, 26), fit(b, 11), fit(c, math.max(16, w - 77)), fit(d, 30)), item, group)
+        add(
+          ("  %s %s %s %s %s"):format(icon, fit(a, 26), fit(b, 11), fit(c, math.max(16, w - 77)), fit(d, 30)),
+          item,
+          group
+        )
       end
 
       -- itens do Neovim (já sabemos, sem esperar a varredura)
@@ -492,7 +577,8 @@ function M.open()
       -- túneis SSH e Live Server também são do Neovim (só este PC)
       local lows = {}
       for key, t in pairs(S.active) do
-        lows[#lows + 1] = { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
+        lows[#lows + 1] =
+          { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
       end
       if package.loaded["custom.liveserver"] and require("custom.liveserver").port then
         lows[#lows + 1] = { label = "Live Server", url = ("localhost:%d"):format(require("custom.liveserver").port) }
@@ -520,7 +606,19 @@ function M.open()
             counts[M.risk_of_ssh(scan.ssh)] = counts[M.risk_of_ssh(scan.ssh)] + 1
           end
         end
-        add(("  %s %d alto   %s %d médio   %s %d baixo%s"):format(HIGH, counts.alto, MED, counts.medio, LOW, counts.baixo, scan and "" or "   … verificando"), nil, "Comment")
+        add(
+          ("  %s %d alto   %s %d médio   %s %d baixo%s"):format(
+            HIGH,
+            counts.alto,
+            MED,
+            counts.medio,
+            LOW,
+            counts.baixo,
+            scan and "" or "   … verificando"
+          ),
+          nil,
+          "Comment"
+        )
 
         title("ABERTO PELO NEOVIM (fecha no prazo, perguntando antes)")
         if #mine_items == 0 and #lows == 0 then
@@ -545,18 +643,40 @@ function M.open()
           local any = false
           for _, e in ipairs(scan.ports) do
             any = true
-            row(MED, ("%s (porta %d)"):format(e.proc, e.port), "rede local", table.concat(e.addrs, ", "),
-              e.age and ("há " .. M.human(e.age)) or "", { kind = "port", port = e }, e.age and e.age > M.config.long_running and "DiagnosticWarn" or nil)
+            row(
+              MED,
+              ("%s (porta %d)"):format(e.proc, e.port),
+              "rede local",
+              table.concat(e.addrs, ", "),
+              e.age and ("há " .. M.human(e.age)) or "",
+              { kind = "port", port = e },
+              e.age and e.age > M.config.long_running and "DiagnosticWarn" or nil
+            )
           end
           for _, c in ipairs(scan.containers) do
             any = true
-            row(c.public and MED or LOW, "container " .. c.name, c.public and "rede" or "só este PC", c.ports ~= "" and c.ports or "sem portas", c.age,
-              { kind = "container", c = c }, c.public and "DiagnosticWarn" or "Comment")
+            row(
+              c.public and MED or LOW,
+              "container " .. c.name,
+              c.public and "rede" or "só este PC",
+              c.ports ~= "" and c.ports or "sem portas",
+              c.age,
+              { kind = "container", c = c },
+              c.public and "DiagnosticWarn" or "Comment"
+            )
           end
           if scan.ssh and scan.ssh.on and not M.items["ssh-local"] then
             any = true
             local r = M.risk_of_ssh(scan.ssh)
-            row(M.icons[r], "SSH deste PC (sistema)", "rede", scan.ssh.password and "aceita SENHA" or "só chave", "h desliga/endurece", { kind = "ssh" }, HL[r])
+            row(
+              M.icons[r],
+              "SSH deste PC (sistema)",
+              "rede",
+              scan.ssh.password and "aceita SENHA" or "só chave",
+              "h desliga/endurece",
+              { kind = "ssh" },
+              HL[r]
+            )
           end
           if not any then
             add(("  %s nada aberto na rede por outros programas"):format(OK), nil, "DiagnosticOk")
@@ -565,8 +685,15 @@ function M.open()
 
         title("TECLAS")
         local keys = {
-          "x fechar (do Neovim)", "+ mais 30 min", "X fechar tudo do Neovim", "K encerrar processo/parar container",
-          "e compartilhar pasta/app", "h SSH deste PC", "y copiar endereço", "a atualizar sozinho", "? ajuda",
+          "x fechar (do Neovim)",
+          "+ mais 30 min",
+          "X fechar tudo do Neovim",
+          "K encerrar processo/parar container",
+          "e compartilhar pasta/app",
+          "h SSH deste PC",
+          "y copiar endereço",
+          "a atualizar sozinho",
+          "? ajuda",
         }
         local line, max = "   ", width() - 4
         for _, k in ipairs(keys) do
@@ -584,60 +711,111 @@ function M.open()
       M.scan(draw)
     end,
     keys = {
-      { "x", function(it, v)
-        if it and it.kind == "mine" then
-          M.close(it.e.id, "fechado por você")
-          vim.defer_fn(v.refresh, 300)
-        elseif it and it.kind == "ssh" then
-          M.ssh_disable(v.refresh)
-        else
-          notify("x fecha o que o Neovim abriu; para processos/containers use K")
-        end
-      end, "fechar" },
-      { "+", function(it, v)
-        if it and it.kind == "mine" then
-          local e = it.e
-          e.ttl = (M.remaining(e) and (os.time() - e.started + M.remaining(e)) or (os.time() - e.started)) + 30 * 60
-          v.refresh()
-        end
-      end, "+30 min" },
-      { "X", function(_, v)
-        vim.ui.select({ "Sim, fechar tudo que o Neovim abriu", "Não" }, { prompt = "Fechar todos os compartilhamentos?" }, function(c)
-          if c and c:find("^Sim") then
-            M.close_all()
+      {
+        "x",
+        function(it, v)
+          if it and it.kind == "mine" then
+            M.close(it.e.id, "fechado por você")
+            vim.defer_fn(v.refresh, 300)
+          elseif it and it.kind == "ssh" then
+            M.ssh_disable(v.refresh)
+          else
+            notify("x fecha o que o Neovim abriu; para processos/containers use K")
+          end
+        end,
+        "fechar",
+      },
+      {
+        "+",
+        function(it, v)
+          if it and it.kind == "mine" then
+            local e = it.e
+            e.ttl = (M.remaining(e) and (os.time() - e.started + M.remaining(e)) or (os.time() - e.started)) + 30 * 60
             v.refresh()
           end
-        end)
-      end, "fechar tudo" },
-      { "K", function(it, v)
-        if it and it.kind == "port" and it.port.pid then
-          local p = it.port
-          if vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(p.proc, p.pid, p.port), "&Sim\n&Não", 2) == 1 then
-            pcall(uv.kill, p.pid, "sigterm")
-            vim.defer_fn(v.refresh, 500)
+        end,
+        "+30 min",
+      },
+      {
+        "X",
+        function(_, v)
+          vim.ui.select(
+            { "Sim, fechar tudo que o Neovim abriu", "Não" },
+            { prompt = "Fechar todos os compartilhamentos?" },
+            function(c)
+              if c and c:find("^Sim") then
+                M.close_all()
+                v.refresh()
+              end
+            end
+          )
+        end,
+        "fechar tudo",
+      },
+      {
+        "K",
+        function(it, v)
+          if it and it.kind == "port" and it.port.pid then
+            local p = it.port
+            if
+              vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(p.proc, p.pid, p.port), "&Sim\n&Não", 2) == 1
+            then
+              pcall(uv.kill, p.pid, "sigterm")
+              vim.defer_fn(v.refresh, 500)
+            end
+          elseif it and it.kind == "container" then
+            if vim.fn.confirm("Parar o container " .. it.c.name .. "?", "&Sim\n&Não", 2) == 1 then
+              vim.system(
+                { "docker", "stop", it.c.name },
+                { text = true },
+                vim.schedule_wrap(function(res)
+                  local ok = res.code == 0
+                  notify(
+                    ok and ("Parado: " .. it.c.name) or (res.stderr or ""),
+                    ok and vim.log.levels.INFO or vim.log.levels.ERROR
+                  )
+                  v.refresh()
+                end)
+              )
+            end
+          elseif it and it.kind == "ssh" then
+            M.ssh_disable(v.refresh)
           end
-        elseif it and it.kind == "container" then
-          if vim.fn.confirm("Parar o container " .. it.c.name .. "?", "&Sim\n&Não", 2) == 1 then
-            vim.system({ "docker", "stop", it.c.name }, { text = true }, vim.schedule_wrap(function(res)
-              local ok = res.code == 0
-              notify(ok and ("Parado: " .. it.c.name) or (res.stderr or ""), ok and vim.log.levels.INFO or vim.log.levels.ERROR)
-              v.refresh()
-            end))
+        end,
+        "encerrar",
+      },
+      {
+        "y",
+        function(it)
+          local url = it and it.e and it.e.url
+          if url then
+            vim.fn.setreg("+", url)
+            notify("Copiado: " .. url)
           end
-        elseif it and it.kind == "ssh" then
-          M.ssh_disable(v.refresh)
-        end
-      end, "encerrar" },
-      { "y", function(it)
-        local url = it and it.e and it.e.url
-        if url then
-          vim.fn.setreg("+", url)
-          notify("Copiado: " .. url)
-        end
-      end, "copiar" },
-      { "e", function() require("custom.compartilhar").open() end, "compartilhar" },
-      { "h", function() M.local_ssh() end, "SSH" },
-      { "?", function() D.explain("Segurança — ajuda", HELP) end, "ajuda" },
+        end,
+        "copiar",
+      },
+      {
+        "e",
+        function()
+          require("custom.compartilhar").open()
+        end,
+        "compartilhar",
+      },
+      {
+        "h",
+        function()
+          M.local_ssh()
+        end,
+        "SSH",
+      },
+      {
+        "?",
+        function()
+          D.explain("Segurança — ajuda", HELP)
+        end,
+        "ajuda",
+      },
     },
   })
 end

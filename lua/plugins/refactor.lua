@@ -19,11 +19,24 @@ return {
     keys = {
       { "<leader>cx", "", mode = { "n", "x" }, desc = "+refatorar" },
       { "<leader>cxf", op(R, "extract_func"), mode = { "n", "x" }, expr = true, desc = "Extrair Função" },
-      { "<leader>cxF", op(R, "extract_func_to_file"), mode = { "n", "x" }, expr = true, desc = "Extrair Função p/ Arquivo" },
+      {
+        "<leader>cxF",
+        op(R, "extract_func_to_file"),
+        mode = { "n", "x" },
+        expr = true,
+        desc = "Extrair Função p/ Arquivo",
+      },
       { "<leader>cxv", op(R, "extract_var"), mode = { "n", "x" }, expr = true, desc = "Extrair Variável" },
       { "<leader>cxi", op(R, "inline_var"), mode = { "n", "x" }, expr = true, desc = "Inline Variável" },
       { "<leader>cxI", op(R, "inline_func"), mode = { "n", "x" }, expr = true, desc = "Inline Função" },
-      { "<leader>cxs", function() require(R).select_refactor() end, mode = { "n", "x" }, desc = "Escolher Refatoração" },
+      {
+        "<leader>cxs",
+        function()
+          require(R).select_refactor()
+        end,
+        mode = { "n", "x" },
+        desc = "Escolher Refatoração",
+      },
       -- print-debug (insere prints marcados; <leader>cxc remove todos do arquivo)
       { "<leader>cxp", op(D, "print_var", below, "iw"), expr = true, desc = "Print da Variável (sob o cursor)" },
       { "<leader>cxp", op(D, "print_var", below), mode = "x", expr = true, desc = "Print das Variáveis (seleção)" },

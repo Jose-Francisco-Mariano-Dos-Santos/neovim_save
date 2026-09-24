@@ -165,11 +165,13 @@ local function preset_binary_dir(root, name)
     sourceParentDir = vim.fs.dirname(root),
     sourceDirName = vim.fs.basename(root),
   }
-  dir = dir:gsub("%${(%w+)}", function(k)
-    return macros[k]
-  end):gsub("%$env{([%w_]+)}", function(k)
-    return vim.env[k] or ""
-  end)
+  dir = dir
+    :gsub("%${(%w+)}", function(k)
+      return macros[k]
+    end)
+    :gsub("%$env{([%w_]+)}", function(k)
+      return vim.env[k] or ""
+    end)
   if vim.fn.isabsolutepath(dir) == 0 then -- "/..." ou "C:/..." (Windows)
     dir = root .. "/" .. dir
   end
@@ -273,12 +275,20 @@ function M.targets(root)
   end
   local dir = vim.fs.dirname(idx)
   local model = read_json(dir .. "/" .. ref.jsonFile)
-  local conf = model and model.configurations and model.configurations[1]
+  -- geradores multi-config (Visual Studio, Ninja Multi-Config) têm uma
+  -- configuração por tipo de build: usa a do tipo escolhido
+  local confs = model and model.configurations or {}
+  local conf = confs[1]
+  for _, c in ipairs(confs) do
+    if c.name == M.state(root).build_type then
+      conf = c
+    end
+  end
   local list = {}
   for _, t in ipairs(conf and conf.targets or {}) do
     local tj = read_json(dir .. "/" .. t.jsonFile) or {}
     local path = tj.artifacts and tj.artifacts[1] and tj.artifacts[1].path
-    if path and path:sub(1, 1) ~= "/" then
+    if path and vim.fn.isabsolutepath(path) == 0 then -- "/..." ou "C:/..." (Windows)
       path = M.build_dir(root) .. "/" .. path
     end
     list[#list + 1] = { name = t.name, type = tj.type or "?", path = path }
@@ -311,7 +321,11 @@ function M.configure_cmd(root)
     return { "cmake", "--preset", st.preset, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" }
   end
   local cmd = {
-    "cmake", "-S", root, "-B", M.build_dir(root),
+    "cmake",
+    "-S",
+    root,
+    "-B",
+    M.build_dir(root),
     "-DCMAKE_BUILD_TYPE=" .. st.build_type,
     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
   }
@@ -374,27 +388,31 @@ function M.ensure(root, force, cb)
   write_query(root)
   notify(("Configurando (%s)..."):format(describe(root)))
   local function configure(retry)
-    vim.system(M.configure_cmd(root), { text = true, cwd = root }, vim.schedule_wrap(function(res)
-      if res.code ~= 0 then
-        return show_errors("CMake configure", res)
-      end
-      -- preset: a pasta real vem da saída do cmake ("Build files have been written to: ...")
-      local written = (res.stdout or ""):match("Build files have been written to: ([^\n]+)")
-      if st.preset and written and vim.fs.normalize(written) ~= M.build_dir(root) then
-        st.preset_dir = vim.fs.normalize(written)
-        save()
-        if not retry and not reply_index(root) then
-          write_query(root)
-          return configure(true) -- de novo, agora com a query da File API no lugar certo
+    vim.system(
+      M.configure_cmd(root),
+      { text = true, cwd = root },
+      vim.schedule_wrap(function(res)
+        if res.code ~= 0 then
+          return show_errors("CMake configure", res)
         end
-      end
-      notify(("Configurado: %s · %s"):format(describe(root), vim.fn.fnamemodify(M.build_dir(root), ":~:.")))
-      -- o clangd só enxerga o compile_commands.json novo depois de reiniciar
-      if first and #vim.lsp.get_clients({ name = "clangd" }) > 0 then
-        pcall(vim.cmd, "LspRestart clangd")
-      end
-      cb()
-    end))
+        -- preset: a pasta real vem da saída do cmake ("Build files have been written to: ...")
+        local written = (res.stdout or ""):match("Build files have been written to: ([^\n]+)")
+        if st.preset and written and vim.fs.normalize(written) ~= M.build_dir(root) then
+          st.preset_dir = vim.fs.normalize(written)
+          save()
+          if not retry and not reply_index(root) then
+            write_query(root)
+            return configure(true) -- de novo, agora com a query da File API no lugar certo
+          end
+        end
+        notify(("Configurado: %s · %s"):format(describe(root), vim.fn.fnamemodify(M.build_dir(root), ":~:.")))
+        -- o clangd só enxerga o compile_commands.json novo depois de reiniciar
+        if first and #vim.lsp.get_clients({ name = "clangd" }) > 0 then
+          pcall(vim.cmd, "LspRestart clangd")
+        end
+        cb()
+      end)
+    )
   end
   configure(false)
 end
@@ -411,9 +429,31 @@ local function with_root(fn)
 end
 
 --- roda na raiz do projeto, então a pasta de build é relativa a ela
+--- --config/-C: escolhe o tipo nos geradores multi-config (os outros ignoram)
+local function config_flag(root, flag)
+  local st = M.state(root)
+  return st.preset and "" or (" %s %s"):format(flag, st.build_type)
+end
+
 local function build_cmd(root, target)
-  local cmd = ("cmake --build %s -j %d"):format(bdir(root), jobs())
+  local cmd = ("cmake --build %s -j %d%s"):format(bdir(root), jobs(), config_flag(root, "--config"))
   return target and (cmd .. " --target " .. esc(target)) or cmd
+end
+
+--- Apaga a pasta de build só se for mesmo uma pasta de build separada:
+--- tem CMakeCache.txt e não é a raiz nem fica acima dela (preset com
+--- binaryDir = ${sourceDir} apagaria o projeto inteiro)
+local function delete_build_dir(root, dir)
+  local r, d = vim.fs.normalize(root), vim.fs.normalize(dir)
+  if d == r or vim.startswith(r .. "/", d .. "/") or not exists(d .. "/CMakeCache.txt") then
+    notify(
+      "Não apago " .. vim.fn.fnamemodify(d, ":~") .. ": não é uma pasta de build separada do código",
+      vim.log.levels.ERROR
+    )
+    return false
+  end
+  vim.fn.delete(d, "rf")
+  return true
 end
 
 --- Apaga a pasta de build atual (pede confirmação) e configura do zero
@@ -423,9 +463,48 @@ local function wipe_and_configure(root, question, on_cancel)
     if vim.fn.confirm(question .. "\nApagar " .. vim.fn.fnamemodify(dir, ":~:.") .. "?", "&Sim\n&Não", 2) ~= 1 then
       return on_cancel and on_cancel()
     end
-    vim.fn.delete(dir, "rf")
+    if not delete_build_dir(root, dir) then
+      return on_cancel and on_cancel()
+    end
   end
   M.ensure(root, true, function() end)
+end
+
+--- Separa argumentos como o shell: respeita "aspas duplas", 'simples' e \
+--- (assim o debug recebe os mesmos argumentos que o <leader>mr)
+function M.split_args(s)
+  local args, cur, quote, has = {}, {}, nil, false
+  local i = 1
+  while i <= #s do
+    local c = s:sub(i, i)
+    if quote then
+      if c == quote then
+        quote = nil
+      elseif c == "\\" and quote == '"' and i < #s then
+        i = i + 1
+        cur[#cur + 1] = s:sub(i, i)
+      else
+        cur[#cur + 1] = c
+      end
+    elseif c == '"' or c == "'" then
+      quote, has = c, true
+    elseif c == "\\" and i < #s then
+      i = i + 1
+      cur[#cur + 1], has = s:sub(i, i), true
+    elseif c:match("%s") then
+      if has or #cur > 0 then
+        args[#args + 1] = table.concat(cur)
+      end
+      cur, has = {}, false
+    else
+      cur[#cur + 1] = c
+    end
+    i = i + 1
+  end
+  if has or #cur > 0 then
+    args[#args + 1] = table.concat(cur)
+  end
+  return args
 end
 
 ---------------------------------------------------------------
@@ -487,9 +566,15 @@ end)
 
 M.reset = with_root(function(root)
   local dir = M.build_dir(root)
-  if vim.fn.confirm("Apagar " .. vim.fn.fnamemodify(dir, ":~:.") .. " e configurar do zero?", "&Sim\n&Não", 2) == 1 then
-    vim.fn.delete(dir, "rf")
-    M.ensure(root, true, function() end)
+  if not exists(dir .. "/CMakeCache.txt") then
+    return M.ensure(root, true, function() end) -- nada para apagar
+  end
+  if
+    vim.fn.confirm("Apagar " .. vim.fn.fnamemodify(dir, ":~:.") .. " e configurar do zero?", "&Sim\n&Não", 2) == 1
+  then
+    if delete_build_dir(root, dir) then
+      M.ensure(root, true, function() end)
+    end
   end
 end)
 
@@ -504,7 +589,10 @@ M.run = with_root(function(root)
     current_target(root, function(t)
       local args = M.state(root).args
       local rel = vim.fs.relpath(root, t.path)
-      local cmd = build_cmd(root, t.name) .. " && " .. esc(rel and ("./" .. rel) or t.path) .. (args ~= "" and (" " .. args) or "")
+      local cmd = build_cmd(root, t.name)
+        .. " && "
+        .. esc(rel and ("./" .. rel) or t.path)
+        .. (args ~= "" and (" " .. args) or "")
       require("custom.runner").exec(cmd, root)
     end)
   end)
@@ -512,7 +600,12 @@ end)
 
 M.test = with_root(function(root)
   M.ensure(root, false, function()
-    local cmd = ("%s && ctest --test-dir %s --output-on-failure -j %d"):format(build_cmd(root), bdir(root), jobs())
+    local cmd = ("%s && ctest --test-dir %s --output-on-failure -j %d%s"):format(
+      build_cmd(root),
+      bdir(root),
+      jobs(),
+      config_flag(root, "-C")
+    )
     require("custom.runner").exec(cmd, root)
   end)
 end)
@@ -536,21 +629,28 @@ M.debug = with_root(function(root)
       pcall(vim.cmd, "silent! wall")
       notify("Compilando " .. t.name .. " para debug...")
       local cmd = { "cmake", "--build", M.build_dir(root), "-j", tostring(jobs()), "--target", t.name }
-      vim.system(cmd, { text = true, cwd = root }, vim.schedule_wrap(function(res)
-        if res.code ~= 0 then
-          return show_errors("CMake build", res)
-        end
-        notify("Iniciando debugger: " .. t.name)
-        require("dap").run({
-          type = "codelldb",
-          request = "launch",
-          name = "CMake: " .. t.name,
-          program = t.path,
-          args = vim.fn.split(st.args),
-          cwd = root,
-          stopOnEntry = false,
-        })
-      end))
+      if not st.preset then
+        vim.list_extend(cmd, { "--config", st.build_type })
+      end
+      vim.system(
+        cmd,
+        { text = true, cwd = root },
+        vim.schedule_wrap(function(res)
+          if res.code ~= 0 then
+            return show_errors("CMake build", res)
+          end
+          notify("Iniciando debugger: " .. t.name)
+          require("dap").run({
+            type = "codelldb",
+            request = "launch",
+            name = "CMake: " .. t.name,
+            program = t.path,
+            args = M.split_args(st.args),
+            cwd = root,
+            stopOnEntry = false,
+          })
+        end)
+      )
     end)
   end)
 end)
@@ -644,7 +744,8 @@ M.info = with_root(function(root)
   local lines = {
     "Raiz:       " .. vim.fn.fnamemodify(root, ":~"),
     "Build:      " .. vim.fn.fnamemodify(M.build_dir(root), ":~"),
-    "Preset:     " .. (st.preset or (M.has_presets(root) and "(nenhum; <leader>mp escolhe)" or "(projeto sem presets)")),
+    "Preset:     "
+      .. (st.preset or (M.has_presets(root) and "(nenhum; <leader>mp escolhe)" or "(projeto sem presets)")),
     "Gerador:    " .. (cache_value(root, "CMAKE_GENERATOR") or "(não configurado)"),
     "Kit:        " .. (st.preset and "(do preset)" or st.kit and st.kit.name or "(padrão do sistema)"),
     "Compilador: " .. (cache_value(root, "CMAKE_CXX_COMPILER") or "?"),
@@ -664,7 +765,7 @@ function M.tasks(root)
     st.preset and ("cmake --preset " .. esc(st.preset))
       or ("cmake -S . -B %s -DCMAKE_BUILD_TYPE=%s -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"):format(dir, st.build_type),
     build_cmd(root),
-    ("ctest --test-dir %s --output-on-failure -j %d"):format(dir, jobs()),
+    ("ctest --test-dir %s --output-on-failure -j %d%s"):format(dir, jobs(), config_flag(root, "-C")),
     build_cmd(root, "clean"),
   }
   for _, t in ipairs(M.targets(root)) do

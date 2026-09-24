@@ -67,9 +67,13 @@ end
 
 --- executa uma linha de shell local em segundo plano → cb(ok, stdout, stderr)
 function M.run(cmd, cb)
-  vim.system(M.shell(M.one_line(cmd)), { text = true }, vim.schedule_wrap(function(res)
-    cb(res.code == 0, res.stdout or "", res.stderr or "")
-  end))
+  vim.system(
+    M.shell(M.one_line(cmd)),
+    { text = true },
+    vim.schedule_wrap(function(res)
+      cb(res.code == 0, res.stdout or "", res.stderr or "")
+    end)
+  )
 end
 
 ---------------------------------------------------------------
@@ -89,7 +93,9 @@ function M.script_cmd(script, admin)
   f:write("\239\187\191" .. script:gsub("\r?\n", "\r\n"))
   f:close()
   if admin then
-    local inner = ("Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','%s'"):format(file)
+    local inner = ("Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','%s'"):format(
+      file
+    )
     return { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", inner }
   end
   return { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file }
@@ -110,7 +116,26 @@ function M.random_hex(n)
 end
 
 -- interfaces virtuais/VPN que não são "a rede local"
-local VIRTUAL = { "^docker", "^br%-", "^veth", "^virbr", "^vboxnet", "^vmnet", "^tun", "^tap", "^wg", "^utun", "^awdl", "^llw", "^bridge", "vEthernet", "VirtualBox", "VMware", "WSL", "Loopback" }
+local VIRTUAL = {
+  "^docker",
+  "^br%-",
+  "^veth",
+  "^virbr",
+  "^vboxnet",
+  "^vmnet",
+  "^tun",
+  "^tap",
+  "^wg",
+  "^utun",
+  "^awdl",
+  "^llw",
+  "^bridge",
+  "vEthernet",
+  "VirtualBox",
+  "VMware",
+  "WSL",
+  "Loopback",
+}
 
 local function private(ip)
   if ip:match("^192%.168%.") or ip:match("^10%.") then
@@ -215,7 +240,8 @@ function M.parse_ss(text)
       if addr then
         local rest = table.concat(f, " ", 7)
         local proc, pid = rest:match('%(%("([^"]+)",pid=(%d+)')
-        rows[#rows + 1] = { proto = proto, port = tonumber(port) or 0, addr = clean_addr(addr), proc = proc, pid = tonumber(pid) }
+        rows[#rows + 1] =
+          { proto = proto, port = tonumber(port) or 0, addr = clean_addr(addr), proc = proc, pid = tonumber(pid) }
       end
     end
   end
@@ -231,7 +257,13 @@ function M.parse_lsof(text)
     if cmd and name then
       local addr, port = name:match("^(.*):(%d+)$")
       if addr then
-        rows[#rows + 1] = { proto = "tcp", port = tonumber(port), addr = clean_addr(addr), proc = (cmd:gsub("\\x20", " ")), pid = tonumber(pid) }
+        rows[#rows + 1] = {
+          proto = "tcp",
+          port = tonumber(port),
+          addr = clean_addr(addr),
+          proc = (cmd:gsub("\\x20", " ")),
+          pid = tonumber(pid),
+        }
       end
     end
   end
@@ -252,7 +284,8 @@ function M.parse_netstat(text, tasklist)
       local addr, port = laddr:match("^(.*):(%d+)$")
       if addr then
         pid = tonumber(pid)
-        rows[#rows + 1] = { proto = "tcp", port = tonumber(port), addr = clean_addr(addr), proc = names[pid], pid = pid }
+        rows[#rows + 1] =
+          { proto = "tcp", port = tonumber(port), addr = clean_addr(addr), proc = names[pid], pid = pid }
       end
     end
   end
@@ -262,19 +295,35 @@ end
 --- portas escutando neste PC → cb(lista, erro?)
 function M.listening_ports(cb)
   if M.is_win then
-    vim.system({ "netstat", "-ano" }, { text = true }, vim.schedule_wrap(function(ns)
-      vim.system({ "tasklist", "/FO", "CSV", "/NH" }, { text = true }, vim.schedule_wrap(function(tl)
-        cb(M.parse_netstat(ns.stdout or "", tl.stdout or ""))
-      end))
-    end))
+    vim.system(
+      { "netstat", "-ano" },
+      { text = true },
+      vim.schedule_wrap(function(ns)
+        vim.system(
+          { "tasklist", "/FO", "CSV", "/NH" },
+          { text = true },
+          vim.schedule_wrap(function(tl)
+            cb(M.parse_netstat(ns.stdout or "", tl.stdout or ""))
+          end)
+        )
+      end)
+    )
   elseif M.is_mac then
-    vim.system({ "lsof", "-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN" }, { text = true }, vim.schedule_wrap(function(res)
-      cb(M.parse_lsof(res.stdout or ""))
-    end))
+    vim.system(
+      { "lsof", "-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN" },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        cb(M.parse_lsof(res.stdout or ""))
+      end)
+    )
   else
-    vim.system({ "sh", "-c", "ss -tulpnH 2>/dev/null || ss -tulnH" }, { text = true }, vim.schedule_wrap(function(res)
-      cb(M.parse_ss(res.stdout or ""))
-    end))
+    vim.system(
+      { "sh", "-c", "ss -tulpnH 2>/dev/null || ss -tulnH" },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        cb(M.parse_ss(res.stdout or ""))
+      end)
+    )
   end
 end
 
@@ -297,24 +346,33 @@ function M.process_ages(pids, cb)
     return cb({})
   end
   if M.is_win then
-    local ps = ("Get-Process -Id %s -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id) $([int]((Get-Date) - $_.StartTime).TotalSeconds)\" }")
-      :format(table.concat(pids, ","))
-    vim.system({ "powershell.exe", "-NoProfile", "-Command", ps }, { text = true }, vim.schedule_wrap(function(res)
-      local ages = {}
-      for pid, secs in (res.stdout or ""):gmatch("(%d+)%s+(%d+)") do
-        ages[tonumber(pid)] = tonumber(secs)
-      end
-      cb(ages)
-    end))
+    local ps = ('Get-Process -Id %s -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $([int]((Get-Date) - $_.StartTime).TotalSeconds)" }'):format(
+      table.concat(pids, ",")
+    )
+    vim.system(
+      { "powershell.exe", "-NoProfile", "-Command", ps },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        local ages = {}
+        for pid, secs in (res.stdout or ""):gmatch("(%d+)%s+(%d+)") do
+          ages[tonumber(pid)] = tonumber(secs)
+        end
+        cb(ages)
+      end)
+    )
     return
   end
-  vim.system({ "ps", "-o", "pid=,etime=", "-p", table.concat(pids, ",") }, { text = true }, vim.schedule_wrap(function(res)
-    local ages = {}
-    for pid, et in (res.stdout or ""):gmatch("(%d+)%s+([%d:%-]+)") do
-      ages[tonumber(pid)] = M.parse_etime(et)
-    end
-    cb(ages)
-  end))
+  vim.system(
+    { "ps", "-o", "pid=,etime=", "-p", table.concat(pids, ",") },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      local ages = {}
+      for pid, et in (res.stdout or ""):gmatch("(%d+)%s+([%d:%-]+)") do
+        ages[tonumber(pid)] = M.parse_etime(et)
+      end
+      cb(ages)
+    end)
+  )
 end
 
 ---------------------------------------------------------------
@@ -379,7 +437,7 @@ function M.ssh_enable_script(pubkey, user, ip)
       "if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }",
       "Start-Service sshd",
       "# 2) só chave: sem senha",
-      "$cfg = \"$env:ProgramData\\ssh\\sshd_config\"",
+      '$cfg = "$env:ProgramData\\ssh\\sshd_config"',
       "$t = Get-Content $cfg -Raw",
       "$t = $t -replace '(?m)^#?\\s*PasswordAuthentication\\s+\\w+', 'PasswordAuthentication no'",
       "if ($t -notmatch '(?m)^PasswordAuthentication') { $t = \"PasswordAuthentication no`r`n\" + $t }",
@@ -395,12 +453,12 @@ function M.ssh_enable_script(pubkey, user, ip)
         ("$home_dir = '%s'"):format((vim.env.USERPROFILE or ("C:\\Users\\" .. user)):gsub("'", "''")),
         "$admins = Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like \"*\\$user\" }",
         "if ($admins) {",
-        "  $ak = \"$env:ProgramData\\ssh\\administrators_authorized_keys\"",
+        '  $ak = "$env:ProgramData\\ssh\\administrators_authorized_keys"',
         "  Add-Content -Path $ak -Value $key",
         "  icacls $ak /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null",
         "} else {",
-        "  New-Item -ItemType Directory -Force \"$home_dir\\.ssh\" | Out-Null",
-        "  Add-Content -Path \"$home_dir\\.ssh\\authorized_keys\" -Value $key",
+        '  New-Item -ItemType Directory -Force "$home_dir\\.ssh" | Out-Null',
+        '  Add-Content -Path "$home_dir\\.ssh\\authorized_keys" -Value $key',
         "}",
       })
     end
@@ -445,9 +503,13 @@ function M.ssh_enable_script(pubkey, user, ip)
     "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
   })
   if pubkey and pubkey ~= "" then
-    lines[#lines + 1] = ("grep -qxF %s ~/.ssh/authorized_keys || echo %s >> ~/.ssh/authorized_keys"):format(M.quote(pubkey), M.quote(pubkey))
+    lines[#lines + 1] = ("grep -qxF %s ~/.ssh/authorized_keys || echo %s >> ~/.ssh/authorized_keys"):format(
+      M.quote(pubkey),
+      M.quote(pubkey)
+    )
   else
-    lines[#lines + 1] = "[ -s ~/.ssh/authorized_keys ] || echo 'ATENÇÃO: nenhuma chave autorizada ainda — ninguém vai conseguir entrar'"
+    lines[#lines + 1] =
+      "[ -s ~/.ssh/authorized_keys ] || echo 'ATENÇÃO: nenhuma chave autorizada ainda — ninguém vai conseguir entrar'"
   end
   if M.is_mac then
     vim.list_extend(lines, {
@@ -465,6 +527,7 @@ function M.ssh_enable_script(pubkey, user, ip)
       "if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then",
       "  sudo ufw allow from 192.168.0.0/16 to any port 22 proto tcp",
       "  sudo ufw allow from 10.0.0.0/8 to any port 22 proto tcp",
+      "  sudo ufw allow from 172.16.0.0/12 to any port 22 proto tcp",
       "fi",
       "",
       "# 5) liga",
@@ -485,14 +548,16 @@ function M.ssh_disable_script()
       "Get-NetFirewallRule -Name 'nvim-sshd-lan' -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
       "Write-Host 'SSH deste PC desligado'",
       "Read-Host 'Enter para fechar'",
-    }, "\n"), true
+    }, "\n"),
+      true
   elseif M.is_mac then
     return table.concat({
       "# desliga o Login Remoto (SSH) do macOS",
       "sudo launchctl bootout system/com.openssh.sshd 2>/dev/null || true",
       "sudo launchctl disable system/com.openssh.sshd 2>/dev/null || true",
       'echo "SSH deste PC desligado"',
-    }, "\n"), false
+    }, "\n"),
+      false
   end
   return table.concat({
     "# desliga o SSH deste PC (Ubuntu recente usa ssh.socket além do serviço)",
@@ -500,7 +565,8 @@ function M.ssh_disable_script()
     "sudo systemctl disable --now ssh 2>/dev/null || true",
     "sudo systemctl disable --now sshd 2>/dev/null || true",
     'echo "SSH deste PC desligado"',
-  }, "\n"), false
+  }, "\n"),
+    false
 end
 
 ---------------------------------------------------------------
@@ -511,16 +577,31 @@ function M.firewall_allow_lan(port)
   if M.is_win then
     return table.concat({
       ("Get-NetFirewallRule -Name 'nvim-lan-%d' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"):format(port),
-      ("New-NetFirewallRule -Name 'nvim-lan-%d' -DisplayName 'Neovim: porta %d (só rede local)' -Direction Inbound -Protocol TCP -LocalPort %d -RemoteAddress LocalSubnet -Action Allow | Out-Null"):format(port, port, port),
+      ("New-NetFirewallRule -Name 'nvim-lan-%d' -DisplayName 'Neovim: porta %d (só rede local)' -Direction Inbound -Protocol TCP -LocalPort %d -RemoteAddress LocalSubnet -Action Allow | Out-Null"):format(
+        port,
+        port,
+        port
+      ),
       ("Write-Host 'Porta %d liberada só para a rede local'"):format(port),
       "Read-Host 'Enter para fechar'",
-    }, "\n"), true, "Cria uma regra no Firewall do Windows só para a rede local (LocalSubnet)."
+    }, "\n"),
+      true,
+      "Cria uma regra no Firewall do Windows só para a rede local (LocalSubnet)."
   elseif M.is_mac then
-    return nil, false, "No macOS o firewall é por aplicativo: na primeira conexão ele pergunta se permite. "
-      .. "Se não perguntou: Ajustes do Sistema → Rede → Firewall → Opções → permita o programa."
+    return nil,
+      false,
+      "No macOS o firewall é por aplicativo: na primeira conexão ele pergunta se permite. "
+        .. "Se não perguntou: Ajustes do Sistema → Rede → Firewall → Opções → permita o programa."
   end
-  return ("sudo ufw allow from 192.168.0.0/16 to any port %d proto tcp && sudo ufw allow from 10.0.0.0/8 to any port %d proto tcp && sudo ufw status | grep %d; read -rp 'Enter para fechar'")
-    :format(port, port, port), false, "Libera a porta só para a rede local (ufw). Sem ufw ativo, não precisa."
+  -- as três faixas de rede local (as mesmas que private() reconhece)
+  return ("sudo ufw allow from 192.168.0.0/16 to any port %d proto tcp && sudo ufw allow from 10.0.0.0/8 to any port %d proto tcp && sudo ufw allow from 172.16.0.0/12 to any port %d proto tcp && sudo ufw status | grep %d; read -rp 'Enter para fechar'"):format(
+    port,
+    port,
+    port,
+    port
+  ),
+    false,
+    "Libera a porta só para a rede local (ufw). Sem ufw ativo, não precisa."
 end
 
 return M

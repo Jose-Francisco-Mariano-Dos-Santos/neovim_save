@@ -42,10 +42,21 @@ local OS_NAME = { windows = "Windows", mac = "macOS", linux = "Linux" }
 M.managers = {
   { name = "apt", os = "linux", bin = "apt-get", update = "sudo apt-get update", install = "sudo apt-get install -y" },
   { name = "dnf", os = "linux", bin = "dnf", install = "sudo dnf install -y" },
-  { name = "pacman", os = "linux", bin = "pacman", update = "sudo pacman -Sy", install = "sudo pacman -S --needed --noconfirm" },
+  {
+    name = "pacman",
+    os = "linux",
+    bin = "pacman",
+    update = "sudo pacman -Sy",
+    install = "sudo pacman -S --needed --noconfirm",
+  },
   { name = "zypper", os = "linux", bin = "zypper", update = "sudo zypper refresh", install = "sudo zypper install -y" },
   { name = "brew", os = "mac", bin = "brew", update = "brew update", install = "brew install" },
-  { name = "winget", os = "windows", bin = "winget", install = "winget install -e --accept-source-agreements --accept-package-agreements --id" },
+  {
+    name = "winget",
+    os = "windows",
+    bin = "winget",
+    install = "winget install -e --accept-source-agreements --accept-package-agreements --id",
+  },
 }
 
 ---@return DevManager?
@@ -128,7 +139,8 @@ for b in gcloud gsutil bq; do ln -sf "$HOME/.local/google-cloud-sdk/bin/$b" "$B/
 ---------------------------------------------------------------
 local function has_nerd_font()
   if IS_WIN or IS_MAC then
-    local dirs = IS_WIN and { (vim.env.LOCALAPPDATA or "") .. "/Microsoft/Windows/Fonts", (vim.env.WINDIR or "C:/Windows") .. "/Fonts" }
+    local dirs = IS_WIN
+        and { (vim.env.LOCALAPPDATA or "") .. "/Microsoft/Windows/Fonts", (vim.env.WINDIR or "C:/Windows") .. "/Fonts" }
       or { vim.fn.expand("~/Library/Fonts"), "/Library/Fonts" }
     for _, d in ipairs(dirs) do
       if #vim.fn.glob(d .. "/*Nerd*", false, true) > 0 then
@@ -202,16 +214,34 @@ end
 --- navegador: no macOS/Windows os apps não ficam no PATH
 local function browser(kind)
   return function()
-    local bins = kind == "chrome" and { "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge" } or { "firefox" }
+    local bins = kind == "chrome"
+        and {
+          "chromium",
+          "chromium-browser",
+          "google-chrome",
+          "google-chrome-stable",
+          "brave-browser",
+          "microsoft-edge",
+        }
+      or { "firefox" }
     for _, b in ipairs(bins) do
       if vim.fn.executable(b) == 1 then
         return b
       end
     end
     local apps = kind == "chrome"
-        and (IS_MAC and { "/Applications/Google Chrome.app", "/Applications/Chromium.app", "/Applications/Brave Browser.app", "/Applications/Microsoft Edge.app" }
-          or { (vim.env.ProgramFiles or "") .. "/Google/Chrome/Application/chrome.exe", (vim.env["ProgramFiles(x86)"] or "") .. "/Microsoft/Edge/Application/msedge.exe" })
-      or (IS_MAC and { "/Applications/Firefox.app" } or { (vim.env.ProgramFiles or "") .. "/Mozilla Firefox/firefox.exe" })
+        and (IS_MAC and {
+          "/Applications/Google Chrome.app",
+          "/Applications/Chromium.app",
+          "/Applications/Brave Browser.app",
+          "/Applications/Microsoft Edge.app",
+        } or {
+          (vim.env.ProgramFiles or "") .. "/Google/Chrome/Application/chrome.exe",
+          (vim.env["ProgramFiles(x86)"] or "") .. "/Microsoft/Edge/Application/msedge.exe",
+        })
+      or (
+        IS_MAC and { "/Applications/Firefox.app" } or { (vim.env.ProgramFiles or "") .. "/Mozilla Firefox/firefox.exe" }
+      )
     for _, a in ipairs(apps) do
       if vim.uv.fs_stat(a) then
         return vim.fs.basename(a):gsub("%.app$", ""):gsub("%.exe$", "")
@@ -248,7 +278,13 @@ M.groups = {
     name = "Essencial (Neovim / LazyVim)",
     tools = {
       { bin = "git", why = "lazy.nvim baixa os plugins", pkg = "git", brew = "git", winget = "Git.Git" },
-      { bin = "curl", why = "downloads do Mason e destes instaladores", pkg = "curl", brew = "curl", winget = "cURL.cURL" },
+      {
+        bin = "curl",
+        why = "downloads do Mason e destes instaladores",
+        pkg = "curl",
+        brew = "curl",
+        winget = "cURL.cURL",
+      },
       { bin = "unzip", why = "Mason extrai pacotes", pkg = "unzip", only = { "linux", "mac" } },
       { bin = "tar", why = "Mason extrai pacotes (no Windows já vem)", pkg = "tar", brew = "gnu-tar" },
       { bin = "gzip", why = "Mason extrai pacotes", pkg = "gzip", only = { "linux", "mac" } },
@@ -260,7 +296,13 @@ M.groups = {
         winget = "BrechtSanders.WinLibs.POSIX.UCRT",
         manual = { mac = "xcode-select --install" },
       },
-      { bin = "node", why = "LSPs (TS, HTML, CSS, JSON...), prettier, eslint", pkg = "nodejs", brew = "node", winget = "OpenJS.NodeJS.LTS" },
+      {
+        bin = "node",
+        why = "LSPs (TS, HTML, CSS, JSON...), prettier, eslint",
+        pkg = "nodejs",
+        brew = "node",
+        winget = "OpenJS.NodeJS.LTS",
+      },
       { bin = "npm", why = "Mason instala LSPs de Node", pkg = "npm", brew = "node", winget = "OpenJS.NodeJS.LTS" },
       {
         bin = { "python3", "python", "py" },
@@ -270,7 +312,14 @@ M.groups = {
         brew = "python@3.12",
         winget = "Python.Python.3.12",
       },
-      { check = has_venv, label = "python3-venv", why = "Mason cria ambientes para pacotes pip (sqlfluff...)", pkg = { apt = "python3-venv", dnf = "python3", pacman = "python", zypper = "python3" }, brew = "python@3.12", winget = "Python.Python.3.12" },
+      {
+        check = has_venv,
+        label = "python3-venv",
+        why = "Mason cria ambientes para pacotes pip (sqlfluff...)",
+        pkg = { apt = "python3-venv", dnf = "python3", pacman = "python", zypper = "python3" },
+        brew = "python@3.12",
+        winget = "Python.Python.3.12",
+      },
       {
         bin = { "xclip", "xsel", "wl-copy", "pbcopy", "win32yank" },
         label = "clipboard",
@@ -280,46 +329,173 @@ M.groups = {
         end,
         winget = "equalsraf.win32yank",
       },
-      { bin = "rg", why = "busca de texto (<leader>/, <leader>sg, <leader>sr)", pkg = "ripgrep", brew = "ripgrep", winget = "BurntSushi.ripgrep.MSVC" },
-      { bin = { "fd", "fdfind" }, label = "fd", why = "busca de arquivos (<leader><space>)", pkg = { apt = "fd-find", dnf = "fd-find", pacman = "fd", zypper = "fd" }, brew = "fd", winget = "sharkdp.fd" },
-      { bin = "lazygit", why = "git em tela cheia (<leader>gg)", script = scripts.lazygit, brew = "lazygit", winget = "JesseDuffield.lazygit" },
-      { check = has_nerd_font, label = "Nerd Font", why = "ícones da interface", script = scripts.nerdfont, brew = "cask:font-jetbrains-mono-nerd-font", winget = "DEVCOM.JetBrainsMonoNerdFont" },
+      {
+        bin = "rg",
+        why = "busca de texto (<leader>/, <leader>sg, <leader>sr)",
+        pkg = "ripgrep",
+        brew = "ripgrep",
+        winget = "BurntSushi.ripgrep.MSVC",
+      },
+      {
+        bin = { "fd", "fdfind" },
+        label = "fd",
+        why = "busca de arquivos (<leader><space>)",
+        pkg = { apt = "fd-find", dnf = "fd-find", pacman = "fd", zypper = "fd" },
+        brew = "fd",
+        winget = "sharkdp.fd",
+      },
+      {
+        bin = "lazygit",
+        why = "git em tela cheia (<leader>gg)",
+        script = scripts.lazygit,
+        brew = "lazygit",
+        winget = "JesseDuffield.lazygit",
+      },
+      {
+        check = has_nerd_font,
+        label = "Nerd Font",
+        why = "ícones da interface",
+        script = scripts.nerdfont,
+        brew = "cask:font-jetbrains-mono-nerd-font",
+        winget = "DEVCOM.JetBrainsMonoNerdFont",
+      },
     },
   },
   {
     name = "C++",
     tools = {
-      { bin = { "g++", "clang++" }, label = "g++", why = "compilar (<leader>rf, <leader>rx, <leader>rd)", pkg = build, winget = "BrechtSanders.WinLibs.POSIX.UCRT", manual = { mac = "xcode-select --install (traz o clang++)" } },
+      {
+        bin = { "g++", "clang++" },
+        label = "g++",
+        why = "compilar (<leader>rf, <leader>rx, <leader>rd)",
+        pkg = build,
+        winget = "BrechtSanders.WinLibs.POSIX.UCRT",
+        manual = { mac = "xcode-select --install (traz o clang++)" },
+      },
       { bin = "cmake", why = "projetos CMake (<leader>m)", pkg = "cmake", brew = "cmake", winget = "Kitware.CMake" },
-      { bin = "ninja", why = "build rápido do CMake", pkg = { apt = "ninja-build", dnf = "ninja-build", pacman = "ninja", zypper = "ninja" }, brew = "ninja", winget = "Ninja-build.Ninja" },
-      { bin = { "gdb", "lldb" }, label = "gdb", why = "debugger alternativo", pkg = "gdb", manual = { mac = "o lldb já vem com o Xcode Command Line Tools", windows = "o gdb vem junto com o WinLibs (gcc/make)" } },
+      {
+        bin = "ninja",
+        why = "build rápido do CMake",
+        pkg = { apt = "ninja-build", dnf = "ninja-build", pacman = "ninja", zypper = "ninja" },
+        brew = "ninja",
+        winget = "Ninja-build.Ninja",
+      },
+      {
+        bin = { "gdb", "lldb" },
+        label = "gdb",
+        why = "debugger alternativo",
+        pkg = "gdb",
+        manual = {
+          mac = "o lldb já vem com o Xcode Command Line Tools",
+          windows = "o gdb vem junto com o WinLibs (gcc/make)",
+        },
+      },
       { bin = "valgrind", why = "vazamentos de memória (além dos sanitizers)", pkg = "valgrind", only = { "linux" } },
     },
   },
   {
     name = "Java / Spring Boot",
     tools = {
-      { bin = "java", why = "liga jdtls, debug, testes e Spring Boot tools", pkg = { apt = "openjdk-21-jdk", dnf = "java-21-openjdk-devel", pacman = "jdk21-openjdk", zypper = "java-21-openjdk-devel" }, brew = "openjdk@21", winget = "EclipseAdoptium.Temurin.21.JDK" },
-      { bin = "mvn", why = "projetos Maven", pkg = "maven", brew = "maven", manual = { windows = "use o mvnw.cmd do projeto, ou: scoop install maven" } },
-      { bin = "gradle", why = "projetos Gradle (ou o gradlew do projeto)", script = scripts.gradle, brew = "gradle", manual = { windows = "use o gradlew.bat do projeto, ou: scoop install gradle" } },
+      {
+        bin = "java",
+        why = "liga jdtls, debug, testes e Spring Boot tools",
+        pkg = {
+          apt = "openjdk-21-jdk",
+          dnf = "java-21-openjdk-devel",
+          pacman = "jdk21-openjdk",
+          zypper = "java-21-openjdk-devel",
+        },
+        brew = "openjdk@21",
+        winget = "EclipseAdoptium.Temurin.21.JDK",
+      },
+      {
+        bin = "mvn",
+        why = "projetos Maven",
+        pkg = "maven",
+        brew = "maven",
+        manual = { windows = "use o mvnw.cmd do projeto, ou: scoop install maven" },
+      },
+      {
+        bin = "gradle",
+        why = "projetos Gradle (ou o gradlew do projeto)",
+        script = scripts.gradle,
+        brew = "gradle",
+        manual = { windows = "use o gradlew.bat do projeto, ou: scoop install gradle" },
+      },
     },
   },
   {
     name = "Web (front-end)",
     tools = {
-      { check = browser("chrome"), label = "chromium", why = "debug no Chrome (<leader>dc)", pkg = "chromium", brew = "cask:google-chrome", winget = "Google.Chrome" },
-      { check = browser("firefox"), label = "firefox", why = "debug no Firefox", pkg = "firefox", brew = "cask:firefox", winget = "Mozilla.Firefox" },
+      {
+        check = browser("chrome"),
+        label = "chromium",
+        why = "debug no Chrome (<leader>dc)",
+        pkg = "chromium",
+        brew = "cask:google-chrome",
+        winget = "Google.Chrome",
+      },
+      {
+        check = browser("firefox"),
+        label = "firefox",
+        why = "debug no Firefox",
+        pkg = "firefox",
+        brew = "cask:firefox",
+        winget = "Mozilla.Firefox",
+      },
     },
   },
   {
     name = "Back-end",
     tools = {
-      { bin = "php", why = "liga PHP/Laravel (intelephense, Blade, artisan)", pkg = { apt = "php-cli php-xml php-mbstring php-curl php-sqlite3", dnf = "php-cli php-xml php-mbstring php-pdo", pacman = "php php-sqlite", zypper = "php8 php8-mbstring php8-sqlite" }, brew = "php", winget = "PHP.PHP.8.3" },
-      { bin = "composer", why = "pacotes PHP / criar projeto Laravel", pkg = "composer", brew = "composer", manual = { windows = "instalador oficial: https://getcomposer.org/Composer-Setup.exe" } },
-      { bin = "go", why = "liga Go (gopls, delve, testes)", pkg = { apt = "golang-go", dnf = "golang", pacman = "go", zypper = "go" }, brew = "go", winget = "GoLang.Go" },
-      { bin = "psql", why = "cliente PostgreSQL (<leader>D)", pkg = { apt = "postgresql-client", dnf = "postgresql", pacman = "postgresql", zypper = "postgresql" }, brew = "libpq", winget = "PostgreSQL.PostgreSQL.16" },
-      { bin = { "mysql", "mariadb" }, label = "mysql", why = "cliente MySQL/MariaDB (<leader>D)", pkg = { apt = "mariadb-client", dnf = "mariadb", pacman = "mariadb-clients", zypper = "mariadb-client" }, brew = "mysql-client", winget = "Oracle.MySQL" },
-      { bin = "sqlite3", why = "cliente SQLite (<leader>D)", pkg = { apt = "sqlite3", dnf = "sqlite", pacman = "sqlite", zypper = "sqlite3" }, brew = "sqlite", winget = "SQLite.SQLite" },
+      {
+        bin = "php",
+        why = "liga PHP/Laravel (intelephense, Blade, artisan)",
+        pkg = {
+          apt = "php-cli php-xml php-mbstring php-curl php-sqlite3",
+          dnf = "php-cli php-xml php-mbstring php-pdo",
+          pacman = "php php-sqlite",
+          zypper = "php8 php8-mbstring php8-sqlite",
+        },
+        brew = "php",
+        winget = "PHP.PHP.8.3",
+      },
+      {
+        bin = "composer",
+        why = "pacotes PHP / criar projeto Laravel",
+        pkg = "composer",
+        brew = "composer",
+        manual = { windows = "instalador oficial: https://getcomposer.org/Composer-Setup.exe" },
+      },
+      {
+        bin = "go",
+        why = "liga Go (gopls, delve, testes)",
+        pkg = { apt = "golang-go", dnf = "golang", pacman = "go", zypper = "go" },
+        brew = "go",
+        winget = "GoLang.Go",
+      },
+      {
+        bin = "psql",
+        why = "cliente PostgreSQL (<leader>D)",
+        pkg = { apt = "postgresql-client", dnf = "postgresql", pacman = "postgresql", zypper = "postgresql" },
+        brew = "libpq",
+        winget = "PostgreSQL.PostgreSQL.16",
+      },
+      {
+        bin = { "mysql", "mariadb" },
+        label = "mysql",
+        why = "cliente MySQL/MariaDB (<leader>D)",
+        pkg = { apt = "mariadb-client", dnf = "mariadb", pacman = "mariadb-clients", zypper = "mariadb-client" },
+        brew = "mysql-client",
+        winget = "Oracle.MySQL",
+      },
+      {
+        bin = "sqlite3",
+        why = "cliente SQLite (<leader>D)",
+        pkg = { apt = "sqlite3", dnf = "sqlite", pacman = "sqlite", zypper = "sqlite3" },
+        brew = "sqlite",
+        winget = "SQLite.SQLite",
+      },
     },
   },
   {
@@ -329,31 +505,101 @@ M.groups = {
         bin = { "docker", "podman" },
         label = "docker",
         why = "liga Docker (Dockerfile/compose, <leader>k)",
-        pkg = { apt = "docker.io docker-compose-v2", dnf = "moby-engine docker-compose", pacman = "docker docker-compose", zypper = "docker docker-compose" },
+        pkg = {
+          apt = "docker.io docker-compose-v2",
+          dnf = "moby-engine docker-compose",
+          pacman = "docker docker-compose",
+          zypper = "docker docker-compose",
+        },
         post = 'sudo usermod -aG docker "$USER" && echo ">> Docker sem sudo: saia e entre de novo na sessão"',
         brew = "cask:docker-desktop",
         winget = "Docker.DockerDesktop",
       },
-      { bin = "kubectl", why = "Kubernetes (<leader>ka/kd/kc)", script = scripts.kubectl, brew = "kubernetes-cli", winget = "Kubernetes.kubectl" },
-      { bin = "k9s", why = "painel do cluster (<leader>kk)", script = scripts.k9s, brew = "k9s", winget = "Derailed.k9s" },
+      {
+        bin = "kubectl",
+        why = "Kubernetes (<leader>ka/kd/kc)",
+        script = scripts.kubectl,
+        brew = "kubernetes-cli",
+        winget = "Kubernetes.kubectl",
+      },
+      {
+        bin = "k9s",
+        why = "painel do cluster (<leader>kk)",
+        script = scripts.k9s,
+        brew = "k9s",
+        winget = "Derailed.k9s",
+      },
       { bin = "helm", why = "liga Helm", script = scripts.helm, brew = "helm", winget = "Helm.Helm" },
-      { bin = { "tofu", "terraform" }, label = "tofu", why = "liga Terraform/OpenTofu (AWS/GCP)", script = scripts.tofu, brew = "opentofu", winget = "OpenTofu.Tofu" },
-      { bin = "lazydocker", why = "painel do Docker (<leader>kD)", script = scripts.lazydocker, brew = "lazydocker", winget = "JesseDuffield.Lazydocker" },
+      {
+        bin = { "tofu", "terraform" },
+        label = "tofu",
+        why = "liga Terraform/OpenTofu (AWS/GCP)",
+        script = scripts.tofu,
+        brew = "opentofu",
+        winget = "OpenTofu.Tofu",
+      },
+      {
+        bin = "lazydocker",
+        why = "painel do Docker (<leader>kD)",
+        script = scripts.lazydocker,
+        brew = "lazydocker",
+        winget = "JesseDuffield.Lazydocker",
+      },
       { bin = "aws", why = "AWS CLI", script = scripts.aws, brew = "awscli", winget = "Amazon.AWSCLI" },
-      { bin = "gcloud", why = "Google Cloud CLI", script = scripts.gcloud, brew = "cask:gcloud-cli", winget = "Google.CloudSDK" },
+      {
+        bin = "gcloud",
+        why = "Google Cloud CLI",
+        script = scripts.gcloud,
+        brew = "cask:gcloud-cli",
+        winget = "Google.CloudSDK",
+      },
     },
   },
   {
     name = "Servidores e rede",
     tools = {
       -- portas e IP: Linux usa ss/ip; macOS (lsof) e Windows (netstat) já trazem o que é preciso
-      { bin = "ss", why = "portas escutando (:Servers portas)", pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" }, only = { "linux" } },
-      { bin = "ip", why = "rotas (:Servers rede)", pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" }, only = { "linux" } },
-      { bin = "ssh", why = "servidores remotos e túneis (<leader>kr/kt)", pkg = { apt = "openssh-client", dnf = "openssh-clients", pacman = "openssh", zypper = "openssh-clients" }, brew = "openssh", winget = "Microsoft.OpenSSH.Preview" },
+      {
+        bin = "ss",
+        why = "portas escutando (:Servers portas)",
+        pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" },
+        only = { "linux" },
+      },
+      {
+        bin = "ip",
+        why = "rotas (:Servers rede)",
+        pkg = { apt = "iproute2", dnf = "iproute", pacman = "iproute2", zypper = "iproute2" },
+        only = { "linux" },
+      },
+      {
+        bin = "ssh",
+        why = "servidores remotos e túneis (<leader>kr/kt)",
+        pkg = { apt = "openssh-client", dnf = "openssh-clients", pacman = "openssh", zypper = "openssh-clients" },
+        brew = "openssh",
+        winget = "Microsoft.OpenSSH.Preview",
+      },
       { bin = "ufw", why = "firewall local (<leader>kf)", pkg = "ufw", only = { "linux" } },
-      { bin = "rsync", why = "deploy mais rápido (sem ele o deploy usa tar | ssh)", pkg = "rsync", brew = "rsync", only = { "linux", "mac" } },
-      { bin = "oci", why = "Oracle Cloud: criar VPS e abrir portas pelo Neovim (<leader>kv)", script = scripts.oci, brew = "oci-cli", winget = "Oracle.OCI-CLI" },
-      { bin = "cloudflared", why = "link temporário na internet para pasta/app (<leader>ke)", script = scripts.cloudflared, brew = "cloudflared", winget = "Cloudflare.cloudflared" },
+      {
+        bin = "rsync",
+        why = "deploy mais rápido (sem ele o deploy usa tar | ssh)",
+        pkg = "rsync",
+        brew = "rsync",
+        only = { "linux", "mac" },
+      },
+      {
+        bin = "oci",
+        why = "Oracle Cloud: criar VPS e abrir portas pelo Neovim (<leader>kv)",
+        script = scripts.oci,
+        brew = "oci-cli",
+        winget = "Oracle.OCI-CLI",
+      },
+      {
+        bin = "cloudflared",
+        why = "link temporário na internet para pasta/app (<leader>ke)",
+        script = scripts.cloudflared,
+        brew = "cloudflared",
+        winget = "Cloudflare.cloudflared",
+      },
       {
         check = github_ssh,
         label = "GitHub SSH",
@@ -445,7 +691,11 @@ function M.install_script(tools)
         posts[#posts + 1] = tool.post
       end
     elseif tool.script then
-      parts[#parts + 1] = ("echo; echo '==> %s'\n(\n%s\n) || echo '!! falhou: %s'"):format(label(tool), tool.script, label(tool))
+      parts[#parts + 1] = ("echo; echo '==> %s'\n(\n%s\n) || echo '!! falhou: %s'"):format(
+        label(tool),
+        tool.script,
+        label(tool)
+      )
     else
       manual[#manual + 1] = label(tool)
     end
@@ -491,7 +741,10 @@ function M.install_script_other(tools, pm)
   if pm.name == "winget" then
     local lines = { "# DevCheck — instalação pelo winget" }
     for _, id in ipairs(ids) do
-      lines[#lines + 1] = ("Write-Host '==> %s'; winget install -e --accept-source-agreements --accept-package-agreements --id %s"):format(id, id)
+      lines[#lines + 1] = ("Write-Host '==> %s'; winget install -e --accept-source-agreements --accept-package-agreements --id %s"):format(
+        id,
+        id
+      )
     end
     lines[#lines + 1] = "Write-Host ''; Write-Host '==> pronto (abra um terminal novo para o PATH atualizar)'"
     return table.concat(lines, "\r\n") .. "\r\n", manual
@@ -537,7 +790,12 @@ function M.open()
     lines[#lines + 1] = ""
   end
   local header = {
-    ("# Ferramentas: %d de %d instaladas · %s · %s"):format(ok_count, total, OS_NAME[M.os], pm and pm.name or ("sem gerenciador: " .. M.manager_hint[M.os])),
+    ("# Ferramentas: %d de %d instaladas · %s · %s"):format(
+      ok_count,
+      total,
+      OS_NAME[M.os],
+      pm and pm.name or ("sem gerenciador: " .. M.manager_hint[M.os])
+    ),
     "  i = instalar o que falta · y = copiar comando da linha · Y = copiar tudo · q = fechar",
     "",
   }
@@ -641,7 +899,8 @@ local function run_script(script)
   local f = assert(io.open(file, "wb"))
   f:write(IS_WIN and ("\239\187\191" .. script) or script)
   f:close()
-  local cmd = IS_WIN and ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' .. file .. '"') or ("bash " .. vim.fn.shellescape(file))
+  local cmd = IS_WIN and ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' .. file .. '"')
+    or ("bash " .. vim.fn.shellescape(file))
   local ok = os.execute(cmd)
   os.remove(file)
   return ok == 0 or ok == true
@@ -667,7 +926,8 @@ function M.cli(args)
     any = any or #g.missing > 0
   end
   if any then
-    local mode = flags["--yes"] and "t" or ask("\nInstalar o que falta? [t]udo / [g]rupo a grupo / [n]ão (padrão n):", "n")
+    local mode = flags["--yes"] and "t"
+      or ask("\nInstalar o que falta? [t]udo / [g]rupo a grupo / [n]ão (padrão n):", "n")
     for _, g in ipairs(status) do
       if #g.missing > 0 then
         local names = table.concat(vim.tbl_map(label, g.missing), ", ")
@@ -685,8 +945,13 @@ function M.cli(args)
     if #manual > 0 then
       print(c("33", "\nSem instalador automático (instale manualmente): " .. table.concat(manual, ", ")))
     end
-    print(c("2", IS_WIN and "\nVai executar (o winget pode pedir confirmação do administrador):"
-      or (IS_MAC and "\nVai executar (Homebrew):" or "\nVai executar (pacotes pedem a senha do sudo):")))
+    print(
+      c(
+        "2",
+        IS_WIN and "\nVai executar (o winget pode pedir confirmação do administrador):"
+          or (IS_MAC and "\nVai executar (Homebrew):" or "\nVai executar (pacotes pedem a senha do sudo):")
+      )
+    )
     print(c("2", (script:gsub(vim.pesc(M.prelude), "[prelúdio]\n"))))
     if flags["--yes"] or ask("Executar? [S/n]", "s") == "s" then
       run_script(script)
@@ -698,11 +963,17 @@ function M.cli(args)
   -- plugins nas versões do lazy-lock.json
   local config = vim.fn.stdpath("config")
   if vim.uv.fs_stat(config .. "/lazy-lock.json") and not flags["--no-plugins"] then
-    local answer = flags["--yes"] and "s" or ask("\nRestaurar os plugins nas versões do lazy-lock.json (Lazy restore)? [s/N]", "n")
+    local answer = flags["--yes"] and "s"
+      or ask("\nRestaurar os plugins nas versões do lazy-lock.json (Lazy restore)? [s/N]", "n")
     if answer == "s" then
       local nvim = IS_WIN and ('"' .. vim.v.progpath .. '"') or vim.fn.shellescape(vim.v.progpath)
       os.execute(nvim .. ' --headless "+Lazy! restore" +qa')
-      print(c("32", "Plugins restaurados. LSPs, formatters e parsers do tree-sitter são instalados na primeira abertura do nvim."))
+      print(
+        c(
+          "32",
+          "Plugins restaurados. LSPs, formatters e parsers do tree-sitter são instalados na primeira abertura do nvim."
+        )
+      )
     end
   end
 end

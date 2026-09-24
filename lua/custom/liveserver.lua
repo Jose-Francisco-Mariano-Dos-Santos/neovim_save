@@ -127,7 +127,7 @@ local function listing(dir, url)
     return a.name < b.name
   end)
   local base = url:sub(-1) == "/" and url or (url .. "/")
-  local rows = { "<li><a href=\"../\">../</a></li>" }
+  local rows = { '<li><a href="../">../</a></li>' }
   for _, it in ipairs(items) do
     local n = escape_html(it.name) .. (it.dir and "/" or "")
     rows[#rows + 1] = ('<li><a href="%s%s">%s</a></li>'):format(base, n, n)
@@ -155,7 +155,9 @@ local function handle(client, request)
 
   if path == EVENTS_PATH then
     M.clients[client] = true
-    client:write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+    client:write(
+      "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n"
+    )
     return
   end
 
@@ -295,7 +297,11 @@ function M.start(root, no_open)
       end
     end,
   })
-  vim.notify(("Live Server em http://localhost:%d\nRaiz: %s"):format(M.port, vim.fn.fnamemodify(M.root, ":~")), vim.log.levels.INFO, { title = "Live Server" })
+  vim.notify(
+    ("Live Server em http://localhost:%d\nRaiz: %s"):format(M.port, vim.fn.fnamemodify(M.root, ":~")),
+    vim.log.levels.INFO,
+    { title = "Live Server" }
+  )
   if not no_open then
     M.open()
   end

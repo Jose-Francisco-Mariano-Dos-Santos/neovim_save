@@ -62,7 +62,10 @@ local function run_async(cmd, cwd, label)
         vim.notify("✔ " .. label, vim.log.levels.INFO)
       else
         local err = trim(table.concat(stderr_lines, "\n"))
-        vim.notify("✘ " .. label .. (err ~= "" and (":\n" .. err) or " (código " .. code .. ")"), vim.log.levels.ERROR)
+        vim.notify(
+          "✘ " .. label .. (err ~= "" and (":\n" .. err) or " (código " .. code .. ")"),
+          vim.log.levels.ERROR
+        )
       end
     end,
   }
@@ -105,7 +108,13 @@ local dependency_checkers = {
   cargo = function(name, done)
     run_bg("cargo install --list", function(ok, out)
       local found = ok and out:find(name, 1, true) ~= nil
-      done(found, "crate '" .. name .. "' " .. (found and "instalado via cargo install" or "não encontrado em 'cargo install --list'"))
+      done(
+        found,
+        "crate '"
+          .. name
+          .. "' "
+          .. (found and "instalado via cargo install" or "não encontrado em 'cargo install --list'")
+      )
     end)
   end,
   apt = function(name, done)
@@ -128,7 +137,10 @@ local function check_dependency(spec, cb)
   end
   local kind, name = spec:match("^([%w_]+):(.+)$")
   if not kind or not dependency_checkers[kind] then
-    return cb(false, "tipo de verificação desconhecido: '" .. spec .. "' (use bin:, npm:, pip:, cargo:, apt: ou plugin:)")
+    return cb(
+      false,
+      "tipo de verificação desconhecido: '" .. spec .. "' (use bin:, npm:, pip:, cargo:, apt: ou plugin:)"
+    )
   end
   dependency_checkers[kind](name, cb)
 end
@@ -160,11 +172,17 @@ local function compress_zip()
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
+  local O = require("custom.os")
   if vim.fn.executable("zip") == 1 then
     run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
-  else
+  elseif not O.is_linux then
     -- Windows/macOS: o tar (bsdtar) cria .zip pela extensão (-a)
     run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base)
+  elseif vim.fn.executable(O.python()) == 1 then
+    -- Linux sem zip: o tar do GNU não faz .zip (sairia um .tar com nome .zip)
+    run_async({ O.python(), "-m", "zipfile", "-c", out, base }, dir, "Compactar (zip): " .. base)
+  else
+    vim.notify("Para .zip instale o zip (sudo apt install zip) ou use .tar.gz (<leader>Ucg)", vim.log.levels.WARN)
   end
 end
 
@@ -188,8 +206,11 @@ local function decompress()
   local base = vim.fn.fnamemodify(src, ":t")
 
   if base:match("%.zip$") then
+    local O = require("custom.os")
     if vim.fn.executable("unzip") == 1 then
       run_async({ "unzip", "-o", base }, dir, "Descompactar: " .. base)
+    elseif O.is_linux then
+      run_async({ O.python(), "-m", "zipfile", "-e", base, "." }, dir, "Descompactar: " .. base) -- tar do GNU não abre .zip
     else
       run_async({ "tar", "-xf", base }, dir, "Descompactar: " .. base) -- bsdtar (Windows/macOS) abre .zip
     end

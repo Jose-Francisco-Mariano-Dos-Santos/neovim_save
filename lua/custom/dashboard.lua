@@ -101,10 +101,24 @@ function M.keys()
   return {
     { icon = "󰈞 ", key = "f", desc = "Buscar arquivo", action = pick("files") },
     { icon = "󰝒 ", key = "n", desc = "Novo arquivo", action = ":ene | startinsert" },
-    { icon = "󰈙 ", key = "t", desc = "Novo de template", action = function() require("custom.templates").new() end },
+    {
+      icon = "󰈙 ",
+      key = "t",
+      desc = "Novo de template",
+      action = function()
+        require("custom.templates").new()
+      end,
+    },
     { icon = "󱎸 ", key = "g", desc = "Buscar texto", action = pick("live_grep") },
     { icon = "󰋚 ", key = "r", desc = "Recentes", action = pick("oldfiles") },
-    { icon = "󰉋 ", key = "p", desc = "Projetos", action = function() Snacks.picker.projects() end },
+    {
+      icon = "󰉋 ",
+      key = "p",
+      desc = "Projetos",
+      action = function()
+        Snacks.picker.projects()
+      end,
+    },
     { icon = "󰒍 ", key = "s", desc = "Servidores e rede", action = ":Servers" },
     { icon = "󰗠 ", key = "d", desc = "DevCheck (dependências)", action = ":DevCheck" },
     { icon = "󰒓 ", key = "c", desc = "Configuração", action = pick("files", { cwd = vim.fn.stdpath("config") }) },

@@ -39,7 +39,7 @@ local function encode(data)
   for i, name in ipairs(names) do
     local s = data[name]
     local entry = {
-      '  ' .. vim.json.encode(name) .. ": {",
+      "  " .. vim.json.encode(name) .. ": {",
       '    "prefix": ' .. vim.json.encode(s.prefix) .. ",",
       '    "description": ' .. vim.json.encode(s.description or "") .. ",",
       '    "body": ' .. vim.json.encode(type(s.body) == "table" and s.body or { s.body }),
@@ -102,7 +102,7 @@ end
 ---------------------------------------------------------------
 -- Editor flutuante do corpo
 ---------------------------------------------------------------
----@param opts {ft:string, name:string, prefix:string, description:string, body:string[], old_name?:string}
+---@param opts {ft:string, name:string, prefix:string, prefixes?:string|string[], description:string, body:string[], old_name?:string}
 local function edit_body(opts)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(buf, ("snippet://%s/%s"):format(opts.ft, opts.name))
@@ -129,17 +129,35 @@ local function edit_body(opts)
     buffer = buf,
     callback = function()
       local data = M.load(opts.ft)
+      -- o nome (= descrição) é a chave no JSON: outro snippet com o mesmo
+      -- nome seria sobrescrito sem aviso
+      if data[opts.name] and opts.old_name ~= opts.name then
+        local msg = ("Já existe o snippet '%s' em %s.json. Sobrescrever?"):format(opts.name, opts.ft)
+        if vim.fn.confirm(msg, "&Sim\n&Não", 2) ~= 1 then
+          vim.notify(
+            "Não salvo: mude a descrição (crie de novo com outro nome)",
+            vim.log.levels.WARN,
+            { title = "Snippets" }
+          )
+          return
+        end
+      end
       if opts.old_name and opts.old_name ~= opts.name then
         data[opts.old_name] = nil
       end
       data[opts.name] = {
-        prefix = opts.prefix,
+        -- ao editar, mantém todos os prefixos (a lista original), não só o 1º
+        prefix = opts.prefixes or opts.prefix,
         description = opts.description,
         body = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       }
       M.save(opts.ft, data)
       vim.bo[buf].modified = false
-      vim.notify(("Snippet '%s' salvo (%s → %s)"):format(opts.name, opts.ft, opts.prefix), vim.log.levels.INFO, { title = "Snippets" })
+      vim.notify(
+        ("Snippet '%s' salvo (%s → %s)"):format(opts.name, opts.ft, opts.prefix),
+        vim.log.levels.INFO,
+        { title = "Snippets" }
+      )
       win:close()
     end,
   })
@@ -164,7 +182,13 @@ function M.new(selection)
           return
         end
         local body = selection and escape_body(dedent(selection)) or { "$0" }
-        edit_body({ ft = sft, name = desc ~= "" and desc or prefix, prefix = prefix, description = desc or "", body = body })
+        edit_body({
+          ft = sft,
+          name = desc ~= "" and desc or prefix,
+          prefix = prefix,
+          description = desc or "",
+          body = body,
+        })
       end)
     end)
   end)
@@ -205,7 +229,11 @@ function M.list()
     end
   end
   if #items == 0 then
-    vim.notify("Nenhum snippet personalizado para '" .. ft .. "' (crie com <leader>Ts)", vim.log.levels.INFO, { title = "Snippets" })
+    vim.notify(
+      "Nenhum snippet personalizado para '" .. ft .. "' (crie com <leader>Ts)",
+      vim.log.levels.INFO,
+      { title = "Snippets" }
+    )
     return
   end
   table.sort(items, function(a, b)
@@ -237,7 +265,15 @@ function M.list()
         picker:close()
         local s = item.snippet
         vim.schedule(function()
-          edit_body({ ft = item.ft, name = item.name, old_name = item.name, prefix = item.prefix, description = s.description or "", body = item.body })
+          edit_body({
+            ft = item.ft,
+            name = item.name,
+            old_name = item.name,
+            prefix = item.prefix,
+            prefixes = s.prefix,
+            description = s.description or "",
+            body = item.body,
+          })
         end)
       end,
       snippet_delete = function(picker, item)
@@ -251,7 +287,12 @@ function M.list()
       end,
     },
     win = {
-      input = { keys = { ["<C-e>"] = { "snippet_edit", mode = { "n", "i" } }, ["<C-x>"] = { "snippet_delete", mode = { "n", "i" } } } },
+      input = {
+        keys = {
+          ["<C-e>"] = { "snippet_edit", mode = { "n", "i" } },
+          ["<C-x>"] = { "snippet_delete", mode = { "n", "i" } },
+        },
+      },
     },
   })
 end

@@ -45,7 +45,7 @@ local function find_function_declarator(decl)
 end
 
 --- Monta a assinatura da definição a partir da declaração sob o cursor
----@return string? signature, string? err
+---@return string? signature, string? err, string? qualified, string[]? params
 function M.definition_signature(buf)
   buf = buf or 0
   local node = vim.treesitter.get_node({ bufnr = buf })
@@ -133,14 +133,53 @@ function M.definition_signature(buf)
   if #suffix > 0 then
     sig = sig .. " " .. table.concat(suffix, " ")
   end
-  return vim.trim((ret ~= "" and ret .. " " or "") .. sig), nil, table.concat(quals) .. name
+  return vim.trim((ret ~= "" and ret .. " " or "") .. sig), nil, table.concat(quals) .. name, params
+end
+
+--- Tipos dos parâmetros, sem nomes/espaços: {"int a", "const T& b = x"} → "int,constT&"
+--- (compara declaração e definição mesmo com nomes diferentes)
+function M.param_shape(params)
+  local out = {}
+  for _, p in ipairs(params) do
+    p = vim.trim(p:gsub("=.*$", ""):gsub("%[.-%]%s*$", ""))
+    -- tira o nome do parâmetro (último identificador), se houver tipo antes dele
+    local typ = p:match("^(.-[%*&>%s])[%a_][%w_]*$")
+    if typ and vim.trim(typ) ~= "" and not vim.trim(typ):match("^const$") then
+      p = typ
+    end
+    out[#out + 1] = (p:gsub("%s+", ""))
+  end
+  return table.concat(out, ",")
+end
+
+--- Separa "a, b<c, d>, e" pelas vírgulas de fora (ignora as de <>/()/{})
+local function split_params(s)
+  local list, depth, cur = {}, 0, {}
+  for c in s:gmatch(".") do
+    if c:match("[<%({]") then
+      depth = depth + 1
+    elseif c:match("[>%)}]") then
+      depth = depth - 1
+    end
+    if c == "," and depth == 0 then
+      list[#list + 1] = table.concat(cur)
+      cur = {}
+    else
+      cur[#cur + 1] = c
+    end
+  end
+  if vim.trim(table.concat(cur)) ~= "" then
+    list[#list + 1] = table.concat(cur)
+  end
+  return list
 end
 
 --- Arquivo fonte do header atual: clangd (switchSourceHeader) ou <nome>.cpp ao lado
 local function source_for(buf, header)
   local client = vim.lsp.get_clients({ bufnr = buf, name = "clangd" })[1]
   if client then
-    local res = client:request_sync("textDocument/switchSourceHeader", vim.lsp.util.make_text_document_params(buf), 1000, buf)
+    local res =
+      client:request_sync("textDocument/switchSourceHeader", vim.lsp.util.make_text_document_params(buf), 1000, buf)
     if res and res.result then
       return vim.uri_to_fname(res.result)
     end
@@ -166,7 +205,7 @@ function M.implement()
     vim.notify("Use num header (.h/.hpp) com o cursor na declaração", vim.log.levels.WARN, { title = "C++" })
     return
   end
-  local sig, err, qualified = M.definition_signature(buf)
+  local sig, err, qualified, params = M.definition_signature(buf)
   if not sig then
     vim.notify(err, vim.log.levels.WARN, { title = "C++" })
     return
@@ -182,11 +221,19 @@ function M.implement()
     api.nvim_buf_set_lines(sbuf, 0, -1, false, { ('#include "%s"'):format(rel) })
   end
 
-  -- já existe? só pula até ela
+  -- já existe (mesmo nome E mesmos tipos de parâmetros)? só pula até ela.
+  -- Só o nome não basta: com sobrecarga, soma(int) não é soma(double).
   local lines = api.nvim_buf_get_lines(sbuf, 0, -1, false)
   local needle = qualified:gsub("%s+", "") .. "("
+  local want = M.param_shape(params)
   for i, l in ipairs(lines) do
-    if l:gsub("%s+", ""):find(needle, 1, true) then
+    local found = l:gsub("%s+", ""):find(needle, 1, true)
+    -- o "(" logo depois do nome; os parâmetros podem seguir nas próximas linhas
+    local _, name_end = l:find(qualified, 1, true)
+    local open = found and l:find("(", name_end or 1, true)
+    local args = open
+      and (l:sub(open) .. " " .. table.concat(lines, " ", i + 1, math.min(#lines, i + 10))):match("^%b()")
+    if args and M.param_shape(split_params(args:sub(2, -2))) == want then
       api.nvim_win_set_cursor(0, { i, 0 })
       vim.notify("A implementação já existe", vim.log.levels.INFO, { title = "C++" })
       return

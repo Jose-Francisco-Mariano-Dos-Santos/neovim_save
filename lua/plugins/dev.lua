@@ -31,14 +31,29 @@ local function cloud_keys()
   end
   add("k9s", { "<leader>kk", term("k9s"), desc = "K8s: k9s (cluster)" })
   add("kubectl", { "<leader>ka", runner("kubectl apply -f"), desc = "K8s: apply (arquivo)" })
-  add("kubectl", { "<leader>kd", runner("kubectl delete -f"), desc = "K8s: delete (arquivo)" })
+  add("kubectl", {
+    "<leader>kd",
+    function()
+      -- apaga recursos do cluster: confirma antes, mostrando o contexto atual
+      local file = vim.fn.expand("%:t")
+      local ctx = vim.trim(vim.fn.system({ "kubectl", "config", "current-context" }))
+      if vim.fn.confirm(("kubectl delete -f %s\nno contexto '%s'?"):format(file, ctx), "&Sim\n&Não", 2) == 1 then
+        runner("kubectl delete -f")()
+      end
+    end,
+    desc = "K8s: delete (arquivo)",
+  })
   add("kubectl", {
     "<leader>kc",
     function()
       local ctxs = vim.fn.systemlist({ "kubectl", "config", "get-contexts", "-o", "name" })
       vim.ui.select(ctxs, { prompt = "Contexto Kubernetes" }, function(ctx)
         if ctx then
-          vim.notify(vim.fn.system({ "kubectl", "config", "use-context", ctx }), vim.log.levels.INFO, { title = "kubectl" })
+          vim.notify(
+            vim.fn.system({ "kubectl", "config", "use-context", ctx }),
+            vim.log.levels.INFO,
+            { title = "kubectl" }
+          )
         end
       end)
     end,
@@ -47,9 +62,21 @@ local function cloud_keys()
   add("lazydocker", { "<leader>kD", term("lazydocker"), desc = "Docker: lazydocker (este PC)" })
   -- servidores e rede (lua/custom/servers.lua) — só ferramentas padrão do Linux
   local function servers(section, desc, key)
-    keys[#keys + 1] = { key, function() require("custom.servers").open(section) end, desc = desc }
+    keys[#keys + 1] = {
+      key,
+      function()
+        require("custom.servers").open(section)
+      end,
+      desc = desc,
+    }
   end
-  keys[#keys + 1] = { "<leader>ks", function() require("custom.painel").open() end, desc = "Painel: servidores e apps" }
+  keys[#keys + 1] = {
+    "<leader>ks",
+    function()
+      require("custom.painel").open()
+    end,
+    desc = "Painel: servidores e apps",
+  }
   servers("portas", "Este PC: Portas abertas", "<leader>kp")
   servers("rede", "Este PC: IPs, DNS, IP público", "<leader>kn")
   servers("remoto", "Servidor: Lista e SSH", "<leader>kr")
@@ -59,16 +86,46 @@ local function cloud_keys()
   servers("firewall", "Este PC: Firewall (ufw)", "<leader>kf")
   -- preparar servidor, stack de containers, deploy e Oracle (lua/custom/deploy.lua)
   local function deploy(fn, desc, key)
-    keys[#keys + 1] = { key, function() require("custom.deploy")[fn]() end, desc = desc }
+    keys[#keys + 1] = {
+      key,
+      function()
+        require("custom.deploy")[fn]()
+      end,
+      desc = desc,
+    }
   end
   deploy("prepare", "Servidor: Preparar novo", "<leader>kb")
   deploy("project", "Publicar: projeto atual", "<leader>kw")
   deploy("stack_menu", "Servidor: Containers", "<leader>kx")
   deploy("oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
-  keys[#keys + 1] = { "<leader>ko", function() require("custom.servers").pick_server(require("custom.servers").run_command) end, desc = "Servidor: Executar comando" }
-  keys[#keys + 1] = { "<leader>ke", function() require("custom.compartilhar").open() end, desc = "Compartilhar: pasta/app" }
-  keys[#keys + 1] = { "<leader>kz", function() require("custom.seguranca").open() end, desc = "Segurança: o que está exposto" }
-  keys[#keys + 1] = { "<leader>kh", function() require("custom.seguranca").local_ssh() end, desc = "Este PC: acesso SSH" }
+  keys[#keys + 1] = {
+    "<leader>ko",
+    function()
+      require("custom.servers").pick_server(require("custom.servers").run_command)
+    end,
+    desc = "Servidor: Executar comando",
+  }
+  keys[#keys + 1] = {
+    "<leader>ke",
+    function()
+      require("custom.compartilhar").open()
+    end,
+    desc = "Compartilhar: pasta/app",
+  }
+  keys[#keys + 1] = {
+    "<leader>kz",
+    function()
+      require("custom.seguranca").open()
+    end,
+    desc = "Segurança: o que está exposto",
+  }
+  keys[#keys + 1] = {
+    "<leader>kh",
+    function()
+      require("custom.seguranca").local_ssh()
+    end,
+    desc = "Este PC: acesso SSH",
+  }
   return keys
 end
 
@@ -107,7 +164,13 @@ return {
     dependencies = { "saghen/blink.download" },
     cmd = { "Kubectl", "Kubectx", "Kubens" },
     keys = {
-      { "<leader>kK", function() require("kubectl").toggle({ tab = true }) end, desc = "K8s: Painel no Editor" },
+      {
+        "<leader>kK",
+        function()
+          require("kubectl").toggle({ tab = true })
+        end,
+        desc = "K8s: Painel no Editor",
+      },
     },
     opts = {},
   },
@@ -128,8 +191,20 @@ return {
     "p00f/clangd_extensions.nvim",
     optional = true,
     keys = {
-      { "<leader>ci", function() require("custom.cpp").implement() end, ft = { "c", "cpp" }, desc = "Implementar no .cpp (declaração sob o cursor)" },
-      { "<leader>cH", "<cmd>vsplit | LspClangdSwitchSourceHeader<cr>", ft = { "c", "cpp" }, desc = "Header/Source em Split" },
+      {
+        "<leader>ci",
+        function()
+          require("custom.cpp").implement()
+        end,
+        ft = { "c", "cpp" },
+        desc = "Implementar no .cpp (declaração sob o cursor)",
+      },
+      {
+        "<leader>cH",
+        "<cmd>vsplit | LspClangdSwitchSourceHeader<cr>",
+        ft = { "c", "cpp" },
+        desc = "Header/Source em Split",
+      },
       { "<leader>cT", "<cmd>ClangdTypeHierarchy<cr>", ft = { "c", "cpp" }, desc = "Hierarquia de Tipos" },
       { "<leader>cI", "<cmd>ClangdSymbolInfo<cr>", ft = { "c", "cpp" }, desc = "Info do Símbolo" },
       { "<leader>cX", "<cmd>ClangdAST<cr>", ft = { "c", "cpp" }, desc = "Árvore Sintática (AST)" },
@@ -161,7 +236,11 @@ return {
         callback = function(ev)
           local client = vim.lsp.get_client_by_id(ev.data.client_id)
           if client and client.name == "clangd" then
-            vim.notify("clangd indexando com " .. cores.describe() .. " (-j=" .. cores.jobs() .. ")", vim.log.levels.INFO, { title = "C++" })
+            vim.notify(
+              "clangd indexando com " .. cores.describe() .. " (-j=" .. cores.jobs() .. ")",
+              vim.log.levels.INFO,
+              { title = "C++" }
+            )
             vim.api.nvim_del_augroup_by_name("custom_clangd_cores")
           end
         end,
@@ -203,29 +282,117 @@ return {
         local ok, spring = pcall(require, "spring_boot")
         if ok then
           config.init_options = config.init_options or {}
-          config.init_options.bundles = vim.list_extend(vim.deepcopy(config.init_options.bundles or {}), spring.java_extensions())
+          config.init_options.bundles =
+            vim.list_extend(vim.deepcopy(config.init_options.bundles or {}), spring.java_extensions())
         end
         return config
       end
     end,
     keys = {
       { "<leader>j", "", ft = "java", desc = "+java" },
-      { "<leader>jo", function() require("jdtls").organize_imports() end, ft = "java", desc = "Organizar Imports" },
-      { "<leader>jv", function() require("jdtls").extract_variable_all() end, ft = "java", desc = "Extrair Variável" },
-      { "<leader>jv", function() require("jdtls").extract_variable_all(true) end, mode = "x", ft = "java", desc = "Extrair Variável" },
-      { "<leader>jc", function() require("jdtls").extract_constant() end, ft = "java", desc = "Extrair Constante" },
-      { "<leader>jc", function() require("jdtls").extract_constant(true) end, mode = "x", ft = "java", desc = "Extrair Constante" },
-      { "<leader>jm", function() require("jdtls").extract_method(true) end, mode = "x", ft = "java", desc = "Extrair Método" },
-      { "<leader>jg", function() vim.lsp.buf.code_action({ context = { only = { "source" }, diagnostics = {} } }) end, ft = "java", desc = "Gerar (getters/setters, construtor, toString...)" },
-      { "<leader>jt", function() require("jdtls").test_class() end, ft = "java", desc = "Testar Classe" },
-      { "<leader>jn", function() require("jdtls").test_nearest_method() end, ft = "java", desc = "Testar Método Atual" },
-      { "<leader>jp", function() require("jdtls.tests").goto_subjects() end, ft = "java", desc = "Alternar Classe/Teste" },
+      {
+        "<leader>jo",
+        function()
+          require("jdtls").organize_imports()
+        end,
+        ft = "java",
+        desc = "Organizar Imports",
+      },
+      {
+        "<leader>jv",
+        function()
+          require("jdtls").extract_variable_all()
+        end,
+        ft = "java",
+        desc = "Extrair Variável",
+      },
+      {
+        "<leader>jv",
+        function()
+          require("jdtls").extract_variable_all(true)
+        end,
+        mode = "x",
+        ft = "java",
+        desc = "Extrair Variável",
+      },
+      {
+        "<leader>jc",
+        function()
+          require("jdtls").extract_constant()
+        end,
+        ft = "java",
+        desc = "Extrair Constante",
+      },
+      {
+        "<leader>jc",
+        function()
+          require("jdtls").extract_constant(true)
+        end,
+        mode = "x",
+        ft = "java",
+        desc = "Extrair Constante",
+      },
+      {
+        "<leader>jm",
+        function()
+          require("jdtls").extract_method(true)
+        end,
+        mode = "x",
+        ft = "java",
+        desc = "Extrair Método",
+      },
+      {
+        "<leader>jg",
+        function()
+          vim.lsp.buf.code_action({ context = { only = { "source" }, diagnostics = {} } })
+        end,
+        ft = "java",
+        desc = "Gerar (getters/setters, construtor, toString...)",
+      },
+      {
+        "<leader>jt",
+        function()
+          require("jdtls").test_class()
+        end,
+        ft = "java",
+        desc = "Testar Classe",
+      },
+      {
+        "<leader>jn",
+        function()
+          require("jdtls").test_nearest_method()
+        end,
+        ft = "java",
+        desc = "Testar Método Atual",
+      },
+      {
+        "<leader>jp",
+        function()
+          require("jdtls.tests").goto_subjects()
+        end,
+        ft = "java",
+        desc = "Alternar Classe/Teste",
+      },
       { "<leader>jb", "<cmd>JdtCompile full<cr>", ft = "java", desc = "Compilar Workspace" },
       { "<leader>ju", "<cmd>JdtUpdateConfig<cr>", ft = "java", desc = "Atualizar Projeto (pom/gradle)" },
       { "<leader>jr", "<cmd>JdtRestart<cr>", ft = "java", desc = "Reiniciar jdtls" },
       { "<leader>jW", "<cmd>JdtWipeDataAndRestart<cr>", ft = "java", desc = "Limpar Cache do jdtls" },
-      { "<leader>jB", function() Snacks.picker.lsp_workspace_symbols({ search = "@+" }) end, ft = "java", desc = "Spring: Beans" },
-      { "<leader>je", function() Snacks.picker.lsp_workspace_symbols({ search = "@/" }) end, ft = "java", desc = "Spring: Endpoints (rotas)" },
+      {
+        "<leader>jB",
+        function()
+          Snacks.picker.lsp_workspace_symbols({ search = "@+" })
+        end,
+        ft = "java",
+        desc = "Spring: Beans",
+      },
+      {
+        "<leader>je",
+        function()
+          Snacks.picker.lsp_workspace_symbols({ search = "@/" })
+        end,
+        ft = "java",
+        desc = "Spring: Endpoints (rotas)",
+      },
     },
   },
 
@@ -235,7 +402,13 @@ return {
     opts = {
       servers = {
         yamlls = {
-          settings = { yaml = { schemas = { kubernetes = { "k8s/**/*.yaml", "kube/**/*.yaml", "manifests/**/*.yaml", "deploy/**/*.yaml" } } } },
+          settings = {
+            yaml = {
+              schemas = {
+                kubernetes = { "k8s/**/*.yaml", "kube/**/*.yaml", "manifests/**/*.yaml", "deploy/**/*.yaml" },
+              },
+            },
+          },
         },
       },
     },

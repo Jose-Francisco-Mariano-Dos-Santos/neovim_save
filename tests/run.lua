@@ -50,16 +50,27 @@ node           12345 ana   23u  IPv6 0x1      0t0  TCP [::1]:3000 (LISTEN)
 Google\x20Chrome 777 ana   40u  IPv4 0x2      0t0  TCP 192.168.0.5:9222 (LISTEN)
 rapportd         612 ana    9u  IPv4 0x3      0t0  TCP *:49152 (LISTEN)
 ]])
-ok(#lsof == 3 and lsof[1].exp == "local" and lsof[2].proc == "Google Chrome" and lsof[3].exp == "todas", "lsof (macOS)", vim.inspect(lsof))
-local ns = O.parse_netstat([[
+ok(
+  #lsof == 3 and lsof[1].exp == "local" and lsof[2].proc == "Google Chrome" and lsof[3].exp == "todas",
+  "lsof (macOS)",
+  vim.inspect(lsof)
+)
+local ns = O.parse_netstat(
+  [[
   Proto  Endereço local         Endereço externo       Estado         PID
   TCP    0.0.0.0:3000           0.0.0.0:0              OUVINDO         8420
   TCP    127.0.0.1:5432         0.0.0.0:0              OUVINDO         4321
   TCP    192.168.0.20:49702     142.250.79.14:443      ESTABELECIDO    9000
   TCP    [::1]:5173             [::]:0                 OUVINDO         8420
   UDP    0.0.0.0:5353           *:*                                    2345
-]], '"node.exe","8420","Console","1","80 K"\n"postgres.exe","4321","Services","0","20 K"\n')
-ok(#ns == 3 and ns[1].proc == "node" and ns[3].proc == "postgres" and ns[3].exp == "local", "netstat (Windows, em português)", vim.inspect(ns))
+]],
+  '"node.exe","8420","Console","1","80 K"\n"postgres.exe","4321","Services","0","20 K"\n'
+)
+ok(
+  #ns == 3 and ns[1].proc == "node" and ns[3].proc == "postgres" and ns[3].exp == "local",
+  "netstat (Windows, em português)",
+  vim.inspect(ns)
+)
 ok(O.parse_etime("2-03:04:05") == 183845 and O.parse_etime("05:07") == 307, "tempo de processo (ps etime)")
 
 ---------------------------------------------------------------
@@ -85,7 +96,11 @@ end)
 wait(function()
   return list ~= nil
 end)
-ok(found ~= nil and found.exp == "local", ("portas abertas: acha a porta %d"):format(port), found and vim.inspect(found) or (#(list or {}) .. " portas lidas"))
+ok(
+  found ~= nil and found.exp == "local",
+  ("portas abertas: acha a porta %d"):format(port),
+  found and vim.inspect(found) or (#(list or {}) .. " portas lidas")
+)
 srv:close()
 
 local ages
@@ -108,7 +123,11 @@ ok(sh_out == "ola", "shell local (" .. O.shell("")[1] .. ")", sh_out)
 
 local script = O.is_win and "Write-Output ola-script" or "echo ola-script"
 local res = vim.system(O.script_cmd(script, false), { text = true }):wait(60000)
-ok(vim.trim(res.stdout or "") == "ola-script", "script local (" .. O.script_cmd(script, false)[1] .. ")", (res.stdout or "") .. (res.stderr or ""))
+ok(
+  vim.trim(res.stdout or "") == "ola-script",
+  "script local (" .. O.script_cmd(script, false)[1] .. ")",
+  (res.stdout or "") .. (res.stderr or "")
+)
 
 local ssh_state
 O.ssh_server_status(function(s)
@@ -135,25 +154,42 @@ vim.fn.writefile({ "SEGREDO" }, base .. "/pub/.env")
 vim.fn.writefile({ "x" }, base .. "/pub/.git/config")
 vim.fn.writefile({ "FORA" }, base .. "/fora/segredo.txt")
 local links = pcall(uv.fs_symlink, base .. "/fora", base .. "/pub/link_fora", { dir = true })
+-- link com nome comum apontando para um oculto DENTRO da pasta
+local link_oculto = pcall(uv.fs_symlink, base .. "/pub/.env", base .. "/pub/leia.txt")
 local real = uv.fs_realpath(base .. "/pub")
 local s = C._serve_dir(real, "127.0.0.1", "abc123", "pub")
 local url = "http://127.0.0.1:" .. s.port
 local cases = {
-  { "/abc123/a.txt", "200" }, { "/abc123/", "200" }, { "/abc123/sub/b.txt", "200" }, { "/abc123", "301" },
-  { "/a.txt", "404" }, { "/errado/a.txt", "404" }, { "/abc123/.env", "404" }, { "/abc123/.git/config", "404" },
-  { "/abc123/../fora/segredo.txt", "404" }, { "/abc123/%2e%2e/fora/segredo.txt", "404" },
-  { "/abc123/sub/%2E%2E/%2E%2E/fora/segredo.txt", "404" }, { "/abc123/..%5c..%5cfora%5csegredo.txt", "404" },
+  { "/abc123/a.txt", "200" },
+  { "/abc123/", "200" },
+  { "/abc123/sub/b.txt", "200" },
+  { "/abc123", "301" },
+  { "/a.txt", "404" },
+  { "/errado/a.txt", "404" },
+  { "/abc123/.env", "404" },
+  { "/abc123/.git/config", "404" },
+  { "/abc123/../fora/segredo.txt", "404" },
+  { "/abc123/%2e%2e/fora/segredo.txt", "404" },
+  { "/abc123/sub/%2E%2E/%2E%2E/fora/segredo.txt", "404" },
+  { "/abc123/..%5c..%5cfora%5csegredo.txt", "404" },
   { "/abc123/C:%5cWindows%5cwin.ini", "404" },
 }
 if links then
   cases[#cases + 1] = { "/abc123/link_fora/segredo.txt", "404" }
 end
+if link_oculto and uv.fs_realpath(base .. "/pub/leia.txt") then
+  cases[#cases + 1] = { "/abc123/leia.txt", "404" }
+end
 local pending = #cases
 for _, c in ipairs(cases) do
-  vim.system({ "curl", "-s", "--path-as-is", "-o", O.is_win and "NUL" or "/dev/null", "-w", "%{http_code}", url .. c[1] }, { text = true }, function(r)
-    c.got = r.stdout
-    pending = pending - 1
-  end)
+  vim.system(
+    { "curl", "-s", "--path-as-is", "-o", O.is_win and "NUL" or "/dev/null", "-w", "%{http_code}", url .. c[1] },
+    { text = true },
+    function(r)
+      c.got = r.stdout
+      pending = pending - 1
+    end
+  )
 end
 wait(function()
   return pending == 0
@@ -174,12 +210,49 @@ require("custom.uteis").run_async = function() end
 local f = io.open(root .. "/templates/cpp/projeto-cmake.tree")
 local created = T.process_structure(f:read("*a"), tmp .. "/tpl")
 f:close()
-ok(created and #created >= 3 and uv.fs_stat(tmp .. "/tpl/demo/CMakeLists.txt"), "template de projeto (.tree)", created and #created)
+ok(
+  created and #created >= 3 and uv.fs_stat(tmp .. "/tpl/demo/CMakeLists.txt"),
+  "template de projeto (.tree)",
+  created and #created
+)
 local D = require("custom.deploy")
-local files = D.stack_files({ server = "vps", proxy = "caddy", email = "", postgres = true, redis = true, cloudflared = false }, {
-  { name = "api", mode = "docker", port = 3000, publish = { mode = "sslip", domain = "api.1-2-3-4.sslip.io" } },
-})
-ok(files["compose.yaml"]:find("postgres:") and files["Caddyfile"]:find("reverse_proxy 127.0.0.1:3000"), "stack de containers (compose + Caddy)")
+local files = D.stack_files(
+  { server = "vps", proxy = "caddy", email = "", postgres = true, redis = true, cloudflared = false },
+  {
+    { name = "api", mode = "docker", port = 3000, publish = { mode = "sslip", domain = "api.1-2-3-4.sslip.io" } },
+  }
+)
+ok(
+  files["compose.yaml"]:find("postgres:") and files["Caddyfile"]:find("reverse_proxy 127.0.0.1:3000"),
+  "stack de containers (compose + Caddy)"
+)
+local us = D._user_script({ root = true }, "deploy")
+ok(
+  us:find("getent group sudo", 1, true) and us:find('^sudo%(%) { "%$@"; }'),
+  "criar usuário como root mantém 'getent group sudo'",
+  us
+)
+local sd = D._systemd_script({ name = "api", port = 3000, exec = "node app.js --port $PORT --x 50%" })
+ok(
+  sd:find("--port \\$PORT", 1, true) and sd:find("50%%", 1, true),
+  "comando systemd chega intacto ($ escapado, % dobrado)",
+  sd
+)
+
+---------------------------------------------------------------
+section("C++ e CMake (funções puras)")
+local CM = require("custom.cmake")
+ok(
+  vim.deep_equal(CM.split_args([[a "b c" 'd e' f\ g ""]]), { "a", "b c", "d e", "f g", "" }),
+  "argumentos com aspas (debug = shell)",
+  vim.inspect(CM.split_args([[a "b c" 'd e' f\ g ""]]))
+)
+local CPP = require("custom.cpp")
+ok(
+  CPP.param_shape({ "int a", "const std::string& nome = x" }) == CPP.param_shape({ "int", "const std::string &s" }),
+  "mesma assinatura com nomes diferentes"
+)
+ok(CPP.param_shape({ "int a" }) ~= CPP.param_shape({ "double a" }), "sobrecarga int × double é diferente")
 
 ---------------------------------------------------------------
 section("Cadastro e remoção de servidores")
@@ -189,9 +262,19 @@ local function ph(t)
   return ("%s|%s|%s"):format(h, p or "", u or "")
 end
 ok(ph("192.168.0.9:5500") == "192.168.0.9|5500|", "host com :porta é separado", ph("192.168.0.9:5500"))
-ok(ph("http://ana@1.2.3.4:2222/x") == "1.2.3.4|2222|ana", "tira http://, usuário e caminho", ph("http://ana@1.2.3.4:2222/x"))
+ok(
+  ph("http://ana@1.2.3.4:2222/x") == "1.2.3.4|2222|ana",
+  "tira http://, usuário e caminho",
+  ph("http://ana@1.2.3.4:2222/x")
+)
 ok(ph("[2001:db8::1]:22") == "2001:db8::1|22|" and ph("vps.site.com") == "vps.site.com||", "IPv6 e nome sem porta")
-ok(S.is_private("192.168.0.9") and S.is_private("172.20.1.1") and not S.is_private("172.32.0.1") and not S.is_private("8.8.8.8"), "IP de rede local")
+ok(
+  S.is_private("192.168.0.9")
+    and S.is_private("172.20.1.1")
+    and not S.is_private("172.32.0.1")
+    and not S.is_private("8.8.8.8"),
+  "IP de rede local"
+)
 ok(S.is_this_pc("127.0.0.1") and not S.is_this_pc("203.0.113.9"), "reconhece este PC")
 local saved_file = S.config.file
 S.config.file = tmp .. "/servers.json"
@@ -206,9 +289,15 @@ S.save({
 })
 ok(S.server_by_name("plok").host == "192.168.0.9", "cadastro antigo IP:porta é lido só com o IP")
 local rs = D.remove_script(S.load().deploys[1], false)
-ok(rs:find("compose") and rs:find("rm %-sf") and rs:find("ufw delete allow") and not rs:find("rm %-rf"), "desligar app docker: container + porta, sem apagar arquivos")
+ok(
+  rs:find("compose") and rs:find("rm %-sf") and rs:find("ufw delete allow") and not rs:find("rm %-rf"),
+  "desligar app docker: container + porta, sem apagar arquivos"
+)
 local rs2 = D.remove_script(S.load().deploys[3], true)
-ok(rs2:find("systemctl disable %-%-now") and rs2:find("rm %-rf") and not rs2:find("ufw delete"), "desligar app systemd: porta usada por outra app fica aberta")
+ok(
+  rs2:find("systemctl disable %-%-now") and rs2:find("rm %-rf") and not rs2:find("ufw delete"),
+  "desligar app systemd: porta usada por outra app fica aberta"
+)
 local confirm, notify_fn = vim.fn.confirm, vim.notify
 vim.fn.confirm = function()
   return 1
@@ -216,7 +305,11 @@ end
 vim.notify = function() end
 S.remove_server(S.server_by_name("plok"))
 local after = S.load()
-ok(#after.servers == 1 and #after.deploys == 2 and #after.tunnels == 0, "remover servidor leva junto as apps e túneis dele", vim.inspect(after))
+ok(
+  #after.servers == 1 and #after.deploys == 2 and #after.tunnels == 0,
+  "remover servidor leva junto as apps e túneis dele",
+  vim.inspect(after)
+)
 S.remove_server({ name = "alias-x", from_ssh_config = true })
 ok(vim.deep_equal(S.load().hidden, { "alias-x" }), "host do ~/.ssh/config só é ocultado")
 vim.fn.confirm, vim.notify = confirm, notify_fn

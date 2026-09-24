@@ -61,11 +61,27 @@ local MODE_LABEL = {
 
 -- processos do sistema que não interessam na lista "este PC"
 local SYSTEM_PROCS = {
-  ["systemd-resolve"] = true, cupsd = true, ["cups-browsed"] = true, containerd = true,
-  ["avahi-daemon"] = true, dnsmasq = true, ["systemd"] = true, sshd = true, ["kdeconnectd"] = true,
+  ["systemd-resolve"] = true,
+  cupsd = true,
+  ["cups-browsed"] = true,
+  containerd = true,
+  ["avahi-daemon"] = true,
+  dnsmasq = true,
+  ["systemd"] = true,
+  sshd = true,
+  ["kdeconnectd"] = true,
   -- macOS / Windows
-  rapportd = true, ControlCenter = true, launchd = true, mDNSResponder = true, sharingd = true,
-  System = true, svchost = true, lsass = true, wininit = true, services = true, spoolsv = true,
+  rapportd = true,
+  ControlCenter = true,
+  launchd = true,
+  mDNSResponder = true,
+  sharingd = true,
+  System = true,
+  svchost = true,
+  lsass = true,
+  wininit = true,
+  services = true,
+  spoolsv = true,
 }
 
 -- script remoto: containers rodando e todos (nomes), com ou sem sudo
@@ -124,8 +140,21 @@ local function draw(st)
       cont = cont + #r.running
     end
   end
-  add(("  %d servidor(es) · %d no ar · %d container(s) rodando · %d app(s) publicada(s)"):format(#st.servers, up, cont, #st.deploys), nil, "Comment")
-  add(("  %s no ar   %s fora   %s atenção   %s verificando   %s privado"):format(ON, OFF, WARN, WAIT, PRIV), nil, "Comment")
+  add(
+    ("  %d servidor(es) · %d no ar · %d container(s) rodando · %d app(s) publicada(s)"):format(
+      #st.servers,
+      up,
+      cont,
+      #st.deploys
+    ),
+    nil,
+    "Comment"
+  )
+  add(
+    ("  %s no ar   %s fora   %s atenção   %s verificando   %s privado"):format(ON, OFF, WARN, WAIT, PRIV),
+    nil,
+    "Comment"
+  )
 
   -- servidores
   title(("SERVIDORES (%d)"):format(#st.servers))
@@ -156,7 +185,11 @@ local function draw(st)
       end
     end
     local who = (s.user and (s.user .. "@") or "") .. (s.host or s.alias or "?")
-    add(("  %s %s %s %s"):format(icon, fit(s.name, 16), fit(who, 28), fit(detail, win_width() - 51)), { kind = "server", server = s }, group)
+    add(
+      ("  %s %s %s %s"):format(icon, fit(s.name, 16), fit(who, 28), fit(detail, win_width() - 51)),
+      { kind = "server", server = s },
+      group
+    )
   end
 
   -- apps
@@ -186,7 +219,8 @@ local function draw(st)
       icon, group, state = OFF, "DiagnosticError", "sem servidor (d)"
     elseif mode == "privado" then
       icon, group = PRIV, "Comment"
-      state = d.mode == "systemd" and "systemd" or (running and "container rodando" or (srv and srv.status == "on" and "container parado" or "—"))
+      state = d.mode == "systemd" and "systemd"
+        or (running and "container rodando" or (srv and srv.status == "on" and "container parado" or "—"))
     elseif r then
       icon, group, state = r.ok and ON or OFF, r.ok and "DiagnosticOk" or "DiagnosticError", friendly(r.detail)
     end
@@ -196,8 +230,17 @@ local function draw(st)
     end
     -- colunas: nome 12 · onde 24 · endereço (o que sobrar) · estado 18
     local url_w = math.max(16, win_width() - 4 - 13 - 25 - 19 - 1)
-    add(("  %s %s %s %s %s"):format(icon, fit(d.name, 12), fit(d.server .. " · " .. MODE_LABEL[mode], 24), fit(url, url_w), fit(state, 18)),
-      { kind = "app", deploy = d, url = url:match("^https?://") and url or nil }, group)
+    add(
+      ("  %s %s %s %s %s"):format(
+        icon,
+        fit(d.name, 12),
+        fit(d.server .. " · " .. MODE_LABEL[mode], 24),
+        fit(url, url_w),
+        fit(state, 18)
+      ),
+      { kind = "app", deploy = d, url = url:match("^https?://") and url or nil },
+      group
+    )
   end
 
   -- este PC
@@ -214,10 +257,22 @@ local function draw(st)
         shown = shown + 1
         local proc = fit(e.proc or "?", 14)
         if e.exp == "local" then
-          add(("  %s %s %s só neste PC (127.0.0.1) — o celular não vê · ? explica"):format(WARN, fit(e.port, 6), proc), { kind = "port", port = e }, "DiagnosticWarn")
+          add(
+            ("  %s %s %s só neste PC (127.0.0.1) — o celular não vê · ? explica"):format(
+              WARN,
+              fit(e.port, 6),
+              proc
+            ),
+            { kind = "port", port = e },
+            "DiagnosticWarn"
+          )
         else
           local url = ("http://%s:%d"):format(ip or "IP", e.port)
-          add(("  %s %s %s %s aberto na rede"):format(ON, fit(e.port, 6), proc, fit(url, 30)), { kind = "port", port = e, url = url }, "DiagnosticOk")
+          add(
+            ("  %s %s %s %s aberto na rede"):format(ON, fit(e.port, 6), proc, fit(url, 30)),
+            { kind = "port", port = e, url = url },
+            "DiagnosticOk"
+          )
         end
       end
     end
@@ -236,10 +291,21 @@ local function draw(st)
     local total = c.alto + c.medio + c.baixo
     title("SEGURANÇA")
     if total == 0 then
-      add("  ✔ nada compartilhado pelo Neovim agora · z tela de segurança · e compartilhar", { kind = "security" }, "DiagnosticOk")
+      add(
+        "  ✔ nada compartilhado pelo Neovim agora · z tela de segurança · e compartilhar",
+        { kind = "security" },
+        "DiagnosticOk"
+      )
     else
-      add(("  ✖ %d alto · ▲ %d médio · ● %d baixo compartilhado(s) pelo Neovim · z ver e fechar"):format(c.alto, c.medio, c.baixo),
-        { kind = "security" }, c.alto > 0 and "DiagnosticError" or "DiagnosticWarn")
+      add(
+        ("  ✖ %d alto · ▲ %d médio · ● %d baixo compartilhado(s) pelo Neovim · z ver e fechar"):format(
+          c.alto,
+          c.medio,
+          c.baixo
+        ),
+        { kind = "security" },
+        c.alto > 0 and "DiagnosticError" or "DiagnosticWarn"
+      )
     end
   end
 
@@ -250,8 +316,18 @@ local function draw(st)
   end
   for _, t in ipairs(st.tunnels) do
     local on = S.active[("%s:%d"):format(t.server, t["local"])] ~= nil
-    add(("  %s %s localhost:%-6d → %s %s:%d"):format(on and ON or OFF, fit(t.name or "túnel", 14), t["local"], t.server, t.remote_host or "127.0.0.1", t.remote),
-      { kind = "tunnel", tunnel = t }, on and "DiagnosticOk" or "Comment")
+    add(
+      ("  %s %s localhost:%-6d → %s %s:%d"):format(
+        on and ON or OFF,
+        fit(t.name or "túnel", 14),
+        t["local"],
+        t.server,
+        t.remote_host or "127.0.0.1",
+        t.remote
+      ),
+      { kind = "tunnel", tunnel = t },
+      on and "DiagnosticOk" or "Comment"
+    )
   end
   local down = 0
   for _, r in pairs(S.results) do
@@ -259,15 +335,35 @@ local function draw(st)
       down = down + 1
     end
   end
-  add(("  %s monitor %s · %d checagem(ns)%s"):format(S.monitor_running() and ON or OFF, S.monitor_running() and "ligado" or "desligado", #st.checks,
-    down > 0 and (" · " .. down .. " fora") or ""), { kind = "monitor" }, down > 0 and "DiagnosticError" or "Comment")
+  add(
+    ("  %s monitor %s · %d checagem(ns)%s"):format(
+      S.monitor_running() and ON or OFF,
+      S.monitor_running() and "ligado" or "desligado",
+      #st.checks,
+      down > 0 and (" · " .. down .. " fora") or ""
+    ),
+    { kind = "monitor" },
+    down > 0 and "DiagnosticError" or "Comment"
+  )
 
   -- legenda das teclas (quebra conforme a largura, nunca passa da borda)
   title("TECLAS")
   local keys = {
-    "<CR> ação no item", "o abrir no navegador", "y copiar endereço", "l liberar porta na rede local",
-    "d remover", "n novo servidor", "v criar VPS (Oracle)", "w publicar o projeto atual", "x containers",
-    "t túneis", "z segurança", "e compartilhar", "m menu completo", "a atualizar sozinho", "? ajuda",
+    "<CR> ação no item",
+    "o abrir no navegador",
+    "y copiar endereço",
+    "l liberar porta na rede local",
+    "d remover",
+    "n novo servidor",
+    "v criar VPS (Oracle)",
+    "w publicar o projeto atual",
+    "x containers",
+    "t túneis",
+    "z segurança",
+    "e compartilhar",
+    "m menu completo",
+    "a atualizar sozinho",
+    "? ajuda",
   }
   local line, max = "   ", win_width() - 4
   for _, k in ipairs(keys) do
@@ -335,13 +431,18 @@ local function collect(st, redraw)
     redraw()
   end)
   local function names(args, cb)
-    local ok = pcall(vim.system, args, { text = true }, vim.schedule_wrap(function(res)
-      local list = {}
-      for line in (res.code == 0 and res.stdout or ""):gmatch("[^\r\n]+") do
-        list[#list + 1] = line
-      end
-      cb(res.code == 0 and list or nil)
-    end))
+    local ok = pcall(
+      vim.system,
+      args,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        local list = {}
+        for line in (res.code == 0 and res.stdout or ""):gmatch("[^\r\n]+") do
+          list[#list + 1] = line
+        end
+        cb(res.code == 0 and list or nil)
+      end)
+    )
     if not ok then
       cb(nil) -- sem docker neste PC
     end
@@ -383,13 +484,13 @@ local HELP = {
   "| Vite (React, Vue, Svelte) | `npm run dev -- --host` |",
   "| Next.js | `next dev -H 0.0.0.0` |",
   "| Angular | `ng serve --host 0.0.0.0` |",
-  "| Express/Fastify/Nest | `app.listen(port, \"0.0.0.0\")` (Express já é 0.0.0.0 por padrão) |",
+  '| Express/Fastify/Nest | `app.listen(port, "0.0.0.0")` (Express já é 0.0.0.0 por padrão) |',
   "| Spring Boot | já escuta em todas (ou `server.address=0.0.0.0`) |",
   "| Go | `:8080` (sem `localhost` na frente) |",
   "| Python | `flask run --host 0.0.0.0` · `uvicorn app:app --host 0.0.0.0` |",
   "",
   "3. Não abriu no celular? O firewall deste PC pode estar bloqueando:",
-  "   selecione a porta e aperte **l** (libera só para a rede local: 192.168.0.0/16 e 10.0.0.0/8).",
+  "   selecione a porta e aperte **l** (libera só para a rede local: 192.168.0.0/16, 10.0.0.0/8 e 172.16.0.0/12).",
   "4. Celular e PC precisam estar na **mesma rede** (Wi-Fi de visitante costuma isolar aparelhos).",
   "",
   "## Formas de publicar numa VPS (w = publicar o projeto atual)",
@@ -423,7 +524,14 @@ local function allow_lan(e)
   if not script then
     return D.explain("Firewall do " .. O.name, { "# Porta " .. e.port .. " na rede local", "", note })
   end
-  D.confirm_run(nil, "Liberar porta " .. e.port .. " na rede local", script, nil, { note, "Só aparelhos da rede local; a internet continua bloqueada." }, { admin = admin })
+  D.confirm_run(
+    nil,
+    "Liberar porta " .. e.port .. " na rede local",
+    script,
+    nil,
+    { note, "Só aparelhos da rede local; a internet continua bloqueada." },
+    { admin = admin }
+  )
 end
 
 ---------------------------------------------------------------
@@ -528,15 +636,69 @@ function M.open()
         end,
         "remover",
       },
-      { "n", function() S.add_server() end, "servidor" },
-      { "v", function() D.oci_create() end, "VPS" },
-      { "w", function() D.project() end, "publicar" },
-      { "x", function(it) D.stack_menu(it and it.server) end, "containers" },
-      { "t", function() S.tunnels_view() end, "túneis" },
-      { "m", function() S.open() end, "menu" },
-      { "z", function() require("custom.seguranca").open() end, "segurança" },
-      { "e", function() require("custom.compartilhar").open() end, "compartilhar" },
-      { "?", function() D.explain("Painel — ajuda", HELP) end, "ajuda" },
+      {
+        "n",
+        function()
+          S.add_server()
+        end,
+        "servidor",
+      },
+      {
+        "v",
+        function()
+          D.oci_create()
+        end,
+        "VPS",
+      },
+      {
+        "w",
+        function()
+          D.project()
+        end,
+        "publicar",
+      },
+      {
+        "x",
+        function(it)
+          D.stack_menu(it and it.server)
+        end,
+        "containers",
+      },
+      {
+        "t",
+        function()
+          S.tunnels_view()
+        end,
+        "túneis",
+      },
+      {
+        "m",
+        function()
+          S.open()
+        end,
+        "menu",
+      },
+      {
+        "z",
+        function()
+          require("custom.seguranca").open()
+        end,
+        "segurança",
+      },
+      {
+        "e",
+        function()
+          require("custom.compartilhar").open()
+        end,
+        "compartilhar",
+      },
+      {
+        "?",
+        function()
+          D.explain("Painel — ajuda", HELP)
+        end,
+        "ajuda",
+      },
     },
   })
 end

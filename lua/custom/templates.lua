@@ -62,16 +62,18 @@ end
 -- {{_ask:Nome_}} -> pergunta UMA vez por nome distinto
 -- (o nome pode ter espaços/acentos/dicas: {{_ask:Módulo (ex: github.com/voce/api)_}})
 local function expand_asks(content)
-  return (content:gsub("{{_ask:([^\n{}]-)_}}", function(var_name)
-    if named_var_cache[var_name] == nil then
-      local ok_input, answer = pcall(vim.fn.input, "Valor para '" .. var_name .. "' (Enter = não definido): ")
-      if not ok_input or answer == "" then
-        answer = "não definido"
+  return (
+    content:gsub("{{_ask:([^\n{}]-)_}}", function(var_name)
+      if named_var_cache[var_name] == nil then
+        local ok_input, answer = pcall(vim.fn.input, "Valor para '" .. var_name .. "' (Enter = não definido): ")
+        if not ok_input or answer == "" then
+          answer = "não definido"
+        end
+        named_var_cache[var_name] = answer
       end
-      named_var_cache[var_name] = answer
-    end
-    return named_var_cache[var_name]
-  end))
+      return named_var_cache[var_name]
+    end)
+  )
 end
 
 local function expand_template_vars(content, file_name)
@@ -544,7 +546,11 @@ local function create_from_tree(item)
     named_var_cache = {}
     local created = process_structure(read(item.file) or "", dir)
     if created then
-      vim.notify(("%d arquivo(s) criado(s) em %s"):format(#created, vim.fn.fnamemodify(dir, ":~")), vim.log.levels.INFO, { title = "Template" })
+      vim.notify(
+        ("%d arquivo(s) criado(s) em %s"):format(#created, vim.fn.fnamemodify(dir, ":~")),
+        vim.log.levels.INFO,
+        { title = "Template" }
+      )
       if created[1] then
         vim.cmd.edit(vim.fn.fnameescape(created[1]))
       end
@@ -581,9 +587,21 @@ end
 -- 6) Exportar pastas/arquivos -> manifesto (.tree)
 ---------------------------------------------------------------
 local IGNORE = {
-  [".git"] = true, node_modules = true, build = true, dist = true, target = true, out = true,
-  [".cache"] = true, vendor = true, [".idea"] = true, [".vscode"] = true, [".gradle"] = true,
-  __pycache__ = true, [".next"] = true, [".angular"] = true, [".svelte-kit"] = true,
+  [".git"] = true,
+  node_modules = true,
+  build = true,
+  dist = true,
+  target = true,
+  out = true,
+  [".cache"] = true,
+  vendor = true,
+  [".idea"] = true,
+  [".vscode"] = true,
+  [".gradle"] = true,
+  __pycache__ = true,
+  [".next"] = true,
+  [".angular"] = true,
+  [".svelte-kit"] = true,
 }
 local MAX_SIZE = 512 * 1024
 
@@ -701,12 +719,18 @@ function M.save_manifest(paths)
         return
       end
       local dest = ("%s/%s/%s.tree"):format(M.dir, category, name:gsub("%.tree$", ""))
-      if vim.uv.fs_stat(dest) and vim.fn.confirm("'" .. dest .. "' já existe. Sobrescrever?", "&Sim\n&Não", 2) ~= 1 then
+      if
+        vim.uv.fs_stat(dest) and vim.fn.confirm("'" .. dest .. "' já existe. Sobrescrever?", "&Sim\n&Não", 2) ~= 1
+      then
         return
       end
       if write_file(dest, text) then
         vim.cmd.edit(vim.fn.fnameescape(dest))
-        vim.notify("Template salvo: " .. vim.fn.fnamemodify(dest, ":~"), vim.log.levels.INFO, { title = "Exportar template" })
+        vim.notify(
+          "Template salvo: " .. vim.fn.fnamemodify(dest, ":~"),
+          vim.log.levels.INFO,
+          { title = "Exportar template" }
+        )
       end
     end)
   end)
@@ -716,15 +740,18 @@ end
 function M.export(root)
   root = root or vim.fn.getcwd()
   local items = {}
-  for name, t in vim.fs.dir(root, {
-    depth = 8,
-    skip = function(dir)
-      return not IGNORE[vim.fn.fnamemodify(dir, ":t")]
-    end,
-  }) do
+  for name, t in
+    vim.fs.dir(root, {
+      depth = 8,
+      skip = function(dir)
+        return not IGNORE[vim.fn.fnamemodify(dir, ":t")]
+      end,
+    })
+  do
     local base = vim.fn.fnamemodify(name, ":t")
     if not IGNORE[base] then
-      items[#items + 1] = { text = name .. (t == "directory" and "/" or ""), file = root .. "/" .. name, dir = t == "directory" }
+      items[#items + 1] =
+        { text = name .. (t == "directory" and "/" or ""), file = root .. "/" .. name, dir = t == "directory" }
     end
   end
   table.sort(items, function(a, b)
