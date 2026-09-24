@@ -237,6 +237,20 @@ local function draw(st)
     add(("    Docker aqui: %d de %d container(s) rodando"):format(#st.docker.running, #st.docker.all), nil, "Comment")
   end
 
+  -- segurança (o que o Neovim abriu; detalhes e o resto em <leader>kz)
+  local sec = package.loaded["custom.seguranca"] and require("custom.seguranca")
+  if sec then
+    local c = sec.summary()
+    local total = c.alto + c.medio + c.baixo
+    title("SEGURANÇA")
+    if total == 0 then
+      add("  ✔ nada compartilhado pelo Neovim agora · z tela de segurança · e compartilhar", { kind = "security" }, "DiagnosticOk")
+    else
+      add(("  ✖ %d alto · ▲ %d médio · ● %d baixo compartilhado(s) pelo Neovim · z ver e fechar"):format(c.alto, c.medio, c.baixo),
+        { kind = "security" }, c.alto > 0 and "DiagnosticError" or "DiagnosticWarn")
+    end
+  end
+
   -- túneis e monitor
   title("TÚNEIS SSH E MONITOR")
   if #st.tunnels == 0 and not next(S.active) then
@@ -261,7 +275,7 @@ local function draw(st)
   local keys = {
     "<CR> ação no item", "o abrir no navegador", "y copiar endereço", "l liberar porta na rede local",
     "n novo servidor", "v criar VPS (Oracle)", "w publicar o projeto atual", "x containers",
-    "t túneis", "m menu completo", "a atualizar sozinho", "? ajuda",
+    "t túneis", "z segurança", "e compartilhar", "m menu completo", "a atualizar sozinho", "? ajuda",
   }
   local line, max = "   ", win_width() - 4
   for _, k in ipairs(keys) do
@@ -416,6 +430,7 @@ end
 ---------------------------------------------------------------
 function M.open()
   local D = require("custom.deploy")
+  require("custom.seguranca")
   local view, gen = nil, 0
   view = S.view({
     title = "Painel · servidores, apps e rede",
@@ -460,6 +475,8 @@ function M.open()
               S.tunnel_start(it.tunnel)
             end
             vim.defer_fn(v.refresh, 800)
+          elseif it.kind == "security" then
+            require("custom.seguranca").open()
           elseif it.kind == "monitor" then
             S.monitor_toggle()
             vim.defer_fn(v.refresh, 300)
@@ -503,6 +520,8 @@ function M.open()
       { "x", function(it) D.stack_menu(it and it.server) end, "containers" },
       { "t", function() S.tunnels_view() end, "túneis" },
       { "m", function() S.open() end, "menu" },
+      { "z", function() require("custom.seguranca").open() end, "segurança" },
+      { "e", function() require("custom.compartilhar").open() end, "compartilhar" },
       { "?", function() D.explain("Painel — ajuda", HELP) end, "ajuda" },
     },
   })

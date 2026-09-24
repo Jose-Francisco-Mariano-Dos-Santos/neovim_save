@@ -9,7 +9,7 @@
 --   :Servers            menu principal
 --   :Servers portas | rede | remoto | checks | tuneis | servicos | docker | firewall | monitor
 --   :Servers preparar | deploy | stack | vps    (lua/custom/deploy.lua)
---   :Servers painel | exportar | importar
+--   :Servers painel | exportar | importar | seguranca | compartilhar | ssh-local
 --
 -- Dados (FORA do git, contêm IPs): stdpath("data")/servers.json
 --   {
@@ -363,7 +363,13 @@ function M.parse_ss(text)
     end
   end
   table.sort(list, function(a, b)
-    return a.port ~= b.port and a.port < b.port or a.proto < b.proto
+    if a.port ~= b.port then
+      return a.port < b.port
+    end
+    if a.proto ~= b.proto then
+      return a.proto < b.proto
+    end
+    return (a.pid or 0) < (b.pid or 0)
   end)
   return list
 end
@@ -1115,9 +1121,62 @@ function M.pick_server(cb)
   end)
 end
 
+--- Roda um comando no servidor e mostra a saída numa janela
+--- (r repete, e edita o comando, y copia a saída). Histórico por servidor.
+M.cmd_history = {} ---@type table<string, string[]>
+function M.run_command(server)
+  local hist = M.cmd_history[server.name] or {}
+  M.cmd_history[server.name] = hist
+  local function ask(default)
+    vim.ui.input({ prompt = ("Comando em %s: "):format(server.name), default = default or hist[#hist] or "" }, function(cmd)
+      if not cmd or vim.trim(cmd) == "" then
+        return
+      end
+      cmd = vim.trim(cmd)
+      hist = vim.tbl_filter(function(c)
+        return c ~= cmd
+      end, hist)
+      hist[#hist + 1] = cmd
+      M.cmd_history[server.name] = hist
+      local output = ""
+      M.view({
+        title = ("$ %s%s"):format(cmd:sub(1, 60), where(server)),
+        fit = true,
+        render = function(set)
+          local t0 = uv.hrtime()
+          set({ "  rodando…" })
+          M.run(server, cmd, function(ok, out, err)
+            output = vim.trim(out .. (err ~= "" and ("\n" .. err) or ""))
+            local ms = (uv.hrtime() - t0) / 1e6
+            local lines = { ("  %s  %s · %d ms"):format(ok and "✔ ok" or "✖ erro", server.name, ms), "" }
+            for _, l in ipairs(vim.split(output ~= "" and output or "(sem saída)", "\n")) do
+              lines[#lines + 1] = "  " .. l
+            end
+            set(lines, {}, { { 0, ok and "DiagnosticOk" or "DiagnosticError" } })
+          end)
+        end,
+        keys = {
+          { "e", function(_, v) v.close(); ask(cmd) end, "editar" },
+          { "y", function() vim.fn.setreg("+", output); notify("Saída copiada") end, "copiar" },
+          { "h", function(_, v)
+            v.close()
+            vim.ui.select(vim.fn.reverse(vim.deepcopy(hist)), { prompt = "Histórico · " .. server.name }, function(c)
+              if c then
+                ask(c)
+              end
+            end)
+          end, "histórico" },
+        },
+      })
+    end)
+  end
+  ask()
+end
+
 function M.server_menu(server)
   local actions = {
     { "Abrir SSH (terminal)", function() M.term(server, nil, "ssh") end },
+    { "Executar comando (resultado numa janela)", function() M.run_command(server) end },
     { "Status (carga, memória, disco, rede)", function() output_view("Status", server, status_script) end },
     { "Portas escutando", function() M.remote_ports(server) end },
     { "Serviços (systemd)", function() M.services(server) end },
@@ -1302,6 +1361,9 @@ M.sections = {
   { "vps", "Criar VPS na Oracle Cloud (Free Tier)", function() require("custom.deploy").oci_create() end },
   { "monitor", "Ligar/desligar monitor", M.monitor_toggle },
   { "editar", "Editar servers.json", function() vim.cmd.edit(vim.fn.fnameescape(M.config.file)) end },
+  { "seguranca", "Segurança: o que este PC está expondo (riscos)", function() require("custom.seguranca").open() end },
+  { "compartilhar", "Compartilhar pasta ou app (rede local / internet, com prazo)", function() require("custom.compartilhar").open() end },
+  { "ssh-local", "Este PC: permitir acesso SSH (só chave, rede local, com prazo)", function() require("custom.seguranca").local_ssh() end },
   { "exportar", "Exportar servidores (levar para outra máquina)", M.export },
   { "importar", "Importar servidores de um arquivo exportado", M.import },
 }

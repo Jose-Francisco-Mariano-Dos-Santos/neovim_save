@@ -80,6 +80,8 @@ unzip -q gradle.zip -d "$HOME/.local/gradle"
 ln -sf "$(ls -d "$HOME"/.local/gradle/gradle-*)/bin/gradle" "$B/gradle"]],
   oci = [[bash -c "$(curl -fsSL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults --exec-dir "$B"
 echo ">> Depois rode: oci setup config (passo a passo em :Servers vps)"]],
+  cloudflared = [[curl -fsSLo cloudflared "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$A"
+install -m755 cloudflared "$B/"]],
   kubectl = [[v=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
 curl -fsSLo kubectl "https://dl.k8s.io/release/$v/bin/linux/$A/kubectl"
 install -m755 kubectl "$B/"]],
@@ -255,6 +257,7 @@ M.groups = {
       { bin = "ufw", why = "firewall local (<leader>kf)", pkg = "ufw" },
       { bin = "rsync", why = "deploy de projetos para servidores (<leader>kw)", pkg = "rsync" },
       { bin = "oci", why = "Oracle Cloud: criar VPS e abrir portas pelo Neovim (<leader>kv)", script = scripts.oci },
+      { bin = "cloudflared", why = "link temporário na internet para pasta/app (<leader>ke)", script = scripts.cloudflared },
       {
         check = github_ssh,
         label = "GitHub SSH",

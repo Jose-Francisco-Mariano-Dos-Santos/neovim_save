@@ -632,6 +632,10 @@ No which-key, os atalhos de `<leader>k` aparecem **agrupados por assunto** pelo 
 | `<leader>kt` | **Túneis SSH** |
 | `<leader>kS` | Serviços locais (systemd) |
 | `<leader>kf` | Firewall local (ufw) |
+| `<leader>ko` | **Executar comando** num servidor (resultado numa janela) |
+| `<leader>ke` | **Compartilhar** uma pasta (só leitura) ou uma app, na rede local ou na internet, com prazo |
+| `<leader>kz` | **Segurança**: tudo o que este PC está expondo, com risco e prazo |
+| `<leader>kh` | **Este PC: acesso SSH** (ligar/desligar; só chave, rede local, com prazo) |
 
 **Teclas dentro das telas** (o rodapé de cada tela mostra as dela):
 - `q`/`Esc` fecha, `r` atualiza, `a` liga/desliga a atualização automática.
@@ -744,6 +748,87 @@ Cadastre alvos como `https://api.site.com/health` ou `1.2.3.4:5432`.
 Levam uma porta do servidor para o seu PC (`ssh -L`). Por exemplo, o Postgres do servidor aparece em `localhost:15432`.
 - O túnel pode ser salvo para ligar depois com `<CR>`.
 - Todos são desligados ao sair do Neovim.
+
+### 18.5 Executar comando num servidor (`<leader>ko`)
+Roda um comando e mostra a saída numa janela, sem abrir terminal. Também está no menu do servidor: **Executar comando**.
+- Escolha o servidor, digite o comando (ex: `df -h`, `docker ps`, `tail -n 50 /var/log/syslog`) e veja o resultado com ✔/✖ e o tempo.
+- Na janela: `r` roda de novo, `e` edita o comando, `h` mostra o histórico daquele servidor, `y` copia a saída.
+- Para algo interativo (`htop`, `sudo` com senha, editores), use **Abrir SSH (terminal)**.
+
+Qualquer máquina com SSH vale como "servidor", inclusive outro PC da sua casa.
+
+### 18.6 Compartilhar uma pasta ou uma app (`<leader>ke`)
+Serve para mostrar algo **deste PC** a outras pessoas, **sem VPS**.
+
+| Opção | Quem acessa | O que fica exposto |
+|---|---|---|
+| **Pasta** | internet **ou** rede local | só a pasta escolhida, **somente leitura** |
+| **App (porta)** | internet | só aquela app (as rotas dela); nada do resto do PC |
+
+**Como a pasta é protegida:**
+- Só aquela pasta e o que está dentro. Caminhos com `..`, mesmo codificados (`%2e%2e`), e **links simbólicos que apontam para fora** dão 404 e nem aparecem na listagem.
+- **Arquivos ocultos nunca são servidos:** `.env`, `.git`, `.ssh` etc.
+- O endereço tem um **código aleatório**: `https://…/9f3a7c1e02bd/`. Sem ele, tudo dá 404.
+- Aceita só leitura (GET/HEAD); qualquer outra coisa dá 405.
+- **Pastas recusadas:** a home inteira (`~`), `/`, `~/.ssh`, `~/.config`, `~/.local` e pastas do sistema. Escolha uma subpasta.
+- Antes de compartilhar, avisa se houver arquivos com cara de sensíveis (`*.pem`, `*.key`, `id_rsa`, "senha").
+
+**Exemplo: mandar as fotos da viagem para alguém:**
+1. `<leader>ke` → **Pasta** → `~/Imagens/viagem`.
+2. **Internet** → **1 hora**.
+3. Em ~10 segundos o link `https://palavras-aleatorias.trycloudflare.com/9f3a…/` já está **copiado**. É só mandar.
+4. A pessoa vê a lista de arquivos e baixa o que quiser. A tela de Segurança conta os acessos.
+5. Depois de 1 hora, o Neovim pergunta se fecha. Sem resposta em 2 minutos, fecha sozinho. Ao sair do Neovim, fecha também.
+
+**Rede local:** escolha **Rede local** no passo 2. O endereço fica `http://192.168.x.x:<porta>/<código>/`, para quem está no mesmo Wi-Fi.
+
+**App (porta):** com a app rodando (ex: `npm run dev` na porta 5173), `<leader>ke` → **App** → escolha a porta → prazo. Quem tiver o link acessa a app.
+
+**Como o link pela internet funciona:**
+- Usa o `cloudflared` (grátis, **sem conta**). Se faltar, o Neovim oferece instalar em `~/.local/bin`, ou use o `:DevCheck`.
+- O túnel **sai** do seu PC para a Cloudflare, então não é preciso abrir portas no roteador (funciona até com CGNAT).
+- **É temporário:** o endereço muda a cada vez. Para algo que fica sempre no ar, use uma VPS ([seção 19](#19-preparar-servidor-containers-deploy-e-publicação)).
+
+### 18.7 Acesso SSH a este PC (`<leader>kh`)
+Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, `scp`/`rsync`, rodar programas.
+1. No **outro aparelho**, gere a chave com `ssh-keygen -t ed25519` e copie o conteúdo de `~/.ssh/id_ed25519.pub`.
+2. Aqui: `<leader>kh` → cole a chave → escolha por quanto tempo (1 h, 4 h, 1 dia ou até desligar) → revise a prévia → `Enter`.
+3. **O que é feito:**
+   - instala o servidor SSH, se faltar;
+   - **só chave** (sem senha e sem root);
+   - autoriza a chave colada;
+   - se o ufw estiver ativo, libera a porta 22 **só para a rede local**.
+4. No outro aparelho, rode o comando mostrado no fim, por exemplo `ssh zezinho@192.168.0.10`.
+5. **Ao vencer o prazo**, o Neovim pergunta se desliga. Se o Neovim estiver fechado nessa hora, pergunta na próxima abertura.
+
+Com o SSH já ligado, `<leader>kh` oferece **desligar**, **endurecer** (tirar senha e root) ou **autorizar outra chave**.
+
+> **Não abra o SSH do PC de casa para a internet** (redirecionamento no roteador). Para acessar de fora, use uma VPS, ou compartilhe só uma pasta ou app.
+
+### 18.8 Segurança (`<leader>kz`): o que este PC está expondo
+Uma tela com **tudo** o que está aberto, classificado por símbolo:
+
+| Símbolo | Risco | Exemplos |
+|---|---|---|
+| `✖` | alto | pasta/app **na internet**; SSH deste PC **aceitando senha** |
+| `▲` | médio | algo aberto na **rede local** (app em 0.0.0.0, container publicado, SSH só com chave) |
+| `●` | baixo | só **neste PC** (túneis SSH, Live Server) |
+| `✔` | — | nada exposto |
+
+**Duas seções:**
+- **Aberto pelo Neovim:** compartilhamentos, SSH deste PC, túneis e Live Server.
+  - Mostram **quando fecham** e quantos acessos tiveram.
+  - `x` fecha, `+` dá mais 30 min, `X` fecha tudo.
+- **Aberto por fora do Neovim:** apps que você rodou com `--host`/0.0.0.0, containers publicados, SSH do sistema.
+  - Mostram **há quanto tempo** estão abertos.
+  - `K` encerra o processo ou para o container (com confirmação), `h` cuida do SSH.
+
+**Vigia automático:**
+- **Enquanto o Neovim está aberto:** a cada 15 minutos ele verifica o PC. Quando algo está **aberto na rede há mais de 2 horas**, avisa uma vez, com o caminho `<leader>kz` para encerrar. Isso vale para o que consome recursos ou fica exposto sem necessidade.
+- **Prazos do que o Neovim abriu:** ao vencer, pergunta (fechar, +30 min, +2 h, sem prazo). **Sem resposta em 2 minutos, fecha sozinho.**
+- **Coisas abertas por fora do Neovim:** ele **nunca encerra sozinho** (podem ser suas); só avisa.
+
+O resumo também aparece no **Painel** (seção SEGURANÇA; `z` abre, `e` compartilha). `?` abre a ajuda com boas práticas.
 
 ---
 
@@ -951,7 +1036,7 @@ Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para qu
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
 | **Back-end** | php, composer, go, psql, mysql, sqlite3 |
 | **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
-| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci, **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
+| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
 **Para acrescentar uma ferramenta**, adicione em `M.groups`: `bin`, `why`, e `pkg` e/ou `script`.
 
@@ -1127,6 +1212,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>ks` | **Painel**: servidores, containers, apps publicadas, rede local |
 | `<leader>kp` `kn` `kr` `km` `kt` `kS` `kf` | portas · rede · SSH · checagens · túneis · serviços · firewall |
 | `<leader>kb` `kx` `kw` `kv` | preparar servidor · stack · publicar/deploy · VPS Oracle |
+| `<leader>ko` `ke` `kz` `kh` | executar comando · compartilhar pasta/app · segurança · SSH deste PC |
 
 **Comandos:**
 - `:Template`, `:TemplateApply`, `:TemplateExport [pasta]`
@@ -1134,5 +1220,5 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:DevCheck`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
-- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar]`
+- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|seguranca|compartilhar|ssh-local]`
 - `:Kubectl`, `:Kubectx`, `:Kubens`

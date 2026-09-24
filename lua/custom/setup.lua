@@ -161,6 +161,12 @@ cmd("RequestsFromRoutes", call("requests", "generate"), { desc = "Gerar requisi�
 cmd("LiveServer", call("liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("LiveServerOpen", call("liveserver", "open"), { desc = "Abrir no navegador" })
 
+-- Vigia de segurança: 1 minuto depois de abrir, e a cada 15 min, avisa sobre
+-- coisas abertas na rede há muito tempo e prazos vencidos (lua/custom/seguranca.lua)
+vim.defer_fn(function()
+  require("custom.seguranca").watch()
+end, 60000)
+
 cmd("Servers", function(o)
   require("custom.servers").open(o.args ~= "" and o.args or nil)
 end, {
@@ -169,6 +175,7 @@ end, {
     return {
       "painel", "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
       "preparar", "deploy", "stack", "vps", "monitor", "editar", "exportar", "importar",
+      "seguranca", "compartilhar", "ssh-local",
     }
   end,
   desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",

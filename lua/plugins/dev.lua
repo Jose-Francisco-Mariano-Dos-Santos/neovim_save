@@ -65,6 +65,10 @@ local function cloud_keys()
   deploy("project", "Publicar: projeto atual", "<leader>kw")
   deploy("stack_menu", "Servidor: Containers", "<leader>kx")
   deploy("oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
+  keys[#keys + 1] = { "<leader>ko", function() require("custom.servers").pick_server(require("custom.servers").run_command) end, desc = "Servidor: Executar comando" }
+  keys[#keys + 1] = { "<leader>ke", function() require("custom.compartilhar").open() end, desc = "Compartilhar: pasta/app" }
+  keys[#keys + 1] = { "<leader>kz", function() require("custom.seguranca").open() end, desc = "Segurança: o que está exposto" }
+  keys[#keys + 1] = { "<leader>kh", function() require("custom.seguranca").local_ssh() end, desc = "Este PC: acesso SSH" }
   return keys
 end
 
