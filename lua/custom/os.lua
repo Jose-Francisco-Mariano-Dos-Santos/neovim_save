@@ -425,6 +425,107 @@ function M.ssh_server_status(cb)
   end)
 end
 
+---------------------------------------------------------------
+-- Chaves SSH (conferidas aqui mesmo, sem depender do ssh-keygen)
+---------------------------------------------------------------
+local function is_key_type(w)
+  return w:match("^ssh%-[%w@.-]+$") or w:match("^ecdsa%-[%w@.-]+$") or w:match("^sk%-[%w@.-]+$")
+end
+
+--- O blob da chave é uma sequência de campos (tamanho uint32 + bytes). Válido
+--- só se o 1º campo for o próprio tipo e os campos cobrirem o blob inteiro:
+--- chave cortada ou com caractere trocado não passa.
+local function key_blob_ok(ktype, blob)
+  local pos, first = 1, nil
+  while pos <= #blob do
+    if pos + 3 > #blob then
+      return false
+    end
+    local a, b, c, d = blob:byte(pos, pos + 3)
+    local len = ((a * 256 + b) * 256 + c) * 256 + d
+    local field = blob:sub(pos + 4, pos + 3 + len)
+    if #field ~= len then
+      return false
+    end
+    first = first or field
+    pos = pos + 4 + len
+  end
+  return first == ktype
+end
+
+--- Chave pública (conteúdo do .pub) → {line, type, key, comment, fingerprint} ou nil, motivo.
+--- Aceita a chave quebrada em várias linhas (colagem do celular).
+--- fingerprint é igual ao do `ssh-keygen -l` (SHA256:...).
+function M.parse_pubkey(text)
+  if (text or ""):find("PRIVATE KEY", 1, true) then
+    return nil, "isto é a chave PRIVADA: mande o arquivo .pub"
+  end
+  local words = vim.split(vim.trim(text or ""), "%s+", { trimempty = true })
+  local ktype = words[1]
+  if not ktype or not is_key_type(ktype) then
+    return nil, "não começa com o tipo da chave (ssh-ed25519, ssh-rsa, ecdsa-...)"
+  end
+  local b64 = ""
+  for i = 2, #words do
+    if not words[i]:match("^[A-Za-z0-9+/=]+$") then
+      break
+    end
+    b64 = b64 .. words[i]
+    local ok, blob = pcall(vim.base64.decode, b64)
+    if ok and key_blob_ok(ktype, blob) then
+      local comment = table.concat(words, " ", i + 1)
+      local fp = vim.base64.encode(vim.text.hexdecode(vim.fn.sha256(blob))):gsub("=+$", "")
+      return {
+        line = ktype .. " " .. b64 .. (comment ~= "" and (" " .. comment) or ""),
+        type = ktype,
+        key = b64,
+        comment = comment,
+        fingerprint = "SHA256:" .. fp,
+      }
+    end
+  end
+  return nil, "chave incompleta ou com caractere trocado (foi digitada à mão?)"
+end
+
+--- Linhas do authorized_keys depois de autorizar `key` (de M.parse_pubkey):
+--- tira as chaves ilegíveis (digitadas errado) e as antigas do MESMO aparelho
+--- (mesmo comentário, chave diferente). Linhas que não são chave ficam.
+--- → linhas novas, linhas removidas, já estava autorizada
+function M.authorized_keys_update(lines, key)
+  local keep, removed, present = {}, {}, false
+  for _, l in ipairs(lines) do
+    local words = vim.split(vim.trim(l), "%s+", { trimempty = true })
+    local start
+    if l:match("^%s*[^#]") then
+      for i, w in ipairs(words) do
+        if is_key_type(w) then
+          start = i
+          break
+        end
+      end
+    end
+    if not start then
+      keep[#keep + 1] = l -- vazia, comentário ou algo que não é chave
+    else
+      local k = M.parse_pubkey(table.concat(words, " ", start))
+      if not k then
+        removed[#removed + 1] = l
+      elseif k.key == key.key then
+        present = true
+        keep[#keep + 1] = l
+      elseif key.comment ~= "" and k.comment == key.comment then
+        removed[#removed + 1] = l
+      else
+        keep[#keep + 1] = l
+      end
+    end
+  end
+  if not present then
+    keep[#keep + 1] = key.line
+  end
+  return keep, removed, present
+end
+
 --- script para LIGAR o SSH deste PC (só chave, sem root, só rede local).
 --- Retorna script, admin (Windows: precisa de janela elevada).
 function M.ssh_enable_script(pubkey, user, ip)
@@ -495,8 +596,9 @@ function M.ssh_enable_script(pubkey, user, ip)
   vim.list_extend(lines, {
     "",
     "# 2) só chave: sem senha e sem root (quem não tiver a chave não entra)",
+    "#    LogLevel VERBOSE: o log mostra a impressão digital da chave recusada",
     "sudo mkdir -p /etc/ssh/sshd_config.d",
-    [[printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/00-endurecer.conf >/dev/null]],
+    [[printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\nLogLevel VERBOSE\n' | sudo tee /etc/ssh/sshd_config.d/00-endurecer.conf >/dev/null]],
     "grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config || echo 'ATENÇÃO: seu sshd_config não lê sshd_config.d — confira PasswordAuthentication manualmente'",
     "",
     "# 3) chave do aparelho que vai acessar este PC",

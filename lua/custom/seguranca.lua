@@ -376,6 +376,312 @@ local function user()
   return vim.env.USER or vim.env.USERNAME or "usuario"
 end
 
+---------------------------------------------------------------
+-- Chave do outro aparelho: receber por curl (sem digitar), conferir, gravar
+---------------------------------------------------------------
+--- Grava `key` (de O.parse_pubkey) no ~/.ssh/authorized_keys deste PC e apaga
+--- as linhas erradas do mesmo aparelho (Linux/macOS; no Windows quem grava é o
+--- script de ligar o SSH, que roda como administrador).
+function M.authorize_key(key)
+  local dir = vim.fn.expand("~/.ssh")
+  local file = dir .. "/authorized_keys"
+  vim.fn.mkdir(dir, "p")
+  uv.fs_chmod(dir, tonumber("700", 8))
+  local lines = vim.fn.filereadable(file) == 1 and vim.fn.readfile(file) or {}
+  local new, removed, present = O.authorized_keys_update(lines, key)
+  if vim.fn.writefile(new, file) ~= 0 then
+    return notify("Não consegui gravar " .. file, vim.log.levels.ERROR)
+  end
+  uv.fs_chmod(file, tonumber("600", 8))
+  local msg = present and "Chave já estava autorizada: " or "Chave autorizada: "
+  msg = msg .. key.fingerprint .. (key.comment ~= "" and (" (" .. key.comment .. ")") or "")
+  if #removed > 0 then
+    msg = msg .. ("\nApagadas %d linha(s) erradas/antigas deste aparelho:"):format(#removed)
+    for _, l in ipairs(removed) do
+      msg = msg .. "\n  " .. l:sub(1, 40) .. "…"
+    end
+  end
+  notify(msg)
+end
+
+--- Mostra a impressão digital e pergunta → cb(key) só se confirmar
+local function confirm_key(key, from, cb)
+  local msg = table.concat({
+    "Autorizar esta chave a entrar neste PC por SSH?" .. (from and (" (enviada de " .. from .. ")") or ""),
+    "",
+    "  " .. key.type .. "  " .. key.comment,
+    "  " .. key.fingerprint,
+    "",
+    "Confira no outro aparelho: ssh-keygen -lf ~/.ssh/id_ed25519.pub",
+  }, "\n")
+  if vim.fn.confirm(msg, "&Autorizar\n&Cancelar", 2) == 1 then
+    cb(key)
+  end
+end
+
+local function respond(client, status, body)
+  client:write(
+    ("HTTP/1.1 %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"):format(
+      status,
+      #body,
+      body
+    ),
+    function()
+      client:close()
+    end
+  )
+end
+
+--- /etc/ufw/ufw.conf dá para ler sem sudo (ufw status não)
+local function ufw_on()
+  local f = not O.is_win and not O.is_mac and io.open("/etc/ufw/ufw.conf", "r")
+  if not f then
+    return false
+  end
+  local on = f:read("*a"):match("\nENABLED=yes") ~= nil
+  f:close()
+  return on
+end
+
+--- Janela com o comando a rodar no outro aparelho (largura pelo texto, com wrap)
+local function receive_window(lines, on_close)
+  -- margem de 2 dos dois lados; linha comprida (URL) quebra antes da margem direita
+  local inner = 0
+  for _, l in ipairs(lines) do
+    inner = math.max(inner, vim.fn.strdisplaywidth(l))
+  end
+  inner = math.max(20, math.min(inner, vim.o.columns - 8))
+  local width = inner + 4
+  local body = { "" }
+  for _, l in ipairs(lines) do
+    repeat
+      local n = vim.fn.strchars(l)
+      local take = n
+      while vim.fn.strdisplaywidth(vim.fn.strcharpart(l, 0, take)) > inner do
+        take = take - 1
+      end
+      body[#body + 1] = l ~= "" and ("  " .. vim.fn.strcharpart(l, 0, take)) or ""
+      l = vim.fn.strcharpart(l, take)
+    until l == ""
+  end
+  body[#body + 1] = ""
+  local height = math.min(#body, vim.o.lines - 6)
+  local buf = api.nvim_create_buf(false, true)
+  api.nvim_buf_set_lines(buf, 0, -1, false, body)
+  vim.bo[buf].bufhidden = "wipe"
+  local win = api.nvim_open_win(buf, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = math.floor((vim.o.lines - height) / 2) - 1,
+    col = math.floor((vim.o.columns - width) / 2),
+    border = "rounded",
+    title = " Receber chave SSH ",
+    title_pos = "center",
+    footer = " q cancela ",
+    footer_pos = "center",
+    style = "minimal",
+  })
+  vim.wo[win].wrap = false
+  local function close()
+    if api.nvim_win_is_valid(win) then
+      api.nvim_win_close(win, true)
+    end
+  end
+  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true })
+  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true })
+  api.nvim_create_autocmd("WinClosed", { pattern = tostring(win), once = true, callback = on_close })
+  return close
+end
+
+M.config.receive_timeout = 5 * 60
+
+--- Recebe a chave pública do outro aparelho por HTTP, só na rede local, com
+--- código aleatório e prazo: o aparelho roda `curl -T arquivo.pub URL`.
+--- Nada de digitar a chave (um caractere trocado = acesso negado).
+--- cb(key) depois de conferida e confirmada.
+function M.receive_key(cb)
+  local ip = O.lan_ip()
+  if not ip then
+    return notify("Sem IP de rede local: conecte este PC ao Wi-Fi/cabo", vim.log.levels.WARN)
+  end
+  local code = O.random_hex(6)
+  local server = uv.new_tcp()
+  if not server:bind(ip, 0) then
+    return notify("Não consegui abrir uma porta em " .. ip, vim.log.levels.ERROR)
+  end
+  local port = server:getsockname().port
+  local url = ("http://%s:%d/%s"):format(ip, port, code)
+  local done, close_win, fw_rule = false, nil, nil
+  local timer = uv.new_timer()
+
+  local function stop(msg, level)
+    if done then
+      return
+    end
+    done = true
+    timer:stop()
+    timer:close()
+    if not server:is_closing() then
+      server:close()
+    end
+    if close_win then
+      close_win()
+    end
+    if fw_rule then
+      local D = require("custom.deploy")
+      D.run_script(nil, "sudo ufw delete " .. fw_rule, "Fechar porta temporária " .. port)
+    end
+    if msg then
+      notify(msg, level)
+    end
+  end
+
+  server:listen(8, function(err)
+    if err then
+      return
+    end
+    local client = uv.new_tcp()
+    server:accept(client)
+    local peer = (client:getpeername() or {}).ip
+    local buf, sent_continue = "", false
+    client:read_start(function(rerr, chunk)
+      if rerr or not chunk then
+        return client:close()
+      end
+      buf = buf .. chunk
+      if #buf > 16384 then
+        client:read_stop()
+        return respond(client, "413 Payload Too Large", "grande demais: mande só o arquivo .pub\n")
+      end
+      local head_end = buf:find("\r\n\r\n", 1, true)
+      if not head_end then
+        return
+      end
+      local head = buf:sub(1, head_end + 1)
+      local method, target = head:match("^(%u+) (%S+) HTTP/1%.[01]\r\n")
+      local path = (target or ""):gsub("[?#].*$", "")
+      if
+        (method ~= "PUT" and method ~= "POST") or (path ~= "/" .. code and path:sub(1, #code + 2) ~= "/" .. code .. "/")
+      then
+        client:read_stop()
+        return respond(client, "404 Not Found", "não encontrado\n")
+      end
+      local lower = head:lower()
+      local len = tonumber(lower:match("\r\ncontent%-length:%s*(%d+)"))
+      if not len then
+        client:read_stop()
+        return respond(client, "411 Length Required", "use: curl -T ~/.ssh/id_ed25519.pub " .. url .. "\n")
+      end
+      if lower:find("\r\nexpect:%s*100%-continue") and not sent_continue then
+        sent_continue = true
+        client:write("HTTP/1.1 100 Continue\r\n\r\n")
+      end
+      local body = buf:sub(head_end + 4)
+      if #body < len then
+        return
+      end
+      client:read_stop()
+      body = body:sub(1, len)
+      vim.schedule(function() -- vim.fn.sha256 não roda no callback do libuv
+        local key, why = O.parse_pubkey(body)
+        if not key then
+          respond(client, "400 Bad Request", "Chave recusada: " .. why .. "\n")
+          return notify(
+            "Chave recusada" .. (peer and (" (de " .. peer .. ")") or "") .. ": " .. why,
+            vim.log.levels.WARN
+          )
+        end
+        if done then
+          return respond(client, "410 Gone", "já recebi uma chave: este endereço fechou\n")
+        end
+        respond(client, "200 OK", ("Chave recebida: %s\nConfirme no PC.\n"):format(key.fingerprint))
+        stop()
+        confirm_key(key, peer, cb)
+      end)
+    end)
+  end)
+
+  timer:start(
+    M.config.receive_timeout * 1000,
+    0,
+    vim.schedule_wrap(function()
+      stop("Tempo esgotado: nenhuma chave recebida", vim.log.levels.WARN)
+    end)
+  )
+  close_win = receive_window({
+    "No outro aparelho (mesma rede), rode:",
+    "",
+    "curl -T ~/.ssh/id_ed25519.pub " .. url,
+    "",
+    "Sem esse arquivo? Crie antes: ssh-keygen -t ed25519",
+    "Chave RSA: troque por ~/.ssh/id_rsa.pub",
+    "Windows: curl -T %USERPROFILE%\\.ssh\\id_ed25519.pub " .. url,
+    "",
+    ("Esperando a chave (até %d min)..."):format(M.config.receive_timeout / 60),
+  }, function()
+    close_win = nil
+    vim.schedule(function()
+      stop()
+    end)
+  end)
+
+  -- ufw ligado bloqueia a porta aleatória: regra temporária só para a rede /24
+  if ufw_on() then
+    local net = ip:match("^(%d+%.%d+%.%d+)%.%d+$")
+    if net then
+      local rule = ("allow from %s.0/24 to any port %d proto tcp"):format(net, port)
+      require("custom.deploy").confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. rule, function(c)
+        if c == 0 and not done then
+          fw_rule = rule
+        end
+      end, { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" })
+    end
+  end
+end
+
+--- Pede a chave do outro aparelho → cb(key) ou cb(nil) = nenhuma nova.
+--- Cancelar não chama cb.
+local function ask_key(cb)
+  vim.ui.select({
+    "Receber do celular/notebook (curl, sem digitar)",
+    "Colar a chave",
+    "Nenhuma nova (só as já autorizadas)",
+  }, { prompt = "Chave pública do outro aparelho" }, function(choice, idx)
+    if not choice then
+      return
+    elseif idx == 1 then
+      M.receive_key(cb)
+    elseif idx == 2 then
+      vim.ui.input({ prompt = "Chave pública (conteúdo do .pub): " }, function(text)
+        if not text or vim.trim(text) == "" then
+          return
+        end
+        local key, why = O.parse_pubkey(text)
+        if not key then
+          return notify("Chave recusada: " .. why, vim.log.levels.WARN)
+        end
+        confirm_key(key, nil, cb)
+      end)
+    else
+      cb(nil)
+    end
+  end)
+end
+
+--- Linux/macOS: grava a chave agora. Windows: vai dentro do script (admin).
+--- → chave que ainda precisa ir para o script
+local function key_for_script(key)
+  if not key then
+    return ""
+  end
+  if O.is_win then
+    return key.line
+  end
+  M.authorize_key(key)
+  return ""
+end
+
 function M.ssh_disable(after)
   local D = require("custom.deploy")
   if vim.env.SSH_CONNECTION then
@@ -414,16 +720,17 @@ function M.local_ssh()
       }, function(choice)
         if choice == "Desligar SSH deste PC" then
           M.ssh_disable()
-        elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
-          vim.ui.input(
-            { prompt = "Chave pública do outro aparelho (conteúdo do .pub; Enter = nenhuma): " },
-            function(key)
-              if key then
-                local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
-                D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
-              end
+        elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
+          ask_key(function(key)
+            if key then
+              M.authorize_key(key) -- só o arquivo: o SSH já está ligado
             end
-          )
+          end)
+        elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
+          ask_key(function(key)
+            local script, admin = O.ssh_enable_script(key_for_script(key), user(), lan_ip())
+            D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
+          end)
         end
       end)
     end
@@ -440,16 +747,15 @@ function M.local_ssh()
       "- libera a porta 22 **só para a rede local** (ufw no Linux, Firewall do Windows);",
       "- fica ligado pelo **prazo** que você escolher; ao vencer, o Neovim pergunta se desliga.",
       "",
-      "No outro aparelho, gere a chave (`ssh-keygen -t ed25519`) e cole o conteúdo",
-      "de `~/.ssh/id_ed25519.pub` quando for pedido.",
+      "No outro aparelho, gere a chave (`ssh-keygen -t ed25519`). Para mandá-la,",
+      "escolha **Receber**: o Neovim mostra um comando `curl` para rodar lá",
+      "(sem digitar a chave: um caractere trocado = acesso negado) e a",
+      "impressão digital para conferir com `ssh-keygen -lf ~/.ssh/id_ed25519.pub`.",
       "",
       "> Pela internet (fora da sua rede) **não** é recomendado abrir o SSH do PC de casa:",
       "> use uma VPS (`<leader>kw`) ou compartilhe só uma pasta/app (`<leader>ke`).",
     })
-    vim.ui.input({ prompt = "Chave pública do outro aparelho (Enter = só as já autorizadas): " }, function(key)
-      if key == nil then
-        return
-      end
+    ask_key(function(key)
       vim.ui.select(
         { { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { 24 * 3600, "1 dia" }, { false, "Até eu desligar" } },
         {
@@ -462,7 +768,7 @@ function M.local_ssh()
           if not dur then
             return
           end
-          local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
+          local script, admin = O.ssh_enable_script(key_for_script(key), user(), lan_ip())
           D.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
             if code ~= 0 then
               return

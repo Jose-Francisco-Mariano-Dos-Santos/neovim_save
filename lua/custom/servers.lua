@@ -258,7 +258,8 @@ function M.ssh_error_hint(server, stderr)
   elseif stderr:find("Could not resolve") or stderr:find("Name or service not known") then
     return "o nome " .. host .. " não existe no DNS: confira o endereço"
   elseif stderr:find("Permission denied") then
-    return "sem acesso SSH não interativo: use uma chave — menu do servidor → Copiar minha chave"
+    return "a chave deste aparelho não está autorizada no destino: menu do servidor → Copiar minha chave"
+      .. " (destino é um PC com este Neovim? lá: <leader>kh → Receber)"
   elseif stderr:find("Host key verification failed") or stderr:find("REMOTE HOST IDENTIFICATION HAS CHANGED") then
     return "a chave do servidor mudou ou é desconhecida: abra o SSH (terminal) uma vez para confirmar"
   end
