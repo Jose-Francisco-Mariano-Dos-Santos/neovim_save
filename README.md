@@ -194,7 +194,7 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 
 **O servidor** (VPS) que recebe o deploy precisa ser **Linux**, qualquer que seja o sistema do seu PC.
 
-**Como isso é garantido:** os testes automáticos rodam no Linux, macOS e Windows a cada mudança ([seção 28](#28-testes-e-ci)).
+**Como isso é garantido:** os testes automáticos rodam no Linux, macOS e Windows a cada mudança ([seção 28](#28-testes-e-ci)). **Situação atual: os três sistemas passam** no CI do GitHub.
 
 ---
 
@@ -1374,4 +1374,11 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Resultado:** aba **Actions** do repositório. Cada sistema aparece com ✔ ou ✖; clique para ver a saída.
 - **Rodar à mão:** Actions → *portabilidade* → **Run workflow**.
 - **Custo:** em repositório privado, o plano grátis do GitHub tem uma cota de minutos por mês; o macOS conta 10× e o Windows 2×. Cada rodada leva poucos minutos.
+
+**Situação atual:** ✔ Ubuntu · ✔ macOS · ✔ Windows, todos os testes passando e sem avisos.
+
+**Versões das actions:**
+- `actions/checkout@v7` e `rhysd/action-setup-vim@v1` rodam no **Node 24**.
+- A `checkout@v4` usava o Node 20, que o GitHub marcou como em desuso e gerava um aviso.
+- **Se o GitHub avisar de novo** sobre Node.js em desuso: troque a versão da action em `.github/workflows/portabilidade.yml` pela mais nova. Não afeta os testes.
 
