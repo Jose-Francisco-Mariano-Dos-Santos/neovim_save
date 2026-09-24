@@ -771,11 +771,22 @@ Uma tela só, que vai se completando sozinha enquanto os status chegam. Ela resp
 | `Enter` | no servidor: menu dele · na app: menu de deploy · na porta: copia o endereço de rede · no túnel: liga/desliga · no monitor: liga/desliga |
 | `o` / `y` | abrir no navegador / copiar o endereço |
 | `l` | **liberar a porta no firewall deste PC só para a rede local** |
+| `d` | **remover** o servidor ou a app selecionada (veja abaixo) |
 | `n` / `v` | novo servidor / criar VPS na Oracle |
 | `w` / `x` / `t` | publicar o projeto atual / containers / túneis |
 | `m` | menu completo (o antigo `<leader>ks`, também em `:Servers`) |
 | `a` / `r` | atualizar sozinho a cada 30s / atualizar agora |
 | `?` | ajuda: ícones, rede local e formas de publicar |
+
+**Remover o que está fora do ar (`d`):**
+
+| Item selecionado | O que acontece |
+|---|---|
+| app | Você escolhe entre três opções: **desligar no servidor e remover da lista** (para o container ou serviço systemd e fecha a porta pública que só ela usava, mantendo `~/apps/<nome>`), **só remover da lista** (a app continua rodando lá) ou **desligar e apagar tudo** (inclusive o `.env` de produção, com confirmação). Se a app estava num domínio, oferece atualizar o proxy. |
+| servidor | Sai da lista **junto com as apps e túneis dele**. Nada é apagado no servidor: para desligar as apps lá, remova cada app com `d` **antes**. |
+| host do `~/.ssh/config` | Só é **ocultado** do painel; o arquivo não muda. Para mostrar de novo: `:Servers ocultos`. |
+
+Uma app cujo servidor não existe mais aparece como `○ sem servidor (d)`.
 
 ### 18.0.1 Mostrar uma app deste PC no celular (rede local, IP:porta)
 Serve para testar o site/app no celular ou em outro PC **da mesma rede Wi-Fi**, sem servidor nenhum.
@@ -802,6 +813,8 @@ Serve para testar o site/app no celular ou em outro PC **da mesma rede Wi-Fi**, 
 ### 18.1 Cadastrar um servidor
 1. `<leader>kr` → **+ Adicionar servidor**.
 2. Informe nome, host/IP, usuário, porta SSH e chave (vazio = a padrão do ssh).
+   - No **Host/IP** vai **só o endereço**. Se digitar `IP:porta`, `http://…` ou `usuario@IP`, ele separa sozinho e avisa. Uma porta como 5500 ou 3000 é de app, não de SSH (que costuma ser 22).
+   - Ele avisa quando o IP é **da rede local** (só responde nessa rede) e pergunta antes de cadastrar **este próprio PC**. As apps daqui já aparecem em **ESTE PC NA REDE LOCAL**, sem cadastro.
 3. No menu do servidor, use **Copiar minha chave SSH** (`ssh-copy-id`) para entrar sem senha. As telas remotas usam SSH **não interativo** e precisam da chave.
 
 Os hosts do `~/.ssh/config` aparecem sozinhos na lista.
@@ -814,7 +827,8 @@ Os hosts do `~/.ssh/config` aparecem sozinhos na lista.
 - **Docker:** logs, shell no container, reiniciar, parar, iniciar, uso de CPU/memória.
 - **Firewall (ufw):** ver regras, liberar porta, liberar um IP, remover regra, ativar (libera o SSH antes).
 - **Preparar servidor**, **Stack de containers** e **Oracle: abrir portas** ([seções 19](#19-preparar-servidor-containers-deploy-e-publicação) e [20](#20-oracle-cloud-free-tier)).
-- **Novo túnel**, **Testar uma porta daqui**, **Copiar minha chave**, **Remover da lista**.
+- **Novo túnel**, **Testar uma porta daqui**, **Copiar minha chave**.
+- **Remover da lista**, junto com as apps e túneis dele. Nos hosts do `~/.ssh/config` a opção é **Ocultar do painel**.
 
 ### 18.3 Checagens e monitor
 Cadastre alvos como `https://api.site.com/health` ou `1.2.3.4:5432`.
@@ -1006,7 +1020,7 @@ Abra qualquer arquivo do projeto e aperte `<leader>kw`.
 - **Abrir no navegador**;
 - **Mudar forma de publicar**;
 - **Editar `.env` de produção**: fica no servidor, e o deploy nunca sobrescreve;
-- **Remover esta configuração**: não apaga nada no servidor.
+- **Remover**: só da lista, desligando no servidor, ou desligando e apagando os arquivos (o mesmo que `d` no Painel, [seção 18.0](#180-painel-leaderks--o-que-existe-e-o-que-está-no-ar)).
 
 **Variáveis que a app recebe sozinha:**
 - `PORT`;
@@ -1366,6 +1380,7 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Sistema local:** código aleatório, interfaces de rede, idade de processos, shell (`sh`/`cmd`), scripts (`bash`/PowerShell) e status do SSH deste PC.
 - **Compartilhar pasta:** o servidor é atacado com `..`, `%2e%2e`, `..\`, `C:\`, `.env`, `.git` e links simbólicos para fora; todos precisam dar 404.
 - **Geração:** templates de projeto e stack de containers (compose + Caddy).
+- **Servidores:** separação de `IP:porta`/`http://`/`usuario@` no cadastro, IP de rede local, remover servidor (leva apps e túneis), ocultar host do `~/.ssh/config` e os scripts de desligar app (container, systemd, porta pública).
 - **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
 
 **CI no GitHub:**

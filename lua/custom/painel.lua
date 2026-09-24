@@ -182,7 +182,9 @@ local function draw(st)
     end
     local r = st.app[app_key(d)]
     local icon, state, group = WAIT, "verificando…", nil
-    if mode == "privado" then
+    if not server then
+      icon, group, state = OFF, "DiagnosticError", "sem servidor (d)"
+    elseif mode == "privado" then
       icon, group = PRIV, "Comment"
       state = d.mode == "systemd" and "systemd" or (running and "container rodando" or (srv and srv.status == "on" and "container parado" or "—"))
     elseif r then
@@ -264,7 +266,7 @@ local function draw(st)
   title("TECLAS")
   local keys = {
     "<CR> ação no item", "o abrir no navegador", "y copiar endereço", "l liberar porta na rede local",
-    "n novo servidor", "v criar VPS (Oracle)", "w publicar o projeto atual", "x containers",
+    "d remover", "n novo servidor", "v criar VPS (Oracle)", "w publicar o projeto atual", "x containers",
     "t túneis", "z segurança", "e compartilhar", "m menu completo", "a atualizar sozinho", "? ajuda",
   }
   local line, max = "   ", win_width() - 4
@@ -314,8 +316,9 @@ local function collect(st, redraw)
   -- apps: responde no endereço público?
   for _, d in ipairs(st.deploys) do
     local mode = (d.publish or {}).mode
-    local url = require("custom.deploy").url(d, S.server_by_name(d.server))
-    if mode ~= "privado" and url:match("^https?://") then
+    local server = S.server_by_name(d.server)
+    local url = require("custom.deploy").url(d, server)
+    if server and mode ~= "privado" and url:match("^https?://") then
       S.check(url, function(ok, detail)
         st.app[app_key(d)] = { ok = ok, detail = detail }
         redraw()
@@ -398,6 +401,17 @@ local HELP = {
   "| Cloudflare Tunnel | seu subdomínio na Cloudflare | zero portas abertas no servidor |",
   "| IP:porta | `http://IP-DO-SERVIDOR:9000` | teste rápido; sem HTTPS; na Oracle libere a porta na Security List |",
   "| privado | `localhost:<porta>` via túnel (t) | painel interno, banco, desenvolvimento |",
+  "",
+  "",
+  "## Remover o que está fora do ar (d)",
+  "",
+  "| Item | O que o d faz |",
+  "|---|---|",
+  "| app | escolhe: só tirar da lista · desligar no servidor · desligar e apagar ~/apps/<nome> |",
+  "| servidor | tira da lista com as apps e túneis dele (nada é apagado no servidor) |",
+  "| host do ~/.ssh/config | só oculta do painel (volte a mostrar em `:Servers ocultos`) |",
+  "",
+  "Para desligar as apps de verdade, remova cada app (d → desligar) **antes** do servidor.",
   "",
   "Detalhes: README.md, seção 19.",
 }
@@ -500,6 +514,19 @@ function M.open()
           end
         end,
         "liberar na rede",
+      },
+      {
+        "d",
+        function(it, v)
+          if it and it.kind == "server" then
+            S.remove_server(it.server, v.refresh)
+          elseif it and it.kind == "app" then
+            D.remove(it.deploy, v.refresh)
+          else
+            notify("Selecione um servidor ou uma app para remover")
+          end
+        end,
+        "remover",
       },
       { "n", function() S.add_server() end, "servidor" },
       { "v", function() D.oci_create() end, "VPS" },

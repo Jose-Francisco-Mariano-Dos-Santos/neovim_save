@@ -9,7 +9,7 @@
 --   :Servers            menu principal
 --   :Servers portas | rede | remoto | checks | tuneis | servicos | docker | firewall | monitor
 --   :Servers preparar | deploy | stack | vps    (lua/custom/deploy.lua)
---   :Servers painel | exportar | importar | seguranca | compartilhar | ssh-local
+--   :Servers painel | exportar | importar | ocultos | seguranca | compartilhar | ssh-local
 --
 -- Dados (FORA do git, contêm IPs): stdpath("data")/servers.json
 --   {
@@ -57,6 +57,7 @@ function M.load()
   data.tunnels = data.tunnels or {}
   data.deploys = data.deploys or {} -- lua/custom/deploy.lua
   data.stacks = data.stacks or {}
+  data.hidden = data.hidden or {} -- hosts do ~/.ssh/config ocultos no painel
   return data
 end
 
@@ -65,7 +66,7 @@ function M.save(data)
   local f = assert(io.open(M.config.file, "w"))
   -- uma entrada por linha: fácil de editar à mão
   local out = { "{" }
-  local keys = { "servers", "checks", "tunnels", "deploys", "stacks" }
+  local keys = { "servers", "checks", "tunnels", "deploys", "stacks", "hidden" }
   for i, k in ipairs(keys) do
     out[#out + 1] = ('  "%s": ['):format(k)
     local list = data[k] or {}
@@ -111,14 +112,68 @@ local function ssh_config_hosts()
   return hosts
 end
 
+--- Separa o que o usuário digitou em Host/IP: tira "http://", "usuário@",
+--- caminho e ":porta" → host, porta (ou nil), usuário (ou nil)
+function M.parse_host(text)
+  local t = vim.trim(text or ""):gsub("^%a[%w+.-]*://", "")
+  local user
+  local u, rest = t:match("^([^@/]+)@(.+)$")
+  if u then
+    user, t = u, rest
+  end
+  t = t:gsub("/.*$", "")
+  local v6, p6 = t:match("^%[([^%]]+)%]:?(%d*)$")
+  if v6 then
+    return v6, tonumber(p6), user
+  end
+  local h, p = t:match("^([^:]+):(%d+)$")
+  if h then
+    return h, tonumber(p), user
+  end
+  return t, nil, user
+end
+
+--- IP de rede local (não é alcançável pela internet)
+function M.is_private(host)
+  local a, b = (host or ""):match("^(%d+)%.(%d+)%.%d+%.%d+$")
+  a, b = tonumber(a), tonumber(b)
+  if host == "localhost" or host == "::1" or a == 127 or a == 10 or (a == 192 and b == 168) or (a == 172 and b and b >= 16 and b <= 31) then
+    return true
+  end
+  return false
+end
+
+--- o host é este próprio PC?
+function M.is_this_pc(host)
+  if host == "localhost" or host == "::1" or (host or ""):match("^127%.") then
+    return true
+  end
+  for _, addrs in pairs(uv.interface_addresses() or {}) do
+    for _, a in ipairs(addrs) do
+      if a.ip == host then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function M.servers()
-  local list = vim.deepcopy(M.load().servers)
-  local names = {}
+  local data = M.load()
+  local list = vim.deepcopy(data.servers)
+  local names, hidden = {}, {}
+  for _, n in ipairs(data.hidden) do
+    hidden[n] = true
+  end
   for _, s in ipairs(list) do
     names[s.name] = true
+    -- cadastro antigo com "IP:porta" no host: usa só o IP
+    if s.host and s.host:find(":%d+$") and not s.host:find(":.*:") then
+      s.host = M.parse_host(s.host)
+    end
   end
   for _, h in ipairs(ssh_config_hosts()) do
-    if not names[h.name] then
+    if not names[h.name] and not hidden[h.name] then
       list[#list + 1] = h
     end
   end
@@ -1187,27 +1242,138 @@ local status_script = table.concat({
 
 function M.add_server(cb)
   vim.ui.input({ prompt = "Nome (ex: vps-producao): " }, function(name)
-    if not name or name == "" then
+    name = vim.trim(name or "")
+    if name == "" then
       return
     end
-    vim.ui.input({ prompt = "Host/IP: " }, function(host)
-      if not host or host == "" then
+    if server_by_name(name) then
+      return notify("Já existe um servidor chamado " .. name, vim.log.levels.ERROR)
+    end
+    vim.ui.input({ prompt = "Host/IP (só o endereço, sem porta): " }, function(text)
+      local host, typed_port, typed_user = M.parse_host(text)
+      if host == "" then
         return
       end
-      vim.ui.input({ prompt = "Usuário: ", default = "root" }, function(user)
-        vim.ui.input({ prompt = "Porta SSH: ", default = "22" }, function(port)
-          vim.ui.input({ prompt = "Chave (vazio = padrão do ssh): ", default = "", completion = "file" }, function(key)
-            local data = M.load()
-            data.servers[#data.servers + 1] = { name = name, host = host, user = user ~= "" and user or nil, port = tonumber(port) or 22, key = key ~= "" and key or nil }
-            M.save(data)
-            notify("Servidor salvo: " .. name .. " (" .. M.config.file .. ")")
-            if cb then
-              cb(server_by_name(name))
+      local notes = {}
+      -- a porta digitada junto do IP costuma ser a da app (5500, 3000...), não a do SSH
+      local ssh_like = { [22] = true, [2222] = true, [22222] = true }
+      local default_port = "22"
+      if typed_port then
+        if ssh_like[typed_port] then
+          default_port = tostring(typed_port)
+          notes[#notes + 1] = ("Separei a porta %d do endereço (usada como porta SSH)."):format(typed_port)
+        else
+          notes[#notes + 1] = ("Separei :%d do endereço — parece a porta de uma app, não do SSH (que costuma ser 22)."):format(typed_port)
+        end
+      end
+      if M.is_private(host) then
+        notes[#notes + 1] = host .. " é um IP de rede local: só responde quando você estiver nessa mesma rede."
+      end
+      local function go()
+        if #notes > 0 then
+          notify(table.concat(notes, "\n"), vim.log.levels.WARN)
+        end
+        vim.ui.input({ prompt = "Usuário: ", default = typed_user or "root" }, function(user)
+          if user == nil then
+            return
+          end
+          vim.ui.input({ prompt = "Porta SSH: ", default = default_port }, function(port)
+            if port == nil then
+              return
             end
+            vim.ui.input({ prompt = "Chave (vazio = padrão do ssh): ", default = "", completion = "file" }, function(key)
+              local data = M.load()
+              data.servers[#data.servers + 1] =
+                { name = name, host = host, user = user ~= "" and user or nil, port = tonumber(port) or 22, key = key ~= "" and key or nil }
+              M.save(data)
+              notify("Servidor salvo: " .. name .. " (" .. M.config.file .. ")")
+              if cb then
+                cb(server_by_name(name))
+              end
+            end)
           end)
         end)
-      end)
+      end
+      if M.is_this_pc(host) then
+        local msg = host .. " é este próprio PC.\nApps rodando aqui já aparecem no painel em ESTE PC NA REDE LOCAL, sem cadastro.\nCadastrar mesmo assim?"
+        if vim.fn.confirm(msg, "&Não\n&Sim", 1) ~= 2 then
+          return
+        end
+      end
+      go()
     end)
+  end)
+end
+
+--- Remove um servidor da lista (e as apps, túneis e checagens ligados a ele).
+--- Nada é apagado no servidor. Hosts do ~/.ssh/config são só ocultados.
+function M.remove_server(server, done)
+  local data = M.load()
+  if server.from_ssh_config then
+    local msg = ("Ocultar %s do painel?\nO ~/.ssh/config não é alterado (volte a mostrar em :Servers ocultos)."):format(server.name)
+    if vim.fn.confirm(msg, "&Sim\n&Não", 2) == 1 then
+      table.insert(data.hidden, server.name)
+      M.save(data)
+      notify(server.name .. " ocultado do painel")
+      if done then
+        done()
+      end
+    end
+    return
+  end
+  local function mine(x)
+    return x.server == server.name
+  end
+  local apps = vim.tbl_filter(mine, data.deploys)
+  local tunnels = vim.tbl_filter(mine, data.tunnels)
+  local lines = { ("Remover %s da lista?"):format(server.name) }
+  if #apps + #tunnels > 0 then
+    lines[#lines + 1] = ("Junto: %d app(s)%s e %d túnel(is) salvos."):format(#apps, #apps > 0 and (" (" .. table.concat(vim.tbl_map(function(d)
+      return d.name
+    end, apps), ", ") .. ")") or "", #tunnels)
+  end
+  lines[#lines + 1] = "Nada é apagado no servidor. Para desligar uma app lá, use d nela antes."
+  if vim.fn.confirm(table.concat(lines, "\n"), "&Sim\n&Não", 2) ~= 1 then
+    return
+  end
+  for _, t in ipairs(tunnels) do
+    if M.active[("%s:%d"):format(t.server, t["local"])] then
+      M.tunnel_stop(t)
+    end
+  end
+  data.servers = vim.tbl_filter(function(s)
+    return s.name ~= server.name
+  end, data.servers)
+  data.deploys = vim.tbl_filter(function(x)
+    return x.server ~= server.name
+  end, data.deploys)
+  data.tunnels = vim.tbl_filter(function(x)
+    return x.server ~= server.name
+  end, data.tunnels)
+  data.stacks = vim.tbl_filter(function(x)
+    return x.server ~= server.name
+  end, data.stacks)
+  M.save(data)
+  notify(("%s removido (%d app(s), %d túnel(is))"):format(server.name, #apps, #tunnels))
+  if done then
+    done()
+  end
+end
+
+--- Volta a mostrar hosts do ~/.ssh/config que foram ocultados
+function M.hidden_menu()
+  local data = M.load()
+  if #data.hidden == 0 then
+    return notify("Nenhum host do ~/.ssh/config está oculto")
+  end
+  vim.ui.select(data.hidden, { prompt = "Mostrar de novo no painel" }, function(name)
+    if name then
+      data.hidden = vim.tbl_filter(function(n)
+        return n ~= name
+      end, data.hidden)
+      M.save(data)
+      notify(name .. " volta a aparecer no painel")
+    end
   end)
 end
 
@@ -1328,20 +1494,12 @@ function M.server_menu(server)
       M.term(nil, reader .. " | " .. table.concat(argv, " "), "copiar chave")
     end },
   }
-  if not server.from_ssh_config then
-    actions[#actions + 1] = {
-      "Remover da lista",
-      function()
-        if vim.fn.confirm("Remover " .. server.name .. " da lista?", "&Sim\n&Não", 2) == 1 then
-          local data = M.load()
-          data.servers = vim.tbl_filter(function(s)
-            return s.name ~= server.name
-          end, data.servers)
-          M.save(data)
-        end
-      end,
-    }
-  end
+  actions[#actions + 1] = {
+    server.from_ssh_config and "Ocultar do painel (não altera o ~/.ssh/config)" or "Remover da lista (com as apps e túneis dele)",
+    function()
+      M.remove_server(server)
+    end,
+  }
   vim.ui.select(actions, {
     prompt = server.name .. " (" .. (server.user and (server.user .. "@") or "") .. (server.host or "") .. ")",
     format_item = function(a)
@@ -1490,6 +1648,7 @@ M.sections = {
   { "ssh-local", "Este PC: permitir acesso SSH (só chave, rede local, com prazo)", function() require("custom.seguranca").local_ssh() end },
   { "exportar", "Exportar servidores (levar para outra máquina)", M.export },
   { "importar", "Importar servidores de um arquivo exportado", M.import },
+  { "ocultos", "Mostrar de novo hosts do ~/.ssh/config ocultados", M.hidden_menu },
 }
 
 function M.open(section)

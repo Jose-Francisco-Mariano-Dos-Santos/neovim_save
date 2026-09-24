@@ -1391,6 +1391,106 @@ local function new_deploy(dir)
   end)
 end
 
+--- script que desliga uma app no servidor (container ou serviço systemd),
+--- fecha a porta pública que só ela usava e, se pedido, apaga ~/apps/<nome>
+function M.remove_script(d, wipe)
+  local out = { "N=" .. sh(d.name) }
+  if d.mode == "systemd" then
+    vim.list_extend(out, {
+      "sudo systemctl disable --now \"$N\" 2>/dev/null || true",
+      "sudo rm -f \"/etc/systemd/system/$N.service\"",
+      "sudo systemctl daemon-reload",
+    })
+  else
+    vim.list_extend(out, {
+      "if [ -f ~/stack/compose.yaml ]; then",
+      "  cd ~/stack",
+      '  DC="docker compose"; docker info >/dev/null 2>&1 || DC="sudo docker compose"',
+      '  $DC rm -sf "$N" || true',
+      "  cd ~",
+      "fi",
+    })
+  end
+  local p = d.publish or {}
+  local port = p.mode == "ip" and (p.public_port or d.port) or nil
+  if port then
+    -- só fecha se nenhuma outra app do servidor publica na mesma porta
+    for _, x in ipairs(deploys_of(d.server)) do
+      local xp = x.publish or {}
+      if x.name ~= d.name and xp.mode == "ip" and (xp.public_port or x.port) == port then
+        port = nil
+      end
+    end
+  end
+  if port then
+    vim.list_extend(out, {
+      "# fecha a porta pública que só esta app usava",
+      "P=" .. port,
+      "if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then sudo ufw delete allow \"$P/tcp\" || true",
+      "elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --remove-port=\"$P/tcp\" && sudo firewall-cmd -q --reload",
+      "elif [ -f /etc/iptables/rules.v4 ]; then",
+      "  sudo iptables -D INPUT -p tcp --dport \"$P\" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && sudo netfilter-persistent save",
+      "fi",
+    })
+  end
+  if wipe then
+    out[#out + 1] = 'rm -rf "$HOME/apps/$N" && echo "apagado ~/apps/$N"'
+  end
+  out[#out + 1] = 'echo "app $N desligada"'
+  return table.concat(out, "\n")
+end
+
+--- Remover uma app: só da lista, ou desligando no servidor também
+function M.remove(d, done)
+  local server = S.server_by_name(d.server)
+  local p = d.publish or {}
+  local proxied = p.mode == "dominio" or p.mode == "sslip" or p.mode == "cloudflare"
+  local function forget()
+    remove_deploy(d)
+    notify(d.name .. " removida da lista")
+    if done then
+      done()
+    end
+  end
+  local function shutdown(wipe)
+    local note = {
+      d.mode == "systemd" and "Para e apaga o serviço systemd da app." or "Para e apaga o container da app (o resto do stack continua).",
+      wipe and "APAGA ~/apps/" .. d.name .. " no servidor, inclusive o .env de produção." or "Os arquivos em ~/apps/" .. d.name .. " ficam no servidor.",
+    }
+    M.confirm_run(server, "Desligar " .. d.name, M.remove_script(d, wipe), finished("Desligar " .. d.name, function(ok)
+      if not ok then
+        return
+      end
+      forget()
+      if proxied then
+        ask_yes("Atualizar o proxy do servidor (tirar o endereço de " .. d.name .. ")?", function()
+          M.apply_stack(server)
+        end)
+      end
+    end), note)
+  end
+  local items = {
+    { "Só remover da lista (a app continua rodando no servidor)", function()
+      ask_yes("Remover " .. d.name .. " da lista?", forget, true)
+    end },
+  }
+  if server then
+    table.insert(items, 1, { "Desligar no servidor e remover da lista (mantém os arquivos)", function()
+      shutdown(false)
+    end })
+    items[#items + 1] = { "Desligar e apagar tudo no servidor (~/apps/" .. d.name .. ", inclusive o .env)", function()
+      ask_yes("Apagar ~/apps/" .. d.name .. " em " .. server.name .. "? Não tem volta.", function()
+        shutdown(true)
+      end, true)
+    end }
+  end
+  select(items, ("Remover %s (%s)"):format(d.name, server and server.name or "servidor não cadastrado"), function(x)
+    return x[1]
+  end, function(x)
+    x[2]()
+  end)
+end
+
 --- Menu de um deploy salvo
 function M.deploy_menu(d)
   local server = S.server_by_name(d.server)
@@ -1420,10 +1520,8 @@ function M.deploy_menu(d)
     { "Editar .env de produção (no servidor)", function()
       M.run_script(server, ("${EDITOR:-nano} ~/apps/%s/.env"):format(d.name), ".env " .. d.name)
     end },
-    { "Remover esta configuração (não apaga nada no servidor)", function()
-      ask_yes("Remover o deploy " .. d.name .. " da lista?", function()
-        remove_deploy(d)
-      end, true)
+    { "Remover (só da lista, ou desligando no servidor)", function()
+      M.remove(d)
     end },
   }, ("%s → %s (%s)"):format(d.name, d.server, d.mode), function(x)
     return x[1]

@@ -174,7 +174,7 @@ end, {
   complete = function()
     return {
       "painel", "portas", "rede", "remoto", "checks", "tuneis", "servicos", "docker", "firewall",
-      "preparar", "deploy", "stack", "vps", "monitor", "editar", "exportar", "importar",
+      "preparar", "deploy", "stack", "vps", "monitor", "editar", "exportar", "importar", "ocultos",
       "seguranca", "compartilhar", "ssh-local",
     }
   end,
