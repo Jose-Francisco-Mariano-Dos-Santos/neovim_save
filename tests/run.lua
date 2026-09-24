@@ -226,6 +226,9 @@ ok(
   files["compose.yaml"]:find("postgres:") and files["Caddyfile"]:find("reverse_proxy 127.0.0.1:3000"),
   "stack de containers (compose + Caddy)"
 )
+vim.fn.mkdir(tmp .. "/site", "p")
+vim.fn.writefile({ "<h1>oi</h1>" }, tmp .. "/site/index.html")
+ok(D._project_kind(tmp .. "/site") == "static", "site só com index.html é reconhecido (Dockerfile estático)")
 local us = D._user_script({ root = true }, "deploy")
 ok(
   us:find("getent group sudo", 1, true) and us:find('^sudo%(%) { "%$@"; }'),

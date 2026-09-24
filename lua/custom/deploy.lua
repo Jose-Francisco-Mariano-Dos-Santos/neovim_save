@@ -1130,9 +1130,12 @@ local function project_kind(dir)
     return "gradle", 8080
   elseif has("go.mod") then
     return "go", 8080
+  elseif has("index.html") then
+    return "static", 8080 -- site estático (HTML/CSS/JS puro)
   end
   return nil, 8080
 end
+M._project_kind = project_kind -- para testes
 
 local dockerfiles = {
   node = [[
@@ -1190,6 +1193,13 @@ COPY --from=build /app /app
 EXPOSE %d
 ENTRYPOINT ["/app"]
 ]],
+  static = [[
+# Site estático (HTML/CSS/JS): o Caddy serve a pasta na porta da app
+FROM caddy:2-alpine
+COPY . /srv
+EXPOSE %d
+CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":%d"]
+]],
 }
 
 local dockerignore = "node_modules\n.git\ntarget\nbuild\ndist\n.env\n*.log\n"
@@ -1202,14 +1212,17 @@ local function ensure_dockerfile(d, cb)
   local kind = project_kind(d.dir)
   if not kind then
     notify(
-      "Sem Dockerfile e tipo de projeto não reconhecido: crie um Dockerfile (há modelos em templates/docker)",
+      ("Sem Dockerfile em %s e o tipo de projeto não foi reconhecido (Node, Maven, Gradle, Go ou site com index.html). Crie um Dockerfile nessa pasta (há modelos em templates/docker)"):format(
+        vim.fn.fnamemodify(d.dir, ":~")
+      ),
       vim.log.levels.WARN
     )
     return
   end
   ask_yes(("O projeto não tem Dockerfile. Criar um para %s?"):format(kind), function()
     local f = assert(io.open(d.dir .. "/Dockerfile", "w"))
-    f:write(dockerfiles[kind]:format(d.port))
+    -- a porta pode aparecer mais de uma vez (EXPOSE e --listen)
+    f:write((dockerfiles[kind]:gsub("%%d", tostring(d.port))))
     f:close()
     if not vim.uv.fs_stat(d.dir .. "/.dockerignore") then
       local g = assert(io.open(d.dir .. "/.dockerignore", "w"))
