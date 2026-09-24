@@ -16,6 +16,7 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local SEC = require("custom.seguranca")
+local O = require("custom.os") -- Linux / macOS / Windows
 
 local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "Compartilhar" })
@@ -47,46 +48,73 @@ local function url_encode(s)
   end))
 end
 
---- código aleatório do link (do /dev/urandom: imprevisível e diferente a cada vez)
+--- código aleatório do link (vim.uv.random: imprevisível, igual nos três sistemas)
 local function token()
-  local f = io.open("/dev/urandom", "rb")
-  local bytes = f and f:read(8) or tostring(uv.hrtime())
-  if f then
-    f:close()
-  end
-  return (bytes:gsub(".", function(c)
-    return ("%02x"):format(c:byte())
-  end)):sub(1, 12)
+  return O.random_hex(6)
 end
 
 ---------------------------------------------------------------
 -- Servidor de pasta (só leitura)
 ---------------------------------------------------------------
---- pastas que nunca podem ser compartilhadas inteiras
+--- caminho comparável: barras "/" e, no Windows, sem diferença de maiúsculas
+local function norm(p)
+  p = vim.fs.normalize(p, { win = O.is_win })
+  return O.is_win and p:lower() or p
+end
+
+--- `path` é a própria `root` ou está dentro dela?
+local function inside(root, path)
+  local r, p = norm(root), norm(path)
+  return p == r or p:sub(1, #r + 1) == r .. "/"
+end
+
+--- pastas que nunca podem ser compartilhadas inteiras (nem nada dentro das ocultas/sistema)
 local function forbidden(real)
   local home = uv.fs_realpath(vim.fn.expand("~")) or vim.fn.expand("~")
-  local deny = { "/", home, home .. "/.ssh", home .. "/.config", home .. "/.local", home .. "/.gnupg", "/etc", "/root", "/var", "/usr", "/boot", "/proc", "/sys", "/dev" }
-  for _, d in ipairs(deny) do
-    if real == d then
+  local exact, within = { home }, {}
+  if O.is_win then
+    local sysdrive = (vim.env.SystemDrive or "C:") .. "/"
+    vim.list_extend(exact, { sysdrive, vim.env.USERPROFILE or home })
+    within = {
+      vim.env.SystemRoot or "C:/Windows", vim.env.ProgramFiles or "C:/Program Files",
+      vim.env["ProgramFiles(x86)"] or "C:/Program Files (x86)", vim.env.ProgramData or "C:/ProgramData",
+      home .. "/AppData", home .. "/.ssh", home .. "/.config",
+    }
+    if norm(real):match("^%a:/?$") then
+      return true -- raiz de qualquer disco
+    end
+  else
+    vim.list_extend(exact, { "/", "/Users", "/home" })
+    within = { home .. "/.ssh", home .. "/.config", home .. "/.local", home .. "/.gnupg", home .. "/Library",
+      "/etc", "/root", "/var", "/usr", "/boot", "/proc", "/sys", "/dev", "/bin", "/sbin", "/System", "/Library", "/private" }
+  end
+  for _, d in ipairs(exact) do
+    if norm(real) == norm(d) then
+      return true
+    end
+  end
+  for _, d in ipairs(within) do
+    if inside(d, real) then
       return true
     end
   end
   -- qualquer coisa dentro de uma pasta oculta da home (~/.algo/...)
-  return real:sub(1, #home + 2) == home .. "/." or real:match("^/etc/") or real:match("^/root/") ~= nil
+  return norm(real):sub(1, #norm(home) + 2) == norm(home) .. "/."
 end
 
 --- resolve o pedido para um caminho real DENTRO da pasta (ou nil)
 local function resolve(root, rel)
   local parts = {}
-  for seg in rel:gmatch("[^/]+") do
-    if seg == ".." or seg == "." or seg:sub(1, 1) == "." or seg:find("%z") then
-      return nil -- sem subir na árvore e sem arquivos ocultos
+  for seg in rel:gmatch("[^/\\]+") do
+    -- sem subir na árvore, sem ocultos e sem truques do Windows (C:, fluxos "arq:dados")
+    if seg == ".." or seg == "." or seg:sub(1, 1) == "." or seg:find("%z") or seg:find(":") then
+      return nil
     end
     parts[#parts + 1] = seg
   end
   local path = root .. (#parts > 0 and ("/" .. table.concat(parts, "/")) or "")
   local real = uv.fs_realpath(path)
-  if not real or (real ~= root and real:sub(1, #root + 1) ~= root .. "/") then
+  if not real or not inside(root, real) then
     return nil -- link simbólico apontando para fora da pasta
   end
   return real
@@ -114,7 +142,7 @@ local function listing(real, urlpath, name, root)
   for entry in vim.fs.dir(real) do
     -- ocultos e links que apontam para fora da pasta nem aparecem
     local target = entry:sub(1, 1) ~= "." and uv.fs_realpath(real .. "/" .. entry)
-    if target and (target == root or target:sub(1, #root + 1) == root .. "/") then
+    if target and inside(root, target) then
       local st = uv.fs_stat(target)
       items[#items + 1] = { entry, st and st.type == "directory" }
     end
@@ -262,11 +290,27 @@ function M.cloudflared()
   if p ~= "" then
     return p
   end
-  local local_bin = vim.fn.expand("~/.local/bin/cloudflared")
-  return vim.fn.executable(local_bin) == 1 and local_bin or nil
+  -- instalado agora mesmo (o PATH do Neovim ainda não sabe)
+  local candidates = O.is_win and {
+    (vim.env.LOCALAPPDATA or "") .. "/Microsoft/WinGet/Links/cloudflared.exe",
+    (vim.env["ProgramFiles(x86)"] or "C:/Program Files (x86)") .. "/cloudflared/cloudflared.exe",
+    (vim.env.ProgramFiles or "C:/Program Files") .. "/cloudflared/cloudflared.exe",
+  } or { vim.fn.expand("~/.local/bin/cloudflared"), "/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared" }
+  for _, c in ipairs(candidates) do
+    if vim.fn.executable(c) == 1 then
+      return c
+    end
+  end
 end
 
-local install_script = [[
+--- instalador do cloudflared para este sistema
+local function install_script()
+  if O.is_win then
+    return "winget install --id Cloudflare.cloudflared -e --accept-source-agreements --accept-package-agreements\nRead-Host 'Enter para fechar'"
+  elseif O.is_mac then
+    return "brew install cloudflared && cloudflared --version"
+  end
+  return [[
 set -e
 case "$(uname -m)" in x86_64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) echo "arquitetura não suportada"; exit 1 ;; esac
 mkdir -p ~/.local/bin
@@ -274,6 +318,7 @@ curl -fL -o ~/.local/bin/cloudflared "https://github.com/cloudflare/cloudflared/
 chmod +x ~/.local/bin/cloudflared
 ~/.local/bin/cloudflared --version
 ]]
+end
 
 --- abre o túnel para 127.0.0.1:port → cb(url) ou cb(nil, erro); retorna o processo
 local function quick_tunnel(port, cb)
@@ -308,16 +353,7 @@ end
 -- Fluxo
 ---------------------------------------------------------------
 local function lan_ip()
-  local out = vim.fn.system("ip -4 -br addr")
-  for line in out:gmatch("[^\n]+") do
-    local ifname, st, rest = line:match("^(%S+)%s+(%S+)%s+(.*)$")
-    if ifname and st ~= "DOWN" and not ifname:match("^lo") and not ifname:match("^docker") and not ifname:match("^br%-") and not ifname:match("^veth") then
-      local ip = rest:match("(%d+%.%d+%.%d+%.%d+)/")
-      if ip then
-        return ip
-      end
-    end
-  end
+  return (O.lan_ip())
 end
 
 local DURATIONS = {
@@ -345,10 +381,10 @@ local function need_cloudflared(cb)
     return cb()
   end
   vim.ui.select({ "Sim, instalar em ~/.local/bin", "Não" }, {
-    prompt = "O link pela internet usa o cloudflared (grátis, sem conta). Instalar agora?",
+    prompt = ("O link pela internet usa o cloudflared (grátis, sem conta). Instalar agora (%s)?"):format(O.is_win and "winget" or (O.is_mac and "Homebrew" or "~/.local/bin")),
   }, function(c)
     if c and c:find("^Sim") then
-      require("custom.deploy").confirm_run(nil, "Instalar cloudflared", install_script, function(code)
+      require("custom.deploy").confirm_run(nil, "Instalar cloudflared", install_script(), function(code)
         if code == 0 and M.cloudflared() then
           cb()
         end
@@ -481,10 +517,10 @@ end
 --- Compartilhar uma app que já está rodando neste PC (pela internet)
 function M.app()
   local S = require("custom.servers")
-  S.run(nil, "ss -tulpnH 2>/dev/null", function(_, out)
+  O.listening_ports(function(all)
     local ports = vim.tbl_filter(function(e)
       return e.proto == "tcp" and e.port >= 1024 and e.proc ~= nil and e.proc ~= "cloudflared" and e.proc ~= "nvim"
-    end, S.parse_ss(out))
+    end, all)
     local items = vim.tbl_map(function(e)
       return { e.port, ("porta %d · %s"):format(e.port, e.proc) }
     end, ports)
@@ -550,6 +586,6 @@ function M.open()
 end
 
 -- para testes
-M._serve_dir, M._resolve, M._forbidden = serve_dir, resolve, forbidden
+M._serve_dir, M._resolve, M._forbidden, M._inside = serve_dir, resolve, forbidden, inside
 
 return M

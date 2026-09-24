@@ -11,6 +11,7 @@
 -- <CR> abre a ação do item; o rodapé mostra as outras teclas.
 ------------------------------------------------------------------
 local S = require("custom.servers")
+local O = require("custom.os") -- Linux / macOS / Windows
 local M = {}
 
 local ON, OFF, WARN, WAIT, PRIV = "●", "○", "◐", "…", "◌"
@@ -62,21 +63,10 @@ local MODE_LABEL = {
 local SYSTEM_PROCS = {
   ["systemd-resolve"] = true, cupsd = true, ["cups-browsed"] = true, containerd = true,
   ["avahi-daemon"] = true, dnsmasq = true, ["systemd"] = true, sshd = true, ["kdeconnectd"] = true,
+  -- macOS / Windows
+  rapportd = true, ControlCenter = true, launchd = true, mDNSResponder = true, sharingd = true,
+  System = true, svchost = true, lsass = true, wininit = true, services = true, spoolsv = true,
 }
-
---- IP da rede local (primeira interface ativa que não é loopback/docker/vpn)
-local function lan_ip(text)
-  for line in text:gmatch("[^\n]+") do
-    local ifname, state, rest = line:match("^(%S+)%s+(%S+)%s+(.*)$")
-    if ifname and state ~= "DOWN" and not ifname:match("^lo") and not ifname:match("^docker")
-      and not ifname:match("^br%-") and not ifname:match("^veth") and not ifname:match("^tun") and not ifname:match("^wg") then
-      local ip = rest:match("(%d+%.%d+%.%d+%.%d+)/")
-      if ip then
-        return ip, ifname
-      end
-    end
-  end
-end
 
 -- script remoto: containers rodando e todos (nomes), com ou sem sudo
 local REMOTE_DOCKER = [[
@@ -334,30 +324,33 @@ local function collect(st, redraw)
       st.app[app_key(d)] = { ok = true, detail = "defina o hostname no painel da Cloudflare" }
     end
   end
-  -- este PC: IP da rede, portas e containers locais
-  S.run(nil, "ip -4 -br addr", function(_, out)
-    local ip, ifname = lan_ip(out)
-    st.lan = ip and { ip = ip, ifname = ifname } or nil
+  -- este PC: IP da rede, portas e containers locais (funciona em Linux, macOS e Windows)
+  local ip, ifname = O.lan_ip()
+  st.lan = ip and { ip = ip, ifname = ifname } or nil
+  O.listening_ports(function(list)
+    st.ports = list
     redraw()
   end)
-  S.run(nil, "ss -tulpnH 2>/dev/null || ss -tulnH", function(_, out)
-    st.ports = S.parse_ss(out)
-    redraw()
-  end)
-  S.run(nil, "docker ps --format 'RUN {{.Names}}' && docker ps -a --format 'ALL {{.Names}}'", function(ok, out)
-    if ok then
-      local r = { running = {}, all = {} }
-      for line in out:gmatch("[^\n]+") do
-        local k, name = line:match("^(%u+) (.+)$")
-        if k == "RUN" then
-          r.running[#r.running + 1] = name
-        elseif k == "ALL" then
-          r.all[#r.all + 1] = name
-        end
+  local function names(args, cb)
+    local ok = pcall(vim.system, args, { text = true }, vim.schedule_wrap(function(res)
+      local list = {}
+      for line in (res.code == 0 and res.stdout or ""):gmatch("[^\r\n]+") do
+        list[#list + 1] = line
       end
-      st.docker = r
-      redraw()
+      cb(res.code == 0 and list or nil)
+    end))
+    if not ok then
+      cb(nil) -- sem docker neste PC
     end
+  end
+  names({ "docker", "ps", "--format", "{{.Names}}" }, function(running)
+    if not running then
+      return
+    end
+    names({ "docker", "ps", "-a", "--format", "{{.Names}}" }, function(all)
+      st.docker = { running = running, all = all or running }
+      redraw()
+    end)
   end)
 end
 
@@ -409,20 +402,14 @@ local HELP = {
   "Detalhes: README.md, seção 19.",
 }
 
---- libera uma porta deste PC só para a rede local (ufw)
+--- libera uma porta deste PC só para a rede local (ufw · Firewall do Windows · macOS explica)
 local function allow_lan(e)
-  local cmd = ("sudo ufw allow from 192.168.0.0/16 to any port %d proto tcp && sudo ufw allow from 10.0.0.0/8 to any port %d proto tcp && sudo ufw status | grep %d; read -rp 'Enter para fechar'"):format(e.port, e.port, e.port)
-  require("custom.deploy").preview({
-    title = "Liberar porta " .. e.port .. " na rede local",
-    script = cmd,
-    note = {
-      "Libera a porta só para aparelhos da rede local (não para a internet).",
-      "Sem ufw ativo, não precisa: a porta já está acessível na rede.",
-    },
-    run = function(text)
-      require("custom.deploy").terminal({ "bash", "-c", text }, "ufw " .. e.port)
-    end,
-  })
+  local D = require("custom.deploy")
+  local script, admin, note = O.firewall_allow_lan(e.port)
+  if not script then
+    return D.explain("Firewall do " .. O.name, { "# Porta " .. e.port .. " na rede local", "", note })
+  end
+  D.confirm_run(nil, "Liberar porta " .. e.port .. " na rede local", script, nil, { note, "Só aparelhos da rede local; a internet continua bloqueada." }, { admin = admin })
 end
 
 ---------------------------------------------------------------

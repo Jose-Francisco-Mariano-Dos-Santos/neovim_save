@@ -29,8 +29,11 @@ local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "Deploy" })
 end
 
+local O = require("custom.os") -- Linux / macOS / Windows
+
+--- aspas POSIX para o que roda no SERVIDOR (sempre bash, qualquer que seja o seu PC)
 local function sh(s)
-  return vim.fn.shellescape(s)
+  return "'" .. tostring(s):gsub("'", [['\'']]) .. "'"
 end
 
 local function where(server)
@@ -104,13 +107,13 @@ end
 function M.preview(opts)
   local lines = {}
   for _, l in ipairs(opts.note or {}) do
-    lines[#lines + 1] = "# " .. l
+    lines[#lines + 1] = "# " .. l -- "#" é comentário no bash e no PowerShell
   end
   if #lines > 0 then
     lines[#lines + 1] = ""
   end
   vim.list_extend(lines, vim.split(opts.script, "\n"))
-  local buf, close = float(opts.title, lines, "sh", " <CR> executar · q cancelar · dá para editar antes ")
+  local buf, close = float(opts.title, lines, opts.ft or "sh", " <CR> executar · q cancelar · dá para editar antes ")
   vim.keymap.set("n", "<CR>", function()
     local text = table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
     close()
@@ -157,20 +160,23 @@ function M.terminal(cmd, title, on_exit)
   end
 end
 
---- Roda um script bash no servidor (ou local, server=nil) num terminal
-function M.run_script(server, script, title, on_exit)
-  local cmd = server and vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(script) }) or { "bash", "-c", script }
+--- Roda um script no servidor (bash, via ssh) ou local (server=nil) num terminal.
+--- Local: bash/sh no Linux/macOS, PowerShell no Windows (admin = janela elevada).
+function M.run_script(server, script, title, on_exit, admin)
+  local cmd = server and vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(script) }) or O.script_cmd(script, admin)
   M.terminal(cmd, title .. where(server), on_exit)
 end
 
---- Prévia → terminal → on_exit(código)
-function M.confirm_run(server, title, script, on_exit, note)
+--- Prévia → terminal → on_exit(código). opts.admin: local no Windows como administrador
+function M.confirm_run(server, title, script, on_exit, note, opts)
+  opts = opts or {}
   M.preview({
     title = title .. where(server),
     script = script,
     note = note,
+    ft = (not server and O.is_win) and "ps1" or "sh",
     run = function(s)
-      M.run_script(server, s, title, on_exit)
+      M.run_script(server, s, title, on_exit, opts.admin)
     end,
   })
 end
@@ -1204,25 +1210,62 @@ local function choose_publish(d, server, cb)
   end)
 end
 
---- comando local: rsync do projeto + script remoto
-local function deploy_command(d, server, remote_script)
-  local ssh_cmd = S.ssh_base(server)
-  local target = table.remove(ssh_cmd) -- user@host (ou alias)
-  table.remove(ssh_cmd, 1) -- "ssh"
-  local e = "ssh" .. (#ssh_cmd > 0 and (" " .. table.concat(vim.tbl_map(sh, ssh_cmd), " ")) or "")
-  local excludes = { ".git", "node_modules", "target", "build", "dist", ".env", ".venv", "__pycache__", ".cache" }
-  local rsync = { "rsync -az --delete" }
-  for _, x in ipairs(excludes) do
-    rsync[#rsync + 1] = "--exclude " .. sh(x)
+local EXCLUDES = { ".git", "node_modules", "target", "build", "dist", ".env", ".venv", "__pycache__", ".cache" }
+
+--- Envia o projeto para ~/apps/<nome> no servidor → cb(ok, erro).
+--- Com rsync (Linux/macOS): só o que mudou. Sem rsync (Windows): tar | ssh,
+--- apagando antes o que não existe mais (menos o .env de produção).
+function M.upload(d, server, cb)
+  local dest = "apps/" .. d.name
+  local function fail(msg)
+    cb(false, msg)
   end
-  vim.list_extend(rsync, { "-e " .. sh(e), sh(d.dir .. "/"), sh(("%s:apps/%s/"):format(target, d.name)) })
-  local ssh_full = vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(remote_script) })
-  return table.concat({
-    ("echo '>> enviando %s para %s...'"):format(vim.fn.fnamemodify(d.dir, ":~"), server.name),
-    ("ssh %s 'mkdir -p apps/%s'"):format(table.concat(vim.tbl_map(sh, vim.list_slice(S.ssh_base(server, { batch = true }), 2)), " "), d.name),
-    table.concat(rsync, " "),
-    table.concat(vim.tbl_map(sh, ssh_full), " "),
-  }, " && \\\n")
+  S.run(server, "mkdir -p " .. dest, function(ok, _, err)
+    if not ok then
+      return fail(err)
+    end
+    if O.has("rsync") and not O.is_win then
+      local base = S.ssh_base(server)
+      local target = table.remove(base)
+      table.remove(base, 1)
+      local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
+      local args = { "rsync", "-az", "--delete" }
+      for _, x in ipairs(EXCLUDES) do
+        vim.list_extend(args, { "--exclude", x })
+      end
+      vim.list_extend(args, { "-e", e, d.dir .. "/", ("%s:%s/"):format(target, dest) })
+      return vim.system(args, { text = true }, vim.schedule_wrap(function(res)
+        cb(res.code == 0, res.stderr)
+      end))
+    end
+    -- tar | ssh: o tar.exe já vem no Windows 10+; aqui o "cano" é feito em Lua
+    local remote = ("cd %s && find . -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} + && tar -xzf -"):format(dest)
+    local ssh = vim.system(vim.list_extend(S.ssh_base(server, { batch = true }), { remote }), { stdin = true }, vim.schedule_wrap(function(res)
+      cb(res.code == 0, res.stderr)
+    end))
+    local args = { "tar", "-czf", "-" }
+    for _, x in ipairs(EXCLUDES) do
+      args[#args + 1] = "--exclude=" .. x
+    end
+    vim.list_extend(args, { "-C", d.dir, "." })
+    local ok_tar = pcall(vim.system, args, {
+      stdout = function(_, data)
+        if data then
+          ssh:write(data)
+        else
+          ssh:write(nil) -- fim do arquivo
+        end
+      end,
+    }, function(res)
+      if res.code ~= 0 then
+        pcall(ssh.kill, ssh, 15)
+      end
+    end)
+    if not ok_tar then
+      pcall(ssh.kill, ssh, 15)
+      fail("tar não encontrado neste PC")
+    end
+  end)
 end
 
 local function systemd_script(d)
@@ -1261,8 +1304,8 @@ function M.deploy(d)
   if not server then
     return notify("Servidor " .. d.server .. " não está mais na lista", vim.log.levels.ERROR)
   end
-  if vim.fn.executable("rsync") == 0 then
-    return notify("rsync não encontrado nesta máquina (DevCheck → Servidores e rede)", vim.log.levels.ERROR)
+  if not O.has("rsync") and not O.has("tar") then
+    return notify("Para enviar o código é preciso rsync ou tar neste PC (DevCheck → Servidores e rede)", vim.log.levels.ERROR)
   end
   local function go()
     local st = stack_of(server.name)
@@ -1280,16 +1323,22 @@ function M.deploy(d)
       script = remote,
       note = {
         "Deploy de " .. d.name .. " → " .. M.url(d, server),
-        "1) no seu PC: rsync de " .. vim.fn.fnamemodify(d.dir, ":~") .. " para ~/apps/" .. d.name,
+        ("1) no seu PC: %s de %s para ~/apps/%s"):format((O.has("rsync") and not O.is_win) and "rsync" or "tar | ssh", vim.fn.fnamemodify(d.dir, ":~"), d.name),
         "   (sem .git, node_modules, target, build, dist, .env — o .env de produção fica no servidor)",
         "2) no servidor, o script abaixo (editável): " .. (d.mode == "systemd" and "serviço systemd + proxy" or "docker compose up -d --build " .. d.name),
       },
       run = function(text)
-        M.terminal({ "bash", "-c", deploy_command(d, server, text) }, "deploy " .. d.name .. where(server), finished("Deploy " .. d.name, function(ok)
-          if ok and d.publish and d.publish.mode ~= "privado" then
-            notify("No ar: " .. M.url(d, server))
+        notify(("Enviando %s para %s..."):format(d.name, server.name))
+        M.upload(d, server, function(ok, err)
+          if not ok then
+            return notify("Falha ao enviar o código:\n" .. tostring(err), vim.log.levels.ERROR)
           end
-        end))
+          M.run_script(server, text, "deploy " .. d.name, finished("Deploy " .. d.name, function(done)
+            if done and d.publish and d.publish.mode ~= "privado" then
+              notify("No ar: " .. M.url(d, server))
+            end
+          end))
+        end)
       end,
     })
   end
@@ -1432,8 +1481,10 @@ local explain_cli = {
   "(sempre mostrando o comando antes). Sem ele, siga o passo a passo do painel.",
   "",
   "## Instalar",
-  "- `:DevCheck` → *Servidores e rede* → **oci**, ou:",
-  "  `bash -c \"$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)\" -- --accept-all-defaults`",
+  "- `:DevCheck` → *Servidores e rede* → **oci** (instala pelo gerenciador do seu sistema), ou:",
+  "  - Linux: `bash -c \"$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)\" -- --accept-all-defaults`",
+  "  - macOS: `brew install oci-cli`",
+  "  - Windows: `winget install -e --id Oracle.OCI-CLI`",
   "",
   "## Configurar (uma vez)",
   "1. Rode `oci setup config` num terminal.",
@@ -1597,23 +1648,23 @@ function M.oci_create()
                   local cmd = {
                     "oci compute instance launch",
                     "  --compartment-id " .. tenancy,
-                    "  --availability-domain " .. sh(ad),
-                    "  --display-name " .. sh(name),
+                    "  --availability-domain " .. O.quote(ad),
+                    "  --display-name " .. O.quote(name),
                     "  --shape " .. shape[1],
                   }
                   if shape.arm then
-                    cmd[#cmd + 1] = "  --shape-config " .. sh(vim.json.encode({ ocpus = ocpus, memoryInGBs = mem }))
+                    cmd[#cmd + 1] = "  --shape-config " .. O.quote(vim.json.encode({ ocpus = ocpus, memoryInGBs = mem }))
                   end
                   vim.list_extend(cmd, {
                     "  --image-id " .. image.id,
                     "  --subnet-id " .. subnet.id,
                     "  --assign-public-ip true",
-                    "  --ssh-authorized-keys-file " .. sh(key),
+                    "  --ssh-authorized-keys-file " .. O.quote(key),
                     "  --wait-for-state RUNNING --output json",
                   })
                   M.preview({
                     title = "Criar VPS " .. name,
-                    script = table.concat(cmd, " \\\n"),
+                    script = O.join_lines(cmd),
                     note = {
                       ("%s · %s · %s"):format(shape[1], os[3], image["display-name"] or ""),
                       "Subnet: " .. (subnet["display-name"] or subnet.id) .. " · AD: " .. ad,
@@ -1621,7 +1672,7 @@ function M.oci_create()
                     },
                     run = function(text)
                       notify("Criando " .. name .. " na Oracle (1 a 3 minutos)...")
-                      vim.system({ "bash", "-c", text }, { text = true }, vim.schedule_wrap(function(res)
+                      vim.system(O.shell(O.one_line(text)), { text = true }, vim.schedule_wrap(function(res)
                         if res.code ~= 0 then
                           local msg = res.stderr or ""
                           if msg:find("Out of host capacity") or msg:find("OutOfCapacity") then
@@ -1784,10 +1835,10 @@ function M.oci_ports(server, ports)
               vim.fn.writefile({ vim.json.encode(rules) }, file)
               M.preview({
                 title = "Security List · " .. srv.name,
-                script = ("oci network security-list update --security-list-id %s \\\n  --ingress-security-rules file://%s --force"):format(sl, file),
+                script = O.join_lines({ "oci network security-list update --security-list-id " .. sl, "  --ingress-security-rules " .. O.quote("file://" .. file) .. " --force" }),
                 note = { "Adiciona TCP " .. table.concat(added, ", ") .. " de 0.0.0.0/0 (mantém as regras atuais).", "Regras novas em: " .. file },
                 run = function(text)
-                  vim.system({ "bash", "-c", text }, { text = true }, vim.schedule_wrap(function(r)
+                  vim.system(O.shell(O.one_line(text)), { text = true }, vim.schedule_wrap(function(r)
                     os.remove(file)
                     notify(r.code == 0 and ("Security List: portas %s abertas"):format(table.concat(added, ", ")) or ("oci: " .. (r.stderr or "")), r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
                   end))

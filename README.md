@@ -14,7 +14,7 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 
 ## Índice
 
-1. [Instalação numa máquina nova](#1-instalação-numa-máquina-nova) · [portabilidade](#16-portabilidade-levar-para-outra-máquina-ou-compartilhar)
+1. [Instalação (Linux, macOS, Windows)](#1-instalação-numa-máquina-nova) · [portabilidade](#16-portabilidade-levar-para-outra-máquina-ou-compartilhar) · [o que funciona em cada sistema](#17-o-que-funciona-em-cada-sistema)
 2. [Primeiros passos e onde fica cada coisa](#2-primeiros-passos-e-onde-fica-cada-coisa)
 3. [Interface: which-key, dashboard, tema, barra de status](#3-interface)
 4. [Plugins desligados e seus substitutos](#4-plugins-desligados-e-seus-substitutos)
@@ -41,15 +41,23 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 25. [Solução de problemas](#25-solução-de-problemas)
 26. [Mapa de pastas do repositório](#26-mapa-de-pastas-do-repositório)
 27. [Cola de atalhos](#27-cola-de-atalhos)
+28. [Testes e CI (Linux, macOS e Windows)](#28-testes-e-ci)
 
 ---
 
 ## 1. Instalação numa máquina nova
+Funciona em **Linux, macOS e Windows**. As diferenças entre os sistemas ficam num único arquivo, `lua/custom/os.lua`, e o que muda para você está na [tabela de suporte](#17-o-que-funciona-em-cada-sistema).
 
 ### 1.1 Neovim
-É preciso o **Neovim 0.11 ou mais novo**; a config foi feita e testada no 0.12.5.
+É preciso o **Neovim 0.11 ou mais novo**; a config foi feita no 0.12.
 
-Se instalar pelo **AppImage**, extraia-o. Rodar o AppImage direto monta um sistema de arquivos a cada abertura e deixa o início ~100ms mais lento:
+| Sistema | Como instalar |
+|---|---|
+| **Linux** | pelo gerenciador (`sudo apt install neovim` pode ser antigo), pelo tarball oficial ou pelo AppImage (veja abaixo) |
+| **macOS** | `brew install neovim git` ([Homebrew](https://brew.sh)) |
+| **Windows** | `winget install Neovim.Neovim Git.Git` (PowerShell) |
+
+**Linux com AppImage:** extraia-o. Rodar o AppImage direto monta um sistema de arquivos a cada abertura e deixa o início ~100ms mais lento:
 
 ```bash
 cd /tmp && ./nvim.appimage --appimage-extract          # ou: nvim --appimage-extract
@@ -59,21 +67,47 @@ nvim --version
 ```
 
 ### 1.2 Baixar a configuração
+A pasta da configuração muda por sistema:
+
+**Linux / macOS** (`~/.config/nvim`):
 ```bash
 mv ~/.config/nvim ~/.config/nvim.bak 2>/dev/null        # guarda a antiga, se existir
 git clone git@github.com:josemariano12/neovim_save.git ~/.config/nvim
 ```
 
+**Windows** (`%LOCALAPPDATA%\nvim`, no PowerShell):
+```powershell
+if (Test-Path $env:LOCALAPPDATA\nvim) { Rename-Item $env:LOCALAPPDATA\nvim nvim.bak }
+git clone git@github.com:josemariano12/neovim_save.git $env:LOCALAPPDATA\nvim
+```
+
+Sem chave SSH no GitHub, troque o endereço por `https://github.com/josemariano12/neovim_save.git`.
+
 ### 1.3 Instalar as dependências do sistema (DevCheck)
 Antes de abrir o Neovim pela primeira vez, rode o verificador. Ele funciona sem nenhum plugin instalado:
 
 ```bash
+# Linux / macOS
 nvim -l ~/.config/nvim/lua/custom/devcheck.lua          # interativo: mostra o que falta e pergunta
 nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   # só lista
 nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    # instala tudo sem perguntar
 ```
+```powershell
+# Windows
+nvim -l $env:LOCALAPPDATA\nvim\lua\custom\devcheck.lua
+```
 
-Ele detecta o gerenciador de pacotes (apt, dnf, pacman, zypper) e instala o que falta: compiladores, ripgrep, fd, lazygit, Nerd Font, JDK, Go, Node, kubectl, rsync, oci, etc. O que não tem pacote vai para `~/.local/bin`, sem sudo. No fim, ele oferece restaurar os plugins nas versões exatas do `lazy-lock.json`. Veja a [seção 21](#21-devcheck-dependências-fora-do-neovim).
+Ele usa o gerenciador de pacotes do sistema e instala o que falta (compiladores, ripgrep, fd, lazygit, Nerd Font, JDK, Go, Node, kubectl, oci, cloudflared…):
+
+| Sistema | Gerenciador | Observação |
+|---|---|---|
+| Linux | apt, dnf, pacman ou zypper | o que não tem pacote vai para `~/.local/bin`, sem sudo |
+| macOS | **Homebrew** | instale antes: https://brew.sh. Compiladores: `xcode-select --install` |
+| Windows | **winget** (já vem no Windows 10/11) | depois de instalar, **abra um terminal novo** (o PATH atualiza) |
+
+O que não tiver pacote aparece com a instrução manual. Exemplo: no Windows, Maven e Gradle usam o `mvnw.cmd`/`gradlew.bat` do próprio projeto.
+
+No fim, ele oferece restaurar os plugins nas versões exatas do `lazy-lock.json`. Detalhes na [seção 21](#21-devcheck-dependências-fora-do-neovim).
 
 ### 1.4 Primeira abertura
 ```bash
@@ -83,28 +117,42 @@ Na primeira vez, o lazy.nvim baixa os plugins. O Mason instala LSPs e formatador
 
 Depois, `:checkhealth` mostra se algo ficou faltando.
 
+**No Windows**, o tree-sitter precisa de um compilador C: o DevCheck instala o **WinLibs** (gcc/make/gdb).
+
 ### 1.5 Terminal e fonte
 - **Fonte:** use uma **Nerd Font** (o DevCheck instala a *JetBrainsMono Nerd Font*) e escolha-a nas preferências do terminal. Sem ela, os ícones viram quadrados.
+- **Terminais indicados:**
+  - Windows: **Windows Terminal**;
+  - macOS: **iTerm2**, **WezTerm** ou **Ghostty**;
+  - Linux: qualquer um moderno.
 - **Tema:** é transparente e usa o fundo do terminal. Um terminal com fundo escuro, ou com imagem/blur, fica melhor.
+- **Clipboard:** no Linux usa xclip/wl-clipboard; no macOS, o `pbcopy` nativo; no Windows, o `win32yank`. O DevCheck instala o que faltar.
 
 ### 1.6 Portabilidade: levar para outra máquina ou compartilhar
-**Tudo o que a configuração precisa para funcionar está no repositório ou é instalado sozinho.** Nada precisa ser copiado à mão de fora de `~/.config/nvim`.
+**Tudo o que a configuração precisa para funcionar está no repositório ou é instalado sozinho.** Nada precisa ser copiado à mão de fora da pasta da config.
 
 | Parte | Onde fica | Como chega numa máquina nova |
 |---|---|---|
 | Configuração (Lua, templates, snippets, consultas) | este repositório | `git clone` |
 | Plugins (versões exatas) | `lazy-lock.json` (no repositório) | baixados na 1ª abertura (`:Lazy restore` volta às versões do lock) |
 | LSPs, formatadores, parsers | Mason / tree-sitter | instalados na 1ª abertura |
-| Programas do sistema (compiladores, rg, lazygit, Nerd Font, rsync, oci…) | fora do repositório | **DevCheck** instala: `nvim -l ~/.config/nvim/lua/custom/devcheck.lua` |
-| Neovim extraído em `/opt` | fora do repositório | **opcional** (só acelera a abertura): seção 1.1 |
+| Programas do sistema (compiladores, rg, lazygit, Nerd Font, oci…) | fora do repositório | **DevCheck** instala (apt/dnf/pacman/zypper · Homebrew · winget) |
+| Neovim extraído em `/opt` (Linux) | fora do repositório | **opcional** (só acelera a abertura): seção 1.1 |
 
 **Dados pessoais** ficam fora do repositório **de propósito** e não são necessários para a config funcionar:
 
 | Dado | Onde | Para levar |
 |---|---|---|
-| Servidores, checagens, túneis, deploys | `~/.local/share/nvim/servers.json` | `:Servers exportar` → `:Servers importar` (abaixo) |
-| Alvo/tipo de build por projeto CMake | `~/.local/state/nvim/cmake.json` | não precisa (é refeito ao usar `<leader>m`) |
+| Servidores, checagens, túneis, deploys | `servers.json` na pasta de dados do Neovim¹ | `:Servers exportar` → `:Servers importar` (abaixo) |
+| Alvo/tipo de build por projeto CMake | `cmake.json` na pasta de estado do Neovim¹ | não precisa (é refeito ao usar `<leader>m`) |
 | Senhas dos servidores | `~/stack/.env` e `~/apps/*/.env` **no servidor** | ficam lá; nada a levar |
+
+¹ Pastas de dados/estado:
+- **Linux:** `~/.local/share/nvim` e `~/.local/state/nvim`;
+- **macOS:** as mesmas;
+- **Windows:** `%LOCALAPPDATA%\nvim-data`.
+
+`:echo stdpath("data")` mostra a pasta exata.
 
 **Exportar / importar servidores:**
 - `:Servers exportar` (ou `m` no Painel → Exportar) oferece duas opções:
@@ -122,6 +170,31 @@ Host github.com
 
 Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authenticated"). Para um push avulso, sem mexer em nada:
 `git push ssh://git@ssh.github.com:443/josemariano12/neovim_save.git main`.
+
+### 1.7 O que funciona em cada sistema
+✔ = funciona igual · ◐ = funciona com diferença (explicada) · — = não se aplica.
+
+| Funcionalidade | Linux | macOS | Windows |
+|---|---|---|---|
+| Editor, LSPs, which-key, dashboard, templates, snippets, refatoração, Claude, HTTP | ✔ | ✔ | ✔ |
+| Executar/compilar/testar (`<leader>r`) | ✔ | ✔ | ✔ `.exe`, `python`/`py`, `mvnw.cmd`/`gradlew.bat` |
+| Sanitizers C/C++ (`<leader>rx`/`rX`) | ✔ gcc/clang | ✔ clang (libc++) | ◐ MinGW não tem ASan/TSan: roda com as checagens da STL e avisa; ASan com clang/MSVC |
+| CMake (`<leader>m`), kits e presets | ✔ | ✔ | ✔ |
+| Live Server, debug no navegador | ✔ | ✔ acha o Chrome/Firefox em /Applications | ✔ acha em Arquivos de Programas |
+| Úteis: zip/unzip | ✔ zip/unzip | ✔ | ✔ pelo `tar` do Windows |
+| Portas abertas, rede, Painel, Segurança | ✔ `ss` | ✔ `lsof` | ✔ `netstat`/`tasklist` |
+| Serviços deste PC | ✔ systemd | ✔ launchd | ✔ serviços do Windows |
+| Firewall deste PC | ✔ ufw | ◐ firewall por app: explica/permite programas | ✔ Firewall do Windows (janela de administrador) |
+| SSH deste PC (`<leader>kh`) | ✔ | ✔ Login Remoto | ✔ OpenSSH Server (janela de administrador) |
+| Compartilhar pasta/app (`<leader>ke`) | ✔ | ✔ | ✔ |
+| Servidores remotos, túneis, executar comando | ✔ | ✔ | ✔ (OpenSSH do Windows) |
+| Deploy (`<leader>kw`) | ✔ rsync | ✔ rsync | ✔ `tar` + `ssh` (sem rsync) |
+| Preparar servidor, stack, VPS Oracle | ✔ | ✔ | ✔ |
+| DevCheck | ✔ apt/dnf/pacman/zypper | ✔ Homebrew | ✔ winget |
+
+**O servidor** (VPS) que recebe o deploy precisa ser **Linux**, qualquer que seja o sistema do seu PC.
+
+**Como isso é garantido:** os testes automáticos rodam no Linux, macOS e Windows a cada mudança ([seção 28](#28-testes-e-ci)).
 
 ---
 
@@ -293,6 +366,11 @@ O runner **descobre o tipo de projeto** pela raiz mais próxima e roda o comando
 3. O programa roda com esse arquivo como entrada (`< input.txt`). Ótimo para programação competitiva.
 
 **Sanitizers (`<leader>rx`):** compilam com `-fsanitize=address,undefined -D_GLIBCXX_DEBUG`. Pegam acesso fora do vetor, vazamento de memória, overflow, uso após `free`, etc. O `<leader>rX` usa `-fsanitize=thread`; em kernels 6.x roda via `setarch -R`, que é necessário para o TSan funcionar.
+
+**Por sistema:**
+- **Linux:** gcc ou clang, como acima.
+- **macOS:** clang; as checagens da STL usam o modo "hardening" da libc++.
+- **Windows (MinGW):** não existe ASan/TSan. O `<leader>rx` roda com as checagens da STL (`_GLIBCXX_DEBUG`) e avisa; para ASan, use clang ou MSVC. Os executáveis ganham `.exe`, Python usa `python`/`py`, e Maven/Gradle usam `mvnw.cmd`/`gradlew.bat`.
 
 ---
 
@@ -596,7 +674,7 @@ No corpo, use:
 |---|---|
 | `<leader>Ux` | Executar um comando de shell na pasta do arquivo (em segundo plano, avisa ao terminar) |
 | `<leader>Uv` | Verificar dependência: `bin:git`, `npm:axios`, `pip:requests`, `cargo:ripgrep`, `apt:curl`, `plugin:telescope` (em segundo plano) |
-| `<leader>Ucz` / `<leader>Ucg` | Compactar o arquivo/pasta atual em `.zip` / `.tar.gz` |
+| `<leader>Ucz` / `<leader>Ucg` | Compactar o arquivo/pasta atual em `.zip` / `.tar.gz` (sem o programa `zip`, como no Windows, usa o `tar`) |
 | `<leader>Ud` | Descompactar |
 | `<leader>Ue` | Enviar para outro lugar: `usuario@host:/caminho/` usa `scp`; caminho local usa `cp` |
 
@@ -630,8 +708,8 @@ No which-key, os atalhos de `<leader>k` aparecem **agrupados por assunto** pelo 
 | `<leader>kr` | **Servidores SSH**: lista, adicionar e o menu de cada servidor |
 | `<leader>km` | **Checagens e monitor** |
 | `<leader>kt` | **Túneis SSH** |
-| `<leader>kS` | Serviços locais (systemd) |
-| `<leader>kf` | Firewall local (ufw) |
+| `<leader>kS` | Serviços deste PC (systemd no Linux · launchd no macOS · serviços do Windows) |
+| `<leader>kf` | Firewall deste PC (ufw no Linux · firewall de apps no macOS · Firewall do Windows) |
 | `<leader>ko` | **Executar comando** num servidor (resultado numa janela) |
 | `<leader>ke` | **Compartilhar** uma pasta (só leitura) ou uma app, na rede local ou na internet, com prazo |
 | `<leader>kz` | **Segurança**: tudo o que este PC está expondo, com risco e prazo |
@@ -732,7 +810,7 @@ Os hosts do `~/.ssh/config` aparecem sozinhos na lista.
 - **Abrir SSH:** um terminal no servidor.
 - **Status:** carga, memória, disco, rede, processos que mais usam CPU.
 - **Portas escutando no servidor.**
-- **Serviços (systemd):** status, logs ao vivo, reiniciar, parar.
+- **Serviços (systemd):** status, logs ao vivo, reiniciar, parar. Num **servidor** é sempre systemd; neste PC, veja 18.9.
 - **Docker:** logs, shell no container, reiniciar, parar, iniciar, uso de CPU/memória.
 - **Firewall (ufw):** ver regras, liberar porta, liberar um IP, remover regra, ativar (libera o SSH antes).
 - **Preparar servidor**, **Stack de containers** e **Oracle: abrir portas** ([seções 19](#19-preparar-servidor-containers-deploy-e-publicação) e [20](#20-oracle-cloud-free-tier)).
@@ -785,7 +863,7 @@ Serve para mostrar algo **deste PC** a outras pessoas, **sem VPS**.
 **App (porta):** com a app rodando (ex: `npm run dev` na porta 5173), `<leader>ke` → **App** → escolha a porta → prazo. Quem tiver o link acessa a app.
 
 **Como o link pela internet funciona:**
-- Usa o `cloudflared` (grátis, **sem conta**). Se faltar, o Neovim oferece instalar em `~/.local/bin`, ou use o `:DevCheck`.
+- Usa o `cloudflared` (grátis, **sem conta**). Se faltar, o Neovim oferece instalar: `~/.local/bin` no Linux, `brew` no macOS ou `winget` no Windows. Também dá para instalar pelo `:DevCheck`.
 - O túnel **sai** do seu PC para a Cloudflare, então não é preciso abrir portas no roteador (funciona até com CGNAT).
 - **É temporário:** o endereço muda a cada vez. Para algo que fica sempre no ar, use uma VPS ([seção 19](#19-preparar-servidor-containers-deploy-e-publicação)).
 
@@ -797,7 +875,14 @@ Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, 
    - instala o servidor SSH, se faltar;
    - **só chave** (sem senha e sem root);
    - autoriza a chave colada;
-   - se o ufw estiver ativo, libera a porta 22 **só para a rede local**.
+   - libera a porta 22 **só para a rede local**.
+
+   **Por sistema:**
+   - **Linux:** instala o `openssh-server` se faltar e libera a porta no ufw, se ativo.
+   - **macOS:** liga o *Login Remoto* (o sshd já vem no sistema). O firewall de apps permite sozinho.
+   - **Windows:** instala o recurso **OpenSSH Server** e cria uma regra no Firewall do Windows só para a rede local.
+     - Roda numa **janela de administrador**: o Windows pede confirmação (UAC).
+     - Se a sua conta é administradora, a chave vai para `C:\ProgramData\ssh\administrators_authorized_keys`, que é a regra do OpenSSH do Windows.
 4. No outro aparelho, rode o comando mostrado no fim, por exemplo `ssh zezinho@192.168.0.10`.
 5. **Ao vencer o prazo**, o Neovim pergunta se desliga. Se o Neovim estiver fechado nessa hora, pergunta na próxima abertura.
 
@@ -829,6 +914,17 @@ Uma tela com **tudo** o que está aberto, classificado por símbolo:
 - **Coisas abertas por fora do Neovim:** ele **nunca encerra sozinho** (podem ser suas); só avisa.
 
 O resumo também aparece no **Painel** (seção SEGURANÇA; `z` abre, `e` compartilha). `?` abre a ajuda com boas práticas.
+
+### 18.9 Serviços e firewall deste PC (Linux, macOS, Windows)
+`<leader>kS` e `<leader>kf` usam o que cada sistema tem:
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| **Serviços** (`<leader>kS`) | systemd: status, logs, reiniciar, parar | launchd: status, logs ao vivo (`log stream`), reiniciar, parar | serviços do Windows: status, eventos da última hora, reiniciar/parar (administrador) |
+| **Firewall** (`<leader>kf`) | ufw: regras, liberar porta/IP, remover, ativar | firewall por aplicativo: ver estado, ativar, permitir um programa | Firewall do Windows: ver regras, liberar porta só para a rede local, remover as regras do Neovim, ativar |
+| **Portas abertas** (`<leader>kp`) | `ss` | `lsof` | `netstat` + `tasklist` |
+
+No Windows, as ações que exigem administrador abrem uma janela do PowerShell elevada. O Windows pede confirmação (UAC) e mostra o resultado.
 
 ---
 
@@ -898,7 +994,9 @@ Abra qualquer arquivo do projeto e aperte `<leader>kw`.
 6. **Fazer o primeiro deploy agora?**
 
 **O deploy:**
-1. **Envia o código** com `rsync` para `~/apps/<nome>`, sem `.git`, `node_modules`, `target`, `build`, `dist` e `.env`.
+1. **Envia o código** para `~/apps/<nome>`, sem `.git`, `node_modules`, `target`, `build`, `dist` e `.env`.
+   - **Linux/macOS:** com `rsync`, que envia só o que mudou.
+   - **Windows** (ou sem rsync): com `tar` + `ssh`. O que você apagou localmente também some do servidor, e o `.env` de produção é preservado.
 2. No servidor, **atualiza o stack**, **reconstrói e reinicia** a app, e libera as portas no firewall.
 3. No fim avisa: **"No ar: https://…"**.
 
@@ -982,7 +1080,10 @@ Cada app do mesmo servidor pode usar uma forma diferente.
 ### 20.1 Com o `oci` CLI (automático)
 Se o `oci` estiver instalado **e** configurado, o Neovim faz tudo pelo terminal, sempre mostrando o comando antes.
 
-**Instalar:** `:DevCheck` → *Servidores e rede* → **oci**.
+**Instalar:** `:DevCheck` → *Servidores e rede* → **oci**, ou:
+- Linux: o instalador oficial;
+- macOS: `brew install oci-cli`;
+- Windows: `winget install -e --id Oracle.OCI-CLI`.
 
 **Configurar (uma vez):**
 1. Rode `oci setup config`.
@@ -1015,13 +1116,21 @@ Se o `oci` não estiver pronto, `<leader>kv` e **Oracle Cloud: abrir portas** mo
 ## 21. DevCheck: dependências fora do Neovim
 Arquivo: `lua/custom/devcheck.lua`. Comando: `:DevCheck` (ou `d` na tela inicial).
 
-Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para que serve e como instalar (pacote do sistema ou instalador em `~/.local/bin`).
+Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para que serve e como instalar.
+
+| Sistema | Instala com | O que não tem pacote |
+|---|---|---|
+| Linux | apt, dnf, pacman, zypper (com sudo) | instaladores sem sudo em `~/.local/bin` |
+| macOS | Homebrew (fórmulas e casks) | instrução manual (ex: compiladores via `xcode-select --install`) |
+| Windows | winget (script PowerShell) | instrução manual (ex: Maven/Gradle usam o `mvnw.cmd`/`gradlew.bat` do projeto, Composer pelo instalador oficial) |
+
+Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos outros sistemas: lá, a config usa o equivalente nativo.
 
 **Teclas na tela:**
 
 | Tecla | Ação |
 |---|---|
-| `i` | Instalar o que falta (abre um terminal; o sudo pede a senha) |
+| `i` | Instalar o que falta (abre um terminal; no Linux o sudo pede a senha, no Windows o winget pode pedir confirmação) |
 | `y` | Copiar o comando de instalação da linha |
 | `Y` | Copiar o comando que instala tudo |
 | `q` | Fechar |
@@ -1030,15 +1139,20 @@ Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para qu
 
 | Grupo | Ferramentas |
 |---|---|
-| **Essencial (Neovim / LazyVim)** | git, curl, unzip, tar, gzip, gcc/make, node, npm, python3, python3-venv, clipboard (xclip/wl-copy), rg, fd, lazygit, Nerd Font |
+| **Essencial (Neovim / LazyVim)** | git, curl, unzip, tar, gzip, gcc/make (WinLibs no Windows), node, npm, python3, python3-venv, clipboard (xclip/wl-copy · pbcopy · win32yank), rg, fd, lazygit, Nerd Font |
 | **C++** | g++, cmake, ninja, gdb, valgrind |
 | **Java / Spring Boot** | java, mvn, gradle |
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
 | **Back-end** | php, composer, go, psql, mysql, sqlite3 |
 | **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
-| **Servidores e rede** | ss, ip, ssh, ufw, rsync, oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
+| **Servidores e rede** | ss, ip, ufw (só Linux), ssh, rsync (Linux/macOS), oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
-**Para acrescentar uma ferramenta**, adicione em `M.groups`: `bin`, `why`, e `pkg` e/ou `script`.
+**Para acrescentar uma ferramenta**, adicione em `M.groups`:
+- `bin` e `why`;
+- `pkg` (Linux), `brew` (macOS; `"cask:nome"` para apps) e `winget` (ID do winget);
+- `script` (instalador sem sudo, Linux);
+- `manual` (instrução por sistema), quando não houver pacote;
+- `only` (sistemas em que aparece).
 
 ---
 
@@ -1115,9 +1229,14 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | C++ sem autocompletar certo | falta o `compile_commands.json`: `<leader>mg` (CMake) |
 | `<leader>m` não aparece | `cmake` não está instalado |
 | `<leader>j` não aparece | só em arquivos `.java`, e com `java` instalado |
-| Clipboard não copia para o sistema | instale `xclip` ou `wl-clipboard` (DevCheck, grupo Base) |
+| Clipboard não copia para o sistema | Linux: `xclip`/`wl-clipboard` · Windows: `win32yank` (DevCheck, grupo Essencial) · macOS já funciona |
 | Telas de servidor dizem "sem acesso SSH não interativo" | falta chave: menu do servidor → **Copiar minha chave SSH** |
-| Deploy: "rsync não encontrado" | instale o rsync localmente (`:DevCheck`); o **Preparar servidor → Docker** instala no servidor |
+| Deploy: "é preciso rsync ou tar" | instale um deles (`:DevCheck`); no Windows 10/11 o `tar` já vem. No servidor, o **Preparar servidor → Docker** instala o rsync |
+| **Windows:** "a execução de scripts foi desabilitada" | a config roda o PowerShell com `-ExecutionPolicy Bypass` só para os scripts dela; se o seu terminal bloquear, rode `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| **Windows:** instalou pelo DevCheck e o programa "não existe" | o winget atualiza o PATH só para terminais novos: feche e abra o terminal (e o Neovim) |
+| **Windows:** ação de firewall/SSH não fez nada | a janela de administrador precisa ser aceita no aviso do UAC |
+| **macOS:** `gcc`/`g++` não encontrados | `xcode-select --install` (traz clang/clang++, que a config usa igual) |
+| **macOS:** Chrome/Firefox não encontrados para o debug | instale em `/Applications` (DevCheck → Web); a config procura lá |
 | Site não abre depois do deploy | portas 80/443 na **Security List** (Oracle)? DNS aponta para o IP? a app escuta em `0.0.0.0` e na porta certa? veja **Logs ao vivo** |
 | HTTPS não sai (Nginx) | confira o DNS e rode **Aplicar** de novo em `<leader>kx` |
 | Plugins quebrados após atualizar | `:Lazy restore` (volta ao `lazy-lock.json`) |
@@ -1162,7 +1281,11 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 │       ├── browser.lua          apoio ao debug no navegador
 │       ├── requests.lua         coleção .http e geração pelas rotas
 │       ├── ai.lua               pedidos ao Claude Code
+│       ├── os.lua               diferenças entre Linux, macOS e Windows (portas, shell, SSH, firewall)
 │       ├── servers.lua          portas, rede, SSH, monitor, túneis, serviços
+│       ├── painel.lua           Painel: servidores, apps, containers e rede (<leader>ks)
+│       ├── seguranca.lua        o que o PC expõe, prazos, vigia, SSH deste PC
+│       ├── compartilhar.lua     pasta só leitura / app, na rede local ou internet
 │       ├── deploy.lua           preparar servidor, stack, deploy, Oracle
 │       ├── devcheck.lua         dependências do sistema
 │       ├── dashboard.lua        tela inicial
@@ -1171,6 +1294,8 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 ├── templates/<categoria>/       templates de arquivo e de projeto (.tree)
 ├── snippets/<filetype>.json     snippets (formato VS Code)
 ├── ts/                          consultas enxutas do tree-sitter (desempenho)
+├── tests/run.lua                testes sem plugins (rodam no CI nos três sistemas)
+├── .github/workflows/           CI: Linux, macOS e Windows
 └── queries/go/                  consulta para o print-debug da refatoração em Go
 ```
 
@@ -1222,3 +1347,31 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:LiveServer`, `:LiveServerOpen`
 - `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|seguranca|compartilhar|ssh-local]`
 - `:Kubectl`, `:Kubectx`, `:Kubens`
+
+---
+
+## 28. Testes e CI
+**Arquivos:** `tests/run.lua` e `.github/workflows/portabilidade.yml`.
+
+**Rodar os testes na sua máquina** (qualquer sistema, sem plugins):
+```bash
+nvim --headless -u NONE -l tests/run.lua
+```
+O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro (código 1).
+
+**O que é testado** (no sistema de verdade, não simulado):
+- **Módulos:** todos os de `lua/custom/` carregam sem erro.
+- **Leitura de portas:** com saídas gravadas de `ss` (Linux), `lsof` (macOS) e `netstat` em português (Windows).
+- **Portas no sistema real:** o teste abre uma porta e confere se o leitor daquele sistema a encontra.
+- **Sistema local:** código aleatório, interfaces de rede, idade de processos, shell (`sh`/`cmd`), scripts (`bash`/PowerShell) e status do SSH deste PC.
+- **Compartilhar pasta:** o servidor é atacado com `..`, `%2e%2e`, `..\`, `C:\`, `.env`, `.git` e links simbólicos para fora; todos precisam dar 404.
+- **Geração:** templates de projeto e stack de containers (compose + Caddy).
+- **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
+
+**CI no GitHub:**
+- Roda os testes no **Ubuntu, macOS e Windows**, mais o `DevCheck --list` de cada sistema.
+- **Quando roda:** a cada push que muda código, testes ou templates. Mudar só o README não gasta minutos.
+- **Resultado:** aba **Actions** do repositório. Cada sistema aparece com ✔ ou ✖; clique para ver a saída.
+- **Rodar à mão:** Actions → *portabilidade* → **Run workflow**.
+- **Custo:** em repositório privado, o plano grátis do GitHub tem uma cota de minutos por mês; o macOS conta 10× e o Windows 2×. Cada rodada leva poucos minutos.
+

@@ -1,0 +1,34 @@
+# Roda os testes da config no Linux, macOS e Windows a cada push.
+# Os testes usam o sistema de verdade de cada máquina (portas, shell,
+# PowerShell, curl...). Veja tests/run.lua e o README (seção "Testes").
+name: portabilidade
+
+# Só roda quando muda código, testes ou templates (o README sozinho não gasta
+# minutos do GitHub Actions). Dá para rodar à mão na aba Actions.
+on:
+  push:
+    paths: ["lua/**", "tests/**", "templates/**", "snippets/**", "init.lua", ".github/workflows/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  testes:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+
+      - name: Testes (tests/run.lua)
+        run: nvim --headless -u NONE -l tests/run.lua
+
+      - name: DevCheck (lista o que este sistema teria que instalar)
+        run: nvim -l lua/custom/devcheck.lua --list

@@ -94,7 +94,7 @@ return {
   {
     "mason-org/mason.nvim",
     opts = function(_, opts)
-      if vim.fn.executable("firefox") == 1 then
+      if require("custom.browser").firefox() then
         opts.ensure_installed = opts.ensure_installed or {}
         table.insert(opts.ensure_installed, "firefox-debug-adapter")
       end
@@ -135,14 +135,15 @@ return {
           },
         })
       end
-      if vim.fn.executable("firefox") == 1 then
+      local firefox = browser.firefox()
+      if firefox then
         table.insert(configs, {
           type = "firefox",
           request = "launch",
           name = "Firefox: abrir o site e depurar",
           url = browser.ask_url,
           webRoot = browser.web_root,
-          firefoxExecutable = vim.fn.exepath("firefox"),
+          firefoxExecutable = firefox,
           reAttach = true,
           pathMappings = { { url = "webpack:///", path = "${workspaceFolder}/" } },
         })

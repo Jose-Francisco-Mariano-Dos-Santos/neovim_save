@@ -4,6 +4,25 @@
 local M = {}
 
 local chromes = { "google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge" }
+local is_win = vim.fn.has("win32") == 1
+local is_mac = not is_win and vim.fn.has("mac") == 1
+
+--- no macOS/Windows os navegadores ficam fora do PATH: caminhos padrão
+local function first_existing(paths)
+  for _, p in ipairs(paths) do
+    if p and vim.uv.fs_stat(p) then
+      return p
+    end
+  end
+end
+
+local function program_files(rel)
+  return {
+    (vim.env.ProgramFiles or "C:/Program Files") .. rel,
+    (vim.env["ProgramFiles(x86)"] or "C:/Program Files (x86)") .. rel,
+    (vim.env.LOCALAPPDATA or "") .. rel,
+  }
+end
 
 --- Caminho de um navegador baseado em Chromium, se houver
 function M.chrome()
@@ -11,6 +30,30 @@ function M.chrome()
     if vim.fn.executable(bin) == 1 then
       return vim.fn.exepath(bin)
     end
+  end
+  if is_mac then
+    return first_existing({
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    })
+  elseif is_win then
+    local list = program_files("/Google/Chrome/Application/chrome.exe")
+    vim.list_extend(list, program_files("/Microsoft/Edge/Application/msedge.exe"))
+    return first_existing(list)
+  end
+end
+
+--- Caminho do Firefox, se houver
+function M.firefox()
+  if vim.fn.executable("firefox") == 1 then
+    return vim.fn.exepath("firefox")
+  end
+  if is_mac then
+    return first_existing({ "/Applications/Firefox.app/Contents/MacOS/firefox" })
+  elseif is_win then
+    return first_existing(program_files("/Mozilla Firefox/firefox.exe"))
   end
 end
 

@@ -170,7 +170,7 @@ local function preset_binary_dir(root, name)
   end):gsub("%$env{([%w_]+)}", function(k)
     return vim.env[k] or ""
   end)
-  if dir:sub(1, 1) ~= "/" then
+  if vim.fn.isabsolutepath(dir) == 0 then -- "/..." ou "C:/..." (Windows)
     dir = root .. "/" .. dir
   end
   return vim.fs.normalize(dir)
@@ -204,13 +204,16 @@ end
 -- Kits (compiladores encontrados no PATH)
 ---------------------------------------------------------------
 local function is_cxx(name)
+  name = name:gsub("%.exe$", "") -- Windows: g++.exe, clang++.exe
   return name:match("^g%+%+%-?%d*$") or name:match("^clang%+%+%-?%d*$") or name:match("^[%w_]+%-[%w_%-]*g%+%+%-?%d*$")
 end
 
 ---@return CMakeKit[]
 function M.kits()
   local best = {} ---@type table<string, string> realpath -> caminho com o menor nome
-  for dir in (vim.env.PATH or ""):gmatch("[^:]+") do
+  -- o PATH é separado por ";" no Windows e ":" no resto
+  local sep = vim.fn.has("win32") == 1 and ";" or ":"
+  for dir in (vim.env.PATH or ""):gmatch("[^" .. sep .. "]+") do
     local handle = uv.fs_scandir(dir)
     while handle do
       local name = uv.fs_scandir_next(handle)

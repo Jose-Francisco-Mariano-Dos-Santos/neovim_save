@@ -39,7 +39,7 @@ end
 
 -- Comando de shell em segundo plano (não trava o editor): cb(ok, saída)
 local function run_bg(cmd, cb)
-  vim.system({ "sh", "-c", cmd }, { text = true }, function(res)
+  vim.system(require("custom.os").shell(cmd), { text = true }, function(res)
     vim.schedule(function()
       cb(res.code == 0, res.stdout or "")
     end)
@@ -98,7 +98,7 @@ local dependency_checkers = {
     end)
   end,
   pip = function(name, done)
-    run_bg("python3 -m pip show " .. vim.fn.shellescape(name), function(ok)
+    run_bg(require("custom.os").python() .. " -m pip show " .. vim.fn.shellescape(name), function(ok)
       done(ok, "pacote pip '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado"))
     end)
   end,
@@ -160,7 +160,12 @@ local function compress_zip()
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
+  if vim.fn.executable("zip") == 1 then
+    run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
+  else
+    -- Windows/macOS: o tar (bsdtar) cria .zip pela extensão (-a)
+    run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base)
+  end
 end
 
 local function compress_targz()
@@ -183,7 +188,11 @@ local function decompress()
   local base = vim.fn.fnamemodify(src, ":t")
 
   if base:match("%.zip$") then
-    run_async({ "unzip", "-o", base }, dir, "Descompactar: " .. base)
+    if vim.fn.executable("unzip") == 1 then
+      run_async({ "unzip", "-o", base }, dir, "Descompactar: " .. base)
+    else
+      run_async({ "tar", "-xf", base }, dir, "Descompactar: " .. base) -- bsdtar (Windows/macOS) abre .zip
+    end
   elseif base:match("%.tar%.gz$") or base:match("%.tgz$") then
     run_async({ "tar", "-xzf", base }, dir, "Descompactar: " .. base)
   elseif base:match("%.tar$") then

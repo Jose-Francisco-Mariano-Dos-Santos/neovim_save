@@ -1,0 +1,207 @@
+-- Testes da config (sem plugins): nvim --headless -u NONE -l tests/run.lua
+-- Rodam no CI em Linux, macOS e Windows (.github/workflows/portabilidade.yml)
+-- usando o sistema de verdade de cada máquina (portas, shell, curl...).
+local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))
+vim.opt.rtp:prepend(root)
+local uv = vim.uv
+local O = require("custom.os")
+
+local pass, fail = 0, 0
+local function ok(cond, name, detail)
+  if cond then
+    pass = pass + 1
+    io.stdout:write("  ok    " .. name .. "\n")
+  else
+    fail = fail + 1
+    io.stdout:write("  FALHA " .. name .. (detail and (" — " .. tostring(detail)) or "") .. "\n")
+  end
+end
+local function section(name)
+  io.stdout:write("\n== " .. name .. "\n")
+end
+local function wait(fn, ms)
+  return vim.wait(ms or 15000, fn, 20)
+end
+local tmp = vim.fs.normalize(vim.fn.tempname())
+vim.fn.mkdir(tmp, "p")
+
+io.stdout:write(("Sistema: %s · Neovim %s\n"):format(O.name, tostring(vim.version())))
+
+---------------------------------------------------------------
+section("Todos os módulos carregam")
+for _, f in ipairs(vim.fn.glob(root .. "/lua/custom/*.lua", false, true)) do
+  local m = "custom." .. vim.fn.fnamemodify(f, ":t:r")
+  local good, err = pcall(require, m)
+  ok(good, m, err)
+end
+
+---------------------------------------------------------------
+section("Leitura de portas (saídas gravadas dos três sistemas)")
+local ss = O.parse_ss([[
+tcp   LISTEN 0 4096   127.0.0.53%lo:53    0.0.0.0:*  users:(("systemd-resolve",pid=500,fd=14))
+tcp   LISTEN 0 511          0.0.0.0:3000  0.0.0.0:*  users:(("node",pid=900,fd=20))
+tcp   LISTEN 0 511             [::]:3000     [::]:*  users:(("node",pid=900,fd=21))
+udp   UNCONN 0 0            0.0.0.0:5353  0.0.0.0:*
+]])
+ok(#ss == 3 and ss[2].port == 3000 and ss[2].exp == "todas" and ss[2].proc == "node", "ss (Linux)", vim.inspect(ss))
+local lsof = O.parse_lsof([[
+COMMAND          PID USER  FD   TYPE DEVICE SIZE/OFF NODE NAME
+node           12345 ana   23u  IPv6 0x1      0t0  TCP [::1]:3000 (LISTEN)
+Google\x20Chrome 777 ana   40u  IPv4 0x2      0t0  TCP 192.168.0.5:9222 (LISTEN)
+rapportd         612 ana    9u  IPv4 0x3      0t0  TCP *:49152 (LISTEN)
+]])
+ok(#lsof == 3 and lsof[1].exp == "local" and lsof[2].proc == "Google Chrome" and lsof[3].exp == "todas", "lsof (macOS)", vim.inspect(lsof))
+local ns = O.parse_netstat([[
+  Proto  Endereço local         Endereço externo       Estado         PID
+  TCP    0.0.0.0:3000           0.0.0.0:0              OUVINDO         8420
+  TCP    127.0.0.1:5432         0.0.0.0:0              OUVINDO         4321
+  TCP    192.168.0.20:49702     142.250.79.14:443      ESTABELECIDO    9000
+  TCP    [::1]:5173             [::]:0                 OUVINDO         8420
+  UDP    0.0.0.0:5353           *:*                                    2345
+]], '"node.exe","8420","Console","1","80 K"\n"postgres.exe","4321","Services","0","20 K"\n')
+ok(#ns == 3 and ns[1].proc == "node" and ns[3].proc == "postgres" and ns[3].exp == "local", "netstat (Windows, em português)", vim.inspect(ns))
+ok(O.parse_etime("2-03:04:05") == 183845 and O.parse_etime("05:07") == 307, "tempo de processo (ps etime)")
+
+---------------------------------------------------------------
+section("Sistema real: " .. O.name)
+local h1, h2 = O.random_hex(6), O.random_hex(6)
+ok(#h1 == 12 and h1 ~= h2 and h1:match("^%x+$"), "código aleatório", h1 .. " " .. h2)
+ok(type(O.interfaces()) == "table", "interfaces de rede", vim.inspect(O.lan_ip()))
+
+-- abre uma porta e confere se o leitor do sistema a encontra
+local srv = uv.new_tcp()
+srv:bind("127.0.0.1", 0)
+srv:listen(8, function() end)
+local port = srv:getsockname().port
+local found, list
+O.listening_ports(function(l)
+  list = l
+  for _, e in ipairs(l) do
+    if e.port == port and e.proto == "tcp" then
+      found = e
+    end
+  end
+end)
+wait(function()
+  return list ~= nil
+end)
+ok(found ~= nil and found.exp == "local", ("portas abertas: acha a porta %d"):format(port), found and vim.inspect(found) or (#(list or {}) .. " portas lidas"))
+srv:close()
+
+local ages
+O.process_ages({ uv.os_getpid() }, function(a)
+  ages = a
+end)
+wait(function()
+  return ages ~= nil
+end, 30000)
+ok(ages and type(ages[uv.os_getpid()]) == "number", "idade do processo", vim.inspect(ages))
+
+local sh_out
+O.run("echo ola", function(good, out)
+  sh_out = good and vim.trim(out) or "erro"
+end)
+wait(function()
+  return sh_out ~= nil
+end)
+ok(sh_out == "ola", "shell local (" .. O.shell("")[1] .. ")", sh_out)
+
+local script = O.is_win and "Write-Output ola-script" or "echo ola-script"
+local res = vim.system(O.script_cmd(script, false), { text = true }):wait(60000)
+ok(vim.trim(res.stdout or "") == "ola-script", "script local (" .. O.script_cmd(script, false)[1] .. ")", (res.stdout or "") .. (res.stderr or ""))
+
+local ssh_state
+O.ssh_server_status(function(s)
+  ssh_state = s
+end)
+wait(function()
+  return ssh_state ~= nil
+end)
+ok(ssh_state and type(ssh_state.on) == "boolean", "status do SSH deste PC", vim.inspect(ssh_state))
+local en = O.ssh_enable_script("ssh-ed25519 AAAA teste@x", "ana", "192.168.0.10")
+local fw = O.firewall_allow_lan(5173)
+ok(type(en) == "string" and #en > 50 and (fw == nil or type(fw) == "string"), "scripts de SSH/firewall deste sistema")
+
+---------------------------------------------------------------
+section("Compartilhar pasta: só leitura e sem escapar da pasta")
+local C = require("custom.compartilhar")
+local base = tmp .. "/share"
+vim.fn.mkdir(base .. "/pub/sub", "p")
+vim.fn.mkdir(base .. "/fora", "p")
+vim.fn.mkdir(base .. "/pub/.git", "p")
+vim.fn.writefile({ "publico" }, base .. "/pub/a.txt")
+vim.fn.writefile({ "sub" }, base .. "/pub/sub/b.txt")
+vim.fn.writefile({ "SEGREDO" }, base .. "/pub/.env")
+vim.fn.writefile({ "x" }, base .. "/pub/.git/config")
+vim.fn.writefile({ "FORA" }, base .. "/fora/segredo.txt")
+local links = pcall(uv.fs_symlink, base .. "/fora", base .. "/pub/link_fora", { dir = true })
+local real = uv.fs_realpath(base .. "/pub")
+local s = C._serve_dir(real, "127.0.0.1", "abc123", "pub")
+local url = "http://127.0.0.1:" .. s.port
+local cases = {
+  { "/abc123/a.txt", "200" }, { "/abc123/", "200" }, { "/abc123/sub/b.txt", "200" }, { "/abc123", "301" },
+  { "/a.txt", "404" }, { "/errado/a.txt", "404" }, { "/abc123/.env", "404" }, { "/abc123/.git/config", "404" },
+  { "/abc123/../fora/segredo.txt", "404" }, { "/abc123/%2e%2e/fora/segredo.txt", "404" },
+  { "/abc123/sub/%2E%2E/%2E%2E/fora/segredo.txt", "404" }, { "/abc123/..%5c..%5cfora%5csegredo.txt", "404" },
+  { "/abc123/C:%5cWindows%5cwin.ini", "404" },
+}
+if links then
+  cases[#cases + 1] = { "/abc123/link_fora/segredo.txt", "404" }
+end
+local pending = #cases
+for _, c in ipairs(cases) do
+  vim.system({ "curl", "-s", "--path-as-is", "-o", O.is_win and "NUL" or "/dev/null", "-w", "%{http_code}", url .. c[1] }, { text = true }, function(r)
+    c.got = r.stdout
+    pending = pending - 1
+  end)
+end
+wait(function()
+  return pending == 0
+end, 30000)
+for _, c in ipairs(cases) do
+  ok(c.got == c[2], ("GET %s → %s"):format(c[1], c[2]), "obtido " .. tostring(c.got))
+end
+s.close()
+ok(C._inside("/a/b", "/a/b/c") and not C._inside("/a/b", "/a/bc"), "contido na pasta (prefixo parecido não passa)")
+
+---------------------------------------------------------------
+section("Templates e deploy (geração)")
+local T = require("custom.templates")
+vim.fn.input = function()
+  return "demo"
+end
+require("custom.uteis").run_async = function() end
+local f = io.open(root .. "/templates/cpp/projeto-cmake.tree")
+local created = T.process_structure(f:read("*a"), tmp .. "/tpl")
+f:close()
+ok(created and #created >= 3 and uv.fs_stat(tmp .. "/tpl/demo/CMakeLists.txt"), "template de projeto (.tree)", created and #created)
+local D = require("custom.deploy")
+local files = D.stack_files({ server = "vps", proxy = "caddy", email = "", postgres = true, redis = true, cloudflared = false }, {
+  { name = "api", mode = "docker", port = 3000, publish = { mode = "sslip", domain = "api.1-2-3-4.sslip.io" } },
+})
+ok(files["compose.yaml"]:find("postgres:") and files["Caddyfile"]:find("reverse_proxy 127.0.0.1:3000"), "stack de containers (compose + Caddy)")
+
+---------------------------------------------------------------
+section("DevCheck")
+local DC = require("custom.devcheck")
+local st_ok, status = pcall(DC.status)
+ok(st_ok and #status > 0, "verificação das ferramentas (" .. DC.os .. ")", status)
+for _, os_name in ipairs({ "mac", "windows" }) do
+  local saved = DC.os
+  DC.os = os_name
+  local pm = vim.tbl_filter(function(m)
+    return m.os == os_name
+  end, DC.managers)[1]
+  local all = {}
+  for _, g in ipairs(DC.groups) do
+    vim.list_extend(all, g.tools)
+  end
+  local script = DC.install_script_other(all, pm)
+  ok(script:find(os_name == "mac" and "brew install" or "winget install"), "script de instalação para " .. os_name)
+  DC.os = saved
+end
+
+---------------------------------------------------------------
+vim.fn.delete(tmp, "rf")
+io.stdout:write(("\n%d ok, %d falha(s) · %s\n"):format(pass, fail, O.name))
+os.exit(fail > 0 and 1 or 0)

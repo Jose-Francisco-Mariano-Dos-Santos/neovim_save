@@ -18,6 +18,7 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
+local O = require("custom.os") -- Linux / macOS / Windows
 
 M.config = {
   ask_timeout = 120, -- segundos para responder antes de fechar sozinho
@@ -157,6 +158,9 @@ end
 local SYSTEM_PROCS = {
   ["systemd-resolve"] = true, cupsd = true, ["cups-browsed"] = true, containerd = true, ["avahi-daemon"] = true,
   dnsmasq = true, systemd = true, sshd = true, ["kdeconnectd"] = true, ["docker-proxy"] = true, dockerd = true,
+  -- macOS / Windows
+  rapportd = true, ControlCenter = true, launchd = true, mDNSResponder = true, sharingd = true,
+  System = true, svchost = true, lsass = true, wininit = true, services = true, spoolsv = true,
 }
 
 --- cb({ports, containers, ssh}) — tudo assíncrono
@@ -170,26 +174,19 @@ function M.scan(cb)
     end
   end
   -- portas abertas na rede por programas do usuário (+ há quanto tempo)
-  S.run(nil, "ss -tulpnH 2>/dev/null", function(_, text)
+  O.listening_ports(function(all)
     local list = {}
-    for _, e in ipairs(S.parse_ss(text)) do
+    for _, e in ipairs(all) do
       -- "nvim" = compartilhamentos/Live Server do próprio Neovim (já aparecem acima)
       if e.proto == "tcp" and e.exp ~= "local" and e.port >= 1024 and e.proc and e.proc ~= "nvim" and not SYSTEM_PROCS[e.proc] then
         list[#list + 1] = e
       end
     end
-    if #list == 0 then
-      return done()
-    end
     local pids = {}
     for _, e in ipairs(list) do
       pids[#pids + 1] = e.pid
     end
-    S.run(nil, "ps -o pid=,etimes= -p " .. table.concat(pids, ","), function(_, ps)
-      local age = {}
-      for pid, secs in ps:gmatch("(%d+)%s+(%d+)") do
-        age[tonumber(pid)] = tonumber(secs)
-      end
+    O.process_ages(pids, function(age)
       for _, e in ipairs(list) do
         e.age = age[e.pid]
         out.ports[#out.ports + 1] = e
@@ -197,26 +194,26 @@ function M.scan(cb)
       done()
     end)
   end)
-  -- containers deste PC com porta publicada na rede
-  S.run(nil, "docker ps --format '{{.Names}}\t{{.RunningFor}}\t{{.Ports}}' 2>/dev/null", function(ok, text)
-    if ok then
-      for line in text:gmatch("[^\n]+") do
-        local name, age, ports = line:match("^([^\t]+)\t([^\t]*)\t?(.*)$")
-        if name then
-          local public = ports:find("0%.0%.0%.0:") or ports:find(":::")
-          out.containers[#out.containers + 1] = { name = name, age = age, ports = ports, public = public ~= nil }
+  -- containers deste PC com porta publicada na rede (sem shell: igual nos três sistemas)
+  local ok_docker = pcall(vim.system, { "docker", "ps", "--format", "{{.Names}}\t{{.RunningFor}}\t{{.Ports}}" }, { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code == 0 then
+        for line in (res.stdout or ""):gmatch("[^\r\n]+") do
+          local name, age, ports = line:match("^([^\t]+)\t([^\t]*)\t?(.*)$")
+          if name then
+            local public = ports:find("0%.0%.0%.0:") or ports:find(":::")
+            out.containers[#out.containers + 1] = { name = name, age = age, ports = ports, public = public ~= nil }
+          end
         end
       end
-    end
-    done()
-  end)
+      done()
+    end))
+  if not ok_docker then
+    done() -- sem docker neste PC
+  end
   -- SSH deste PC: ligado? aceita senha?
-  S.run(nil, [[
-(systemctl is-active --quiet ssh || systemctl is-active --quiet sshd || systemctl is-active --quiet ssh.socket) && echo on || echo off
-v=$(cat /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | grep -iE '^\s*PasswordAuthentication\s' | head -1 | awk '{print tolower($2)}')
-echo "senha=${v:-yes}"
-]], function(_, text)
-    out.ssh = { on = text:find("^on") ~= nil, password = text:find("senha=yes") ~= nil }
+  O.ssh_server_status(function(ssh)
+    out.ssh = ssh
     done()
   end)
 end
@@ -306,76 +303,21 @@ api.nvim_create_autocmd("VimLeavePre", {
 ---------------------------------------------------------------
 -- SSH deste PC (permitir que outro aparelho da rede acesse este PC)
 ---------------------------------------------------------------
-local function lan_ip_sync()
-  local out = vim.fn.system("ip -4 -br addr")
-  for line in out:gmatch("[^\n]+") do
-    local ifname, st, rest = line:match("^(%S+)%s+(%S+)%s+(.*)$")
-    if ifname and st ~= "DOWN" and not ifname:match("^lo") and not ifname:match("^docker") and not ifname:match("^br%-") and not ifname:match("^veth") then
-      local ip = rest:match("(%d+%.%d+%.%d+%.%d+)/")
-      if ip then
-        return ip
-      end
-    end
-  end
-  return "IP-DESTE-PC"
+local function lan_ip()
+  return O.lan_ip() or "IP-DESTE-PC"
 end
 
-local function ssh_enable_script(pubkey)
-  local pm_install = [[
-if command -v apt-get >/dev/null; then sudo apt-get update && sudo apt-get install -y openssh-server
-elif command -v dnf >/dev/null; then sudo dnf install -y openssh-server
-elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm openssh
-elif command -v zypper >/dev/null; then sudo zypper install -y openssh-server; fi]]
-  local lines = {
-    "set -e",
-    "# 1) servidor SSH (se ainda não estiver instalado)",
-    "command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] || {",
-    pm_install,
-    "}",
-    "",
-    "# 2) só chave: sem senha e sem root (quem não tiver a chave não entra)",
-    "sudo install -d -m 755 /etc/ssh/sshd_config.d",
-    [[printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/00-endurecer.conf >/dev/null]],
-    "grep -qE '^\\s*Include\\s+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config || echo 'ATENÇÃO: seu sshd_config não lê sshd_config.d — confira PasswordAuthentication manualmente'",
-    "",
-    "# 3) chave do aparelho que vai acessar este PC",
-    "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
-  }
-  if pubkey and pubkey ~= "" then
-    lines[#lines + 1] = ("grep -qxF %s ~/.ssh/authorized_keys || echo %s >> ~/.ssh/authorized_keys"):format(vim.fn.shellescape(pubkey), vim.fn.shellescape(pubkey))
-  else
-    lines[#lines + 1] = "[ -s ~/.ssh/authorized_keys ] || echo 'ATENÇÃO: nenhuma chave autorizada ainda — ninguém vai conseguir entrar'"
-  end
-  vim.list_extend(lines, {
-    "",
-    "# 4) firewall: se o ufw estiver ativo, libera o SSH só para a rede local",
-    "if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then",
-    "  sudo ufw allow from 192.168.0.0/16 to any port 22 proto tcp",
-    "  sudo ufw allow from 10.0.0.0/8 to any port 22 proto tcp",
-    "fi",
-    "",
-    "# 5) liga",
-    "sudo sshd -t",
-    "sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd",
-    ('echo; echo "Pronto. Do outro aparelho: ssh %s@%s"'):format(vim.env.USER or "usuario", lan_ip_sync()),
-  })
-  return table.concat(lines, "\n")
+local function user()
+  return vim.env.USER or vim.env.USERNAME or "usuario"
 end
-
-M.ssh_disable_script = [[
-# desliga o SSH deste PC (Ubuntu recente usa ssh.socket além do serviço)
-sudo systemctl disable --now ssh.socket 2>/dev/null || true
-sudo systemctl disable --now ssh 2>/dev/null || true
-sudo systemctl disable --now sshd 2>/dev/null || true
-systemctl is-active ssh sshd 2>/dev/null; echo "SSH deste PC desligado"
-]]
 
 function M.ssh_disable(after)
   local D = require("custom.deploy")
   if vim.env.SSH_CONNECTION then
     notify("Você está conectado por SSH agora: desligar derruba esta sessão", vim.log.levels.WARN)
   end
-  D.confirm_run(nil, "Desligar SSH deste PC", M.ssh_disable_script, function(code)
+  local script, admin = O.ssh_disable_script()
+  D.confirm_run(nil, "Desligar SSH deste PC", script, function(code)
     if code == 0 then
       local st = read_state()
       st.ssh_until = nil
@@ -385,7 +327,7 @@ function M.ssh_disable(after)
     if after then
       after()
     end
-  end)
+  end, nil, { admin = admin })
 end
 
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
@@ -402,7 +344,8 @@ function M.local_ssh()
         elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
           vim.ui.input({ prompt = "Chave pública do outro aparelho (conteúdo do .pub; Enter = nenhuma): " }, function(key)
             if key then
-              D.confirm_run(nil, "SSH deste PC", ssh_enable_script(vim.trim(key)))
+              local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
+              D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
             end
           end)
         end
@@ -415,9 +358,10 @@ function M.local_ssh()
       "terminal remoto, copiar arquivos (scp/rsync), rodar programas.",
       "",
       "O que será feito (com prévia antes):",
-      "- instala o servidor SSH, se faltar;",
+      "- instala/liga o servidor SSH (Linux: openssh-server · macOS: Login Remoto ·",
+      "  Windows: OpenSSH Server, numa janela de administrador);",
       "- **só chave** (sem senha, sem root) — quem não tiver a chave não entra;",
-      "- com o ufw ativo, libera a porta 22 **só para a rede local**;",
+      "- libera a porta 22 **só para a rede local** (ufw no Linux, Firewall do Windows);",
       "- fica ligado pelo **prazo** que você escolher; ao vencer, o Neovim pergunta se desliga.",
       "",
       "No outro aparelho, gere a chave (`ssh-keygen -t ed25519`) e cole o conteúdo",
@@ -439,7 +383,8 @@ function M.local_ssh()
         if not dur then
           return
         end
-        D.confirm_run(nil, "Ligar SSH deste PC", ssh_enable_script(vim.trim(key)), function(code)
+        local script, admin = O.ssh_enable_script(vim.trim(key), user(), lan_ip())
+        D.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
           if code ~= 0 then
             return
           end
@@ -452,13 +397,13 @@ function M.local_ssh()
             label = "SSH deste PC",
             audience = "rede local",
             risk = "medio",
-            url = ("ssh %s@%s"):format(vim.env.USER or "usuario", lan_ip_sync()),
+            url = ("ssh %s@%s"):format(user(), lan_ip()),
             ttl = dur[1] or nil,
             close = function()
               M.ssh_disable()
             end,
           })
-        end)
+        end, nil, { admin = admin })
       end)
     end)
   end)
@@ -673,10 +618,11 @@ function M.open()
           end
         elseif it and it.kind == "container" then
           if vim.fn.confirm("Parar o container " .. it.c.name .. "?", "&Sim\n&Não", 2) == 1 then
-            S.run(nil, "docker stop " .. vim.fn.shellescape(it.c.name), function(ok, _, err)
-              notify(ok and ("Parado: " .. it.c.name) or err, ok and vim.log.levels.INFO or vim.log.levels.ERROR)
+            vim.system({ "docker", "stop", it.c.name }, { text = true }, vim.schedule_wrap(function(res)
+              local ok = res.code == 0
+              notify(ok and ("Parado: " .. it.c.name) or (res.stderr or ""), ok and vim.log.levels.INFO or vim.log.levels.ERROR)
               v.refresh()
-            end)
+            end))
           end
         elseif it and it.kind == "ssh" then
           M.ssh_disable(v.refresh)

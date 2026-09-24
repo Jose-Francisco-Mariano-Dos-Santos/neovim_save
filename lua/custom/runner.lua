@@ -22,7 +22,18 @@ local function read(path)
   return s
 end
 
+local O = require("custom.os") -- Linux / macOS / Windows
+
+--- ./mvnw e ./gradlew (no Windows: mvnw.cmd / gradlew.bat, sem "./")
 local function wrapper(root, script, fallback)
+  if O.is_win then
+    for _, ext in ipairs({ ".cmd", ".bat" }) do
+      if exists(root .. "/" .. script .. ext) then
+        return script .. ext
+      end
+    end
+    return fallback
+  end
   return exists(root .. "/" .. script) and ("./" .. script) or fallback
 end
 
@@ -267,7 +278,7 @@ M.projects = {
 local tmpbin = vim.fn.stdpath("cache") .. "/runner"
 
 local function out_path(f)
-  return tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r")
+  return tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r") .. (O.is_win and ".exe" or "")
 end
 
 --- Compiladores de arquivo avulso (C/C++)
@@ -300,7 +311,7 @@ M.single = {
     return "java " .. vim.fn.shellescape(f) -- single-file source launcher (JDK 11+)
   end,
   python = function(f)
-    return "python3 " .. vim.fn.shellescape(f)
+    return O.python() .. " " .. vim.fn.shellescape(f)
   end,
   javascript = function(f)
     return "node " .. vim.fn.shellescape(f)
@@ -315,7 +326,8 @@ M.single = {
     return "php " .. vim.fn.shellescape(f)
   end,
   sh = function(f)
-    return "bash " .. vim.fn.shellescape(f)
+    -- no Windows precisa do Git Bash (ou WSL) no PATH
+    return (O.has("bash") and "bash " or "sh ") .. vim.fn.shellescape(f)
   end,
   lua = function(f)
     return ":luafile " .. vim.fn.fnameescape(f)
@@ -423,10 +435,29 @@ function M.run_file_sanitize(thread)
     vim.notify("Sanitizers: só para arquivos C/C++", vim.log.levels.WARN, { title = "Runner" })
     return
   end
+  -- cada compilador tem o seu suporte: gcc/clang têm ASan, UBSan e TSan;
+  -- o MinGW (gcc do Windows) não tem nenhum dos três
+  local version = vim.fn.system({ M.compilers[ft][1], "--version" })
+  local flags
+  if version:find("clang") then
+    -- libc++ (macOS) usa o modo de "hardening"; libstdc++ (Linux) usa _GLIBCXX_DEBUG
+    flags = vim.deepcopy(thread and M.thread_flags or M.sanitize_flags)
+    if not thread then
+      flags[#flags + 1] = "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"
+    end
+  elseif O.is_win then
+    if thread then
+      return vim.notify("ThreadSanitizer não existe no MinGW. Use clang/MSVC, ou rode no Linux/macOS/WSL.", vim.log.levels.WARN, { title = "Runner" })
+    end
+    vim.notify("MinGW não tem AddressSanitizer: rodando só com as checagens da STL (_GLIBCXX_DEBUG). Para ASan: clang ou MSVC.", vim.log.levels.WARN, { title = "Runner" })
+    flags = { "-g", "-O0", "-D_GLIBCXX_DEBUG", "-fstack-protector-strong" }
+  else
+    flags = thread and M.thread_flags or M.sanitize_flags
+  end
   -- o TSan quebra com o ASLR dos kernels 6.x ("unexpected memory mapping"):
-  -- setarch -R desliga o ASLR só para este processo (não precisa de root)
-  local launcher = thread and vim.fn.executable("setarch") == 1 and ("setarch " .. vim.uv.os_uname().machine .. " -R") or nil
-  local cmd = compile_cmd(ft, file, thread and M.thread_flags or M.sanitize_flags, launcher)
+  -- setarch -R desliga o ASLR só para este processo (Linux; não precisa de root)
+  local launcher = thread and O.is_linux and vim.fn.executable("setarch") == 1 and ("setarch " .. vim.uv.os_uname().machine .. " -R") or nil
+  local cmd = compile_cmd(ft, file, flags, launcher)
   local input = M.input_file(file, false)
   M.exec(cmd .. (input and (" < " .. vim.fn.shellescape(input)) or ""), vim.fs.dirname(file))
 end
