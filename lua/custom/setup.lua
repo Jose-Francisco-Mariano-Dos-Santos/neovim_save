@@ -194,6 +194,7 @@ end, {
       "seguranca",
       "compartilhar",
       "ssh-local",
+      "chaves",
     }
   end,
   desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",

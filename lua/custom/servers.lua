@@ -2065,6 +2065,12 @@ function M.server_menu(server)
       end,
     },
     {
+      "Chaves SSH autorizadas (quem entra neste servidor)",
+      function()
+        require("custom.chaves").open(server)
+      end,
+    },
+    {
       "Copiar minha chave SSH (ssh-copy-id)",
       function()
         if O.has("ssh-copy-id") then
@@ -2361,6 +2367,13 @@ M.sections = {
     "Este PC: permitir acesso SSH (só chave, rede local, com prazo)",
     function()
       require("custom.seguranca").local_ssh()
+    end,
+  },
+  {
+    "chaves",
+    "Este PC: chaves SSH autorizadas (quem pode entrar)",
+    function()
+      require("custom.chaves").open()
     end,
   },
   { "exportar", "Exportar servidores (levar para outra máquina)", M.export },

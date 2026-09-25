@@ -714,6 +714,7 @@ No which-key, os atalhos de `<leader>k` aparecem **agrupados por assunto** pelo 
 | `<leader>ke` | **Compartilhar** uma pasta (só leitura) ou uma app, na rede local ou na internet, com prazo |
 | `<leader>kz` | **Segurança**: tudo o que este PC está expondo, com risco e prazo |
 | `<leader>kh` | **Este PC: acesso SSH** (ligar/desligar; só chave, rede local, com prazo) |
+| `<leader>kA` | **Chaves SSH autorizadas**: quem pode entrar neste PC (ver, adicionar, remover, renomear) |
 
 **Teclas dentro das telas** (o rodapé de cada tela mostra as dela):
 - `q`/`Esc` fecha, `r` atualiza, `a` liga/desliga a atualização automática.
@@ -903,6 +904,22 @@ Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, 
 Com o SSH já ligado, `<leader>kh` oferece **desligar**, **endurecer** (tirar senha e root) ou **autorizar outra chave**.
 
 > **Não abra o SSH do PC de casa para a internet** (redirecionamento no roteador). Para acessar de fora, use uma VPS, ou compartilhe só uma pasta ou app.
+
+### 18.7.1 Chaves SSH autorizadas (`<leader>kA`): quem pode entrar
+O arquivo `~/.ssh/authorized_keys` tem uma chave pública por linha: quem tem a chave **privada** correspondente entra. A tela mostra cada linha com o nome e a impressão digital (`SHA256:...`, igual ao `ssh-keygen -l`).
+
+| Tecla | Faz |
+|---|---|
+| `a` | adiciona: **recebe do outro aparelho** por `curl` (sem digitar), cola, ou usa uma chave deste PC |
+| `d` | remove o acesso na hora (pede confirmação) |
+| `c` | renomeia (o nome é só um lembrete de qual aparelho é) |
+| `y` | copia a impressão digital |
+
+- `●` = chave válida · `✖` = linha quebrada (digitada errado ou cortada; não serve, apague com `d`).
+- Para conferir se é o aparelho certo: rode `ssh-keygen -lf ~/.ssh/id_ed25519.pub` nele e compare o `SHA256:...`.
+- **Num servidor:** menu do servidor → *Chaves SSH autorizadas*. Avisa antes de remover a chave **deste PC** ou a **última** chave, para você não ficar trancado para fora.
+- Nada é gravado se o arquivo mudou por fora desde que a tela leu. Antes de cada mudança fica uma cópia em `~/.ssh/authorized_keys.bak-nvim` (para desfazer: `cp ~/.ssh/authorized_keys.bak-nvim ~/.ssh/authorized_keys`).
+- Também em `:Servers chaves` e em `<leader>kh` → *Chaves autorizadas*.
 
 ### 18.8 Segurança (`<leader>kz`): o que este PC está expondo
 Uma tela com **tudo** o que está aberto, classificado por símbolo:
@@ -1351,7 +1368,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>ks` | **Painel**: servidores, containers, apps publicadas, rede local |
 | `<leader>kp` `kn` `kr` `km` `kt` `kS` `kf` | portas · rede · SSH · checagens · túneis · serviços · firewall |
 | `<leader>kb` `kx` `kw` `kv` | preparar servidor · stack · publicar/deploy · VPS Oracle |
-| `<leader>ko` `ke` `kz` `kh` | executar comando · compartilhar pasta/app · segurança · SSH deste PC |
+| `<leader>ko` `ke` `kz` `kh` `kA` | executar comando · compartilhar pasta/app · segurança · SSH deste PC · chaves autorizadas |
 
 **Comandos:**
 - `:Template`, `:TemplateApply`, `:TemplateExport [pasta]`

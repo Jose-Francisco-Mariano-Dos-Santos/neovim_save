@@ -126,6 +126,13 @@ local function cloud_keys()
     end,
     desc = "Este PC: acesso SSH",
   }
+  keys[#keys + 1] = {
+    "<leader>kA",
+    function()
+      require("custom.chaves").open()
+    end,
+    desc = "Este PC: Chaves autorizadas",
+  }
   return keys
 end
 

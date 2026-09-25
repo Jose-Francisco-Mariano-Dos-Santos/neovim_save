@@ -405,9 +405,10 @@ function M.authorize_key(key)
 end
 
 --- Mostra a impressão digital e pergunta → cb(key) só se confirmar
-local function confirm_key(key, from, cb)
+local function confirm_key(key, from, cb, where)
   local msg = table.concat({
-    "Autorizar esta chave a entrar neste PC por SSH?" .. (from and (" (enviada de " .. from .. ")") or ""),
+    ("Autorizar esta chave a entrar %s por SSH?"):format(where or "neste PC")
+      .. (from and (" (enviada de " .. from .. ")") or ""),
     "",
     "  " .. key.type .. "  " .. key.comment,
     "  " .. key.fingerprint,
@@ -499,8 +500,9 @@ M.config.receive_timeout = 5 * 60
 --- Recebe a chave pública do outro aparelho por HTTP, só na rede local, com
 --- código aleatório e prazo: o aparelho roda `curl -T arquivo.pub URL`.
 --- Nada de digitar a chave (um caractere trocado = acesso negado).
---- cb(key) depois de conferida e confirmada.
-function M.receive_key(cb)
+--- cb(key) depois de conferida e confirmada. `where` = destino mostrado na
+--- confirmação ("neste PC" ou "em <servidor>"; a chave passa por este PC).
+function M.receive_key(cb, where)
   local ip = O.lan_ip()
   if not ip then
     return notify("Sem IP de rede local: conecte este PC ao Wi-Fi/cabo", vim.log.levels.WARN)
@@ -597,7 +599,7 @@ function M.receive_key(cb)
         end
         respond(client, "200 OK", ("Chave recebida: %s\nConfirme no PC.\n"):format(key.fingerprint))
         stop()
-        confirm_key(key, peer, cb)
+        confirm_key(key, peer, cb, where)
       end)
     end)
   end)
@@ -669,6 +671,8 @@ local function ask_key(cb)
   end)
 end
 
+M._confirm_key = confirm_key -- usado pela tela de chaves (custom/chaves.lua)
+
 --- Linux/macOS: grava a chave agora. Windows: vai dentro do script (admin).
 --- → chave que ainda precisa ir para o script
 local function key_for_script(key)
@@ -714,12 +718,15 @@ function M.local_ssh()
         "Desligar SSH deste PC",
         "Endurecer (só chave, sem root)",
         "Autorizar a chave de outro aparelho",
+        "Chaves autorizadas (ver, adicionar, remover)",
         "Manter como está",
       }, {
         prompt = "SSH deste PC está LIGADO" .. extra,
       }, function(choice)
         if choice == "Desligar SSH deste PC" then
           M.ssh_disable()
+        elseif choice == "Chaves autorizadas (ver, adicionar, remover)" then
+          require("custom.chaves").open()
         elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
           ask_key(function(key)
             if key then
