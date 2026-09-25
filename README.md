@@ -1083,6 +1083,12 @@ Um túnel serve várias apps (um hostname por porta). Para trocar o token: `<lea
 2. Acesse `http://IP:9000`.
 3. **Na Oracle**, abra essa porta também ([seção 20](#20-oracle-cloud-free-tier)).
 
+Antes de enviar o código, o deploy entra no servidor com a sua chave. Se não conseguir, ele diz o motivo (SSH desligado, chave não autorizada, `root` proibido) e oferece **Corrigir IP/porta/usuário**. Servidores com `PermitRootLogin no` (Ubuntu e os preparados pelo Neovim) não aceitam `root`: cadastre o seu usuário.
+
+A porta pública não pode ser a do SSH, nem a de outra app do mesmo servidor, nem 80/443 quando o proxy já as usa. Em app **systemd**, a porta pública é a da própria app, que precisa escutar em `0.0.0.0`.
+
+Num site só com `index.html` (sem `.git`), abra o `index.html` antes do `<leader>kw`: a pasta do projeto é a desse arquivo.
+
 Sem HTTPS, senhas e cookies trafegam abertos. Use só para testar.
 
 #### 5) Privado — só você acessa
@@ -1399,6 +1405,13 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Geração:** templates de projeto e stack de containers (compose + Caddy).
 - **Servidores:** separação de `IP:porta`/`http://`/`usuario@` no cadastro, IP de rede local, remover servidor (leva apps e túneis), ocultar host do `~/.ssh/config` e os scripts de desligar app (container, systemd, porta pública).
 - **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
+
+**Teste do celular (Termux):** `tests/termux-servidor.sh` testa o que só dá para ver de outro aparelho: mesma rede, porta SSH aberta, login com a chave do celular, sites por IP:porta (e, se não abrirem, se o problema é a app ou o firewall) e um túnel SSH. Só lê, não muda nada no servidor.
+```bash
+# no Termux (baixe o arquivo do GitHub ou copie para o celular)
+bash termux-servidor.sh 192.168.15.10 zezinho 22 8080
+#                       IP do PC      usuário porta-ssh portas dos sites...
+```
 
 **CI no GitHub:**
 - Roda os testes no **Ubuntu, macOS e Windows**, mais o `DevCheck --list` de cada sistema.

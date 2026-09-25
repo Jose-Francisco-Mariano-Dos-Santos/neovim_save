@@ -268,6 +268,35 @@ ok(
 vim.fn.mkdir(tmp .. "/site", "p")
 vim.fn.writefile({ "<h1>oi</h1>" }, tmp .. "/site/index.html")
 ok(D._project_kind(tmp .. "/site") == "static", "site só com index.html é reconhecido (Dockerfile estático)")
+-- sem .git/Dockerfile, o projeto é a pasta do index.html aberto, não a pasta onde o Neovim abriu
+vim.fn.mkdir(tmp .. "/site/css", "p")
+vim.fn.writefile({ "h1{}" }, tmp .. "/site/css/a.css")
+vim.cmd.edit(vim.fn.fnameescape(tmp .. "/site/css/a.css"))
+ok(
+  vim.fs.normalize(D._project_root()) == vim.fs.normalize(tmp .. "/site"),
+  "projeto = pasta do index.html",
+  D._project_root()
+)
+vim.cmd("bwipeout!")
+ok(D.app_name("/x/Área de Trabalho") == "area-de-trabalho" and D.app_name("/x/Web") == "web", "nome da app sem acento")
+ok(
+  D.valid_port("8080") == 8080
+    and not D.valid_port("abc")
+    and not D.valid_port("70000")
+    and not D.valid_port("80", 1024),
+  "porta validada"
+)
+local ipf = D.stack_files(
+  { server = "s" },
+  { { name = "web", mode = "docker", port = 8080, publish = { mode = "ip", public_port = 18081 } } }
+)
+ok(ipf["compose.yaml"]:find('"0.0.0.0:18081:8080"', 1, true), "publicar por IP:porta mapeia a porta pública")
+ok(
+  require("custom.servers")
+    .ssh_error_hint({ user = "root", host = "1.2.3.4" }, "Permission denied (publickey)")
+    :find("PermitRootLogin"),
+  "dica quando o servidor recusa root"
+)
 local us = D._user_script({ root = true }, "deploy")
 ok(
   us:find("getent group sudo", 1, true) and us:find('^sudo%(%) { "%$@"; }'),

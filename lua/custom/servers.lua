@@ -258,6 +258,11 @@ function M.ssh_error_hint(server, stderr)
   elseif stderr:find("Could not resolve") or stderr:find("Name or service not known") then
     return "o nome " .. host .. " não existe no DNS: confira o endereço"
   elseif stderr:find("Permission denied") then
+    if server.user == "root" then
+      -- o "Preparar servidor" e o Ubuntu desktop usam PermitRootLogin no
+      return "o servidor não aceita entrar como root (PermitRootLogin no) ou a chave não está autorizada:"
+        .. " troque o usuário em Corrigir IP/porta/usuário (ex: o seu usuário de lá)"
+    end
     return "a chave deste aparelho não está autorizada no destino: menu do servidor → Copiar minha chave"
       .. " (destino é um PC com este Neovim? lá: <leader>kh → Receber)"
   elseif stderr:find("Host key verification failed") or stderr:find("REMOTE HOST IDENTIFICATION HAS CHANGED") then
@@ -305,15 +310,46 @@ end
 
 --- Testa se o servidor responde na porta SSH antes de uma ação.
 --- Fora do ar: explica o motivo e oferece tentar de novo / corrigir / seguir.
-function M.ensure_reachable(server, action)
+--- opts.login: também entra de verdade (chave, sem senha) — para o que roda
+--- em segundo plano, como o envio do código no deploy
+function M.ensure_reachable(server, action, opts)
+  opts = opts or {}
+  local function ask(why, problem)
+    vim.ui.select({ "Tentar de novo", "Corrigir IP/porta/usuário", "Continuar mesmo assim", "Cancelar" }, {
+      prompt = ("%s %s: %s"):format(server.name, problem or "não responde", why),
+    }, function(choice)
+      if choice == "Tentar de novo" then
+        M.ensure_reachable(server, action, opts)
+      elseif choice == "Corrigir IP/porta/usuário" then
+        M.edit_server(server, function(s)
+          if s then
+            M.ensure_reachable(s, action, opts)
+          end
+        end)
+      elseif choice == "Continuar mesmo assim" then
+        action(server)
+      end
+    end)
+  end
+  local function login()
+    if not opts.login then
+      return action(server)
+    end
+    M.run(server, "true", function(ok, _, err)
+      if ok then
+        return action(server)
+      end
+      ask(M.ssh_error_hint(server, err), "não deixou entrar")
+    end)
+  end
   if not server.host then
-    return action(server) -- alias sem HostName: o ssh resolve sozinho
+    return login() -- alias sem HostName: o ssh resolve sozinho
   end
   local target = (server.host:find(":") and "[%s]:%s" or "%s:%s"):format(server.host, server.port or 22)
   notify("Verificando " .. server.name .. " (" .. target .. ")...")
   M.check(target, function(ok, detail)
     if ok then
-      return action(server)
+      return login()
     end
     -- erros do teste de porta (libuv) → mesmas mensagens do ssh
     local stderr = detail
@@ -326,22 +362,7 @@ function M.ensure_reachable(server, action)
     elseif detail:find("^DNS") then
       stderr = "Could not resolve"
     end
-    local why = M.ssh_error_hint(server, stderr)
-    vim.ui.select({ "Tentar de novo", "Corrigir IP/porta/usuário", "Continuar mesmo assim", "Cancelar" }, {
-      prompt = ("%s não responde: %s"):format(server.name, why),
-    }, function(choice)
-      if choice == "Tentar de novo" then
-        M.ensure_reachable(server, action)
-      elseif choice == "Corrigir IP/porta/usuário" then
-        M.edit_server(server, function(s)
-          if s then
-            M.ensure_reachable(s, action)
-          end
-        end)
-      elseif choice == "Continuar mesmo assim" then
-        action(server)
-      end
-    end)
+    ask(M.ssh_error_hint(server, stderr))
   end)
 end
 
@@ -1258,6 +1279,11 @@ function M.docker(server)
   end
   list_containers(function(ok, out, err)
     if not ok then
+      if err:find("permission denied") then
+        err = err
+          .. "\n→ o usuário não está no grupo docker: menu do servidor → Preparar servidor"
+          .. " (ou no servidor: sudo usermod -aG docker $USER e entre de novo)"
+      end
       return notify("docker: " .. err, vim.log.levels.ERROR)
     end
     local list = {}
@@ -1388,7 +1414,10 @@ function M.firewall(server)
     {
       "Ativar firewall",
       function()
-        M.term(server, s .. "ufw allow OpenSSH; " .. s .. "ufw enable && " .. s .. "ufw status", "ufw enable")
+        -- libera a porta SSH de verdade (não só a regra OpenSSH = 22): senão
+        -- um servidor com SSH em outra porta tranca você para fora
+        local port = server and tostring(server.port or 22) or "22"
+        M.term(server, ("%sufw allow %s/tcp && %sufw enable && %sufw status"):format(s, port, s, s), "ufw enable")
       end,
     },
   }

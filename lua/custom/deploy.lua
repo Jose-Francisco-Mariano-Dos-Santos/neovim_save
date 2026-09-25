@@ -1115,11 +1115,21 @@ end
 local function project_root()
   local file = api.nvim_buf_get_name(0)
   local start = file ~= "" and file or vim.fn.getcwd()
-  return vim.fs.root(
+  local found = vim.fs.root(
     start,
     { "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "Cargo.toml", "Dockerfile", ".git" }
-  ) or vim.fn.getcwd()
+  )
+  if found then
+    return found
+  end
+  -- site só com index.html (sem .git nem Dockerfile): a pasta do arquivo aberto,
+  -- não a pasta onde o Neovim foi aberto (que pode ser a home inteira)
+  if file ~= "" and vim.uv.fs_stat(file) then
+    return vim.fs.root(file, "index.html") or vim.fs.dirname(file)
+  end
+  return vim.fn.getcwd()
 end
+M._project_root = project_root -- para testes
 
 local function project_kind(dir)
   local has = function(f)
@@ -1268,6 +1278,12 @@ local function check_dns(domain, server, cb)
   end)
 end
 
+--- "8080" → 8080 (nil se não for uma porta TCP válida a partir de `min`)
+function M.valid_port(text, min)
+  local n = tonumber(vim.trim(tostring(text or "")):match("^%d+$"))
+  return n and n >= (min or 1) and n <= 65535 and n or nil
+end
+
 local function sslip(name, server)
   local ip = server.host or ""
   if not ip:match("^%d+%.%d+%.%d+%.%d+$") then
@@ -1334,9 +1350,33 @@ local function choose_publish(d, server, cb)
           M._cf_token = token -- vai no próximo deploy/aplicar
           done()
         end)
+      elseif mode == "ip" and d.mode == "systemd" then
+        -- sem container não há mapeamento de porta: a pública é a da própria app
+        notify(
+          ("Publicado em %d, a porta da app (ela precisa escutar em 0.0.0.0, não só em 127.0.0.1)"):format(d.port)
+        )
+        cb({ mode = mode, public_port = d.port })
       elseif mode == "ip" then
-        input("Porta pública: ", tostring(d.port), function(p)
-          cb({ mode = mode, public_port = tonumber(p) or d.port })
+        input("Porta pública: ", tostring((d.publish or {}).public_port or d.port), function(p)
+          local port, why = M.valid_port(p, 1), nil
+          if not port then
+            why = "Porta inválida: " .. p .. " (use um número de 1 a 65535)"
+          elseif port == ssh_port(server) then
+            why = ("A porta %d é a do SSH deste servidor: escolha outra"):format(port)
+          elseif (port == 80 or port == 443) and st.proxy and #proxied_sites(deploys_of(server.name)) > 0 then
+            why = ("A porta %d já é do proxy (%s) deste servidor: escolha outra"):format(port, st.proxy)
+          else
+            for _, x in ipairs(deploys_of(server.name)) do
+              local xp = x.publish or {}
+              if x.name ~= d.name and xp.mode == "ip" and (xp.public_port or x.port) == port then
+                why = ("A porta %d já é usada por %s neste servidor: escolha outra"):format(port, x.name)
+              end
+            end
+          end
+          if why then
+            return notify(why, vim.log.levels.ERROR)
+          end
+          cb({ mode = mode, public_port = port })
         end)
       else
         cb({ mode = mode })
@@ -1487,7 +1527,13 @@ function M.deploy(d)
         notify(("Enviando %s para %s..."):format(d.name, server.name))
         M.upload(d, server, function(ok, err)
           if not ok then
-            return notify("Falha ao enviar o código:\n" .. tostring(err), vim.log.levels.ERROR)
+            local hint = S.ssh_error_hint(server, err)
+            return notify(
+              "Falha ao enviar o código:\n"
+                .. vim.trim(tostring(err))
+                .. (hint ~= "falha no SSH" and ("\n→ " .. hint) or ""),
+              vim.log.levels.ERROR
+            )
           end
           M.run_script(
             server,
@@ -1503,18 +1549,38 @@ function M.deploy(d)
       end,
     })
   end
-  if d.mode == "systemd" then
-    go()
-  else
-    ensure_dockerfile(d, go)
+  -- testa o SSH antes: fora do ar, explica o motivo em vez de um erro seco do rsync
+  S.ensure_reachable(server, function(s)
+    server = s
+    if d.mode == "systemd" then
+      go()
+    else
+      ensure_dockerfile(d, go)
+    end
+  end, { login = true })
+end
+
+--- nome de app válido a partir da pasta ("Área de Trabalho" → "area-de-trabalho")
+function M.app_name(dir)
+  local name = vim.fn.tolower(vim.fs.basename(dir)) -- lower() do Lua não entende "Á"
+  local from, to = "áàâãäéèêëíìîïóòôõöúùûüçñ", "aaaaaeeeeiiiiooooouuuucn"
+  for i = 1, vim.fn.strchars(from) do
+    name = name:gsub(vim.fn.strcharpart(from, i - 1, 1), to:sub(i, i))
   end
+  name = name:gsub("[^a-z0-9]+", "-"):gsub("^-+", ""):gsub("-+$", "")
+  return name ~= "" and name or "app"
 end
 
 --- Cria a configuração de deploy do projeto (assistente)
 local function new_deploy(dir)
+  if vim.fs.normalize(dir) == vim.fs.normalize(vim.fn.expand("~")) then
+    return notify(
+      "O projeto seria a sua pasta pessoal inteira: abra um arquivo do site/projeto (ex: o index.html) e tente de novo",
+      vim.log.levels.ERROR
+    )
+  end
   local kind, port = project_kind(dir)
-  local default = vim.fs.basename(dir):lower():gsub("[^a-z0-9-]", "-")
-  input("Nome da app (vira o container/serviço): ", default, function(name)
+  input(("Nome da app (pasta %s): "):format(vim.fn.fnamemodify(dir, ":~")), M.app_name(dir), function(name)
     if not name:match("^[a-z0-9][a-z0-9-]*$") then
       return notify("Nome inválido: use letras minúsculas, números e -", vim.log.levels.ERROR)
     end
@@ -1530,8 +1596,10 @@ local function new_deploy(dir)
         end,
         function(m)
           input("Porta em que a app escuta: ", tostring(port), function(p)
-            local d =
-              { name = name, server = server.name, dir = dir, mode = m[1], port = tonumber(p) or port, kind = kind }
+            if not M.valid_port(p) then
+              return notify("Porta inválida: " .. p, vim.log.levels.ERROR)
+            end
+            local d = { name = name, server = server.name, dir = dir, mode = m[1], port = M.valid_port(p), kind = kind }
             local function finish()
               choose_publish(d, server, function(publish)
                 d.publish = publish
