@@ -94,12 +94,13 @@ function M.open()
         add("  " .. t, nil, "Title")
       end
       local function row(icon, a, b, c, d, item, group)
-        local w = width()
-        add(
-          ("  %s %s %s %s %s"):format(icon, fit(a, 26), fit(b, 11), fit(c, math.max(16, w - 77)), fit(d, 30)),
-          item,
-          group
-        )
+        -- "  i a b c d": 7 separadores + margem de 2 à direita; em janela estreita
+        -- as colunas encolhem (o fim da linha nunca é cortado pela borda)
+        local free = width() - 9
+        local wa, wb = math.min(26, math.max(16, math.floor(free * 0.3))), 11
+        local wd = math.min(30, math.max(14, math.floor(free * 0.25)))
+        local wc = math.max(8, free - wa - wb - wd)
+        add(("  %s %s %s %s %s"):format(icon, fit(a, wa), fit(b, wb), fit(c, wc), fit(d, wd)), item, group)
       end
 
       -- itens do Neovim (já sabemos, sem esperar a varredura)

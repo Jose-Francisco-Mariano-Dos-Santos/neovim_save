@@ -70,6 +70,19 @@ function M.view(opts)
     if not api.nvim_buf_is_valid(buf) then
       return
     end
+    -- nenhuma linha passa da borda: corta com "…" deixando a mesma margem
+    -- da esquerda (2) do lado direito (o texto nunca "vaza" da caixa)
+    local max = width - 2
+    lines = vim.tbl_map(function(l)
+      if vim.fn.strdisplaywidth(l) <= max then
+        return l
+      end
+      local n = vim.fn.strchars(l)
+      while n > 0 and vim.fn.strdisplaywidth(vim.fn.strcharpart(l, 0, n)) > max - 1 do
+        n = n - 1
+      end
+      return vim.fn.strcharpart(l, 0, n) .. "…"
+    end, lines)
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false

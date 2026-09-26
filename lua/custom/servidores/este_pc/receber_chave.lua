@@ -290,17 +290,27 @@ function M.receive_key(cb, where)
     local net = ip:match("^(%d+%.%d+%.%d+)%.%d+$")
     if net then
       local rule = ("allow from %s.0/24 to any port %d proto tcp"):format(net, port)
-      require("custom.servidores.executar").confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. rule, function(c)
-        if c ~= 0 then
-          return
-        end
-        if done then
-          -- a chave chegou (ou o prazo acabou) antes da senha do sudo: fecha já
-          require("custom.servidores.executar").run_script(nil, "sudo ufw delete " .. rule, "Fechar porta temporária " .. port)
-        else
-          fw_rule = rule
-        end
-      end, { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" })
+      require("custom.servidores.executar").confirm_run(
+        nil,
+        "Liberar porta " .. port .. " (ufw)",
+        "sudo ufw " .. rule,
+        function(c)
+          if c ~= 0 then
+            return
+          end
+          if done then
+            -- a chave chegou (ou o prazo acabou) antes da senha do sudo: fecha já
+            require("custom.servidores.executar").run_script(
+              nil,
+              "sudo ufw delete " .. rule,
+              "Fechar porta temporária " .. port
+            )
+          else
+            fw_rule = rule
+          end
+        end,
+        { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" }
+      )
     end
   end
 end

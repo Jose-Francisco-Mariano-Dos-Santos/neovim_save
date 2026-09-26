@@ -297,7 +297,8 @@ local function draw(st)
     title("SEGURANÇA")
     if total == 0 then
       add(
-        "  ✔ nada compartilhado pelo Neovim agora · z tela de segurança · e compartilhar",
+        win_width() >= 86 and "  ✔ nada compartilhado pelo Neovim agora · z tela de segurança · e compartilhar"
+          or "  ✔ nada compartilhado pelo Neovim · z segurança · e compartilhar",
         { kind = "security" },
         "DiagnosticOk"
       )
