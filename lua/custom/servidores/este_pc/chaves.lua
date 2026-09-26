@@ -286,16 +286,7 @@ function M.open(server)
       elseif c[1] == "receive" then
         Receber.receive_key(add_key, where)
       elseif c[1] == "paste" then
-        vim.ui.input({ prompt = "Chave pública (ssh-ed25519 AAAA... nome): " }, function(text)
-          if not text or vim.trim(text) == "" then
-            return
-          end
-          local k, why = Sistema.parse_pubkey(text)
-          if not k then
-            return notify("Chave recusada: " .. why, vim.log.levels.WARN)
-          end
-          Receber.confirm_key(k, nil, add_key, where)
-        end)
+        Receber.paste_key(add_key, where)
       else
         Receber.confirm_key(c[3], nil, add_key, where)
       end

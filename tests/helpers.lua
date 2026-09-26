@@ -52,6 +52,23 @@ H.ESC = {} -- resposta "apertou Esc"
 --- Devolve { msgs = avisos (vim.notify), prompts = perguntas feitas, left = respostas não usadas }
 function H.user(answers, fn)
   local r = { msgs = {}, prompts = {} }
+  --- algum aviso contém `text`?
+  function r.said(text)
+    for _, m in ipairs(r.msgs) do
+      if m.msg:find(text, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+  function r.all()
+    return table.concat(
+      vim.tbl_map(function(m)
+        return m.msg
+      end, r.msgs),
+      " | "
+    )
+  end
   local i = 0
   local function nxt(prompt)
     r.prompts[#r.prompts + 1] = prompt
@@ -92,23 +109,6 @@ function H.user(answers, fn)
     end)
   end)
   r.left = #answers - i
-  --- algum aviso contém `text`?
-  function r.said(text)
-    for _, m in ipairs(r.msgs) do
-      if m.msg:find(text, 1, true) then
-        return true
-      end
-    end
-    return false
-  end
-  function r.all()
-    return table.concat(
-      vim.tbl_map(function(m)
-        return m.msg
-      end, r.msgs),
-      " | "
-    )
-  end
   return r
 end
 

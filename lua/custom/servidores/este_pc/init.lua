@@ -30,7 +30,7 @@ end
 
 --- Pede a chave do outro aparelho → cb(key) ou cb(nil) = nenhuma nova.
 --- Cancelar não chama cb.
-local function ask_key(cb)
+function M.ask_key(cb)
   vim.ui.select({
     "Receber do celular/notebook (curl, sem digitar)",
     "Colar a chave",
@@ -41,16 +41,7 @@ local function ask_key(cb)
     elseif idx == 1 then
       Receber.receive_key(cb)
     elseif idx == 2 then
-      vim.ui.input({ prompt = "Chave pública (conteúdo do .pub): " }, function(text)
-        if not text or vim.trim(text) == "" then
-          return
-        end
-        local key, why = Sistema.parse_pubkey(text)
-        if not key then
-          return notify("Chave recusada: " .. why, vim.log.levels.WARN)
-        end
-        Receber.confirm_key(key, nil, cb)
-      end)
+      Receber.paste_key(cb)
     else
       cb(nil)
     end
@@ -112,13 +103,13 @@ function M.local_ssh()
         elseif choice == "Chaves autorizadas (ver, adicionar, remover)" then
           require("custom.servidores.este_pc.chaves").open()
         elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
-          ask_key(function(key)
+          M.ask_key(function(key)
             if key then
               Receber.authorize_key(key) -- só o arquivo: o SSH já está ligado
             end
           end)
         elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
-          ask_key(function(key)
+          M.ask_key(function(key)
             local script, admin = Sistema.ssh_enable_script(key_for_script(key), user(), lan_ip())
             D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
           end)
@@ -146,7 +137,7 @@ function M.local_ssh()
       "> Pela internet (fora da sua rede) **não** é recomendado abrir o SSH do PC de casa:",
       "> use uma VPS (`<leader>kw`) ou compartilhe só uma pasta/app (`<leader>ke`).",
     })
-    ask_key(function(key)
+    M.ask_key(function(key)
       vim.ui.select(
         { { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { 24 * 3600, "1 dia" }, { false, "Até eu desligar" } },
         {

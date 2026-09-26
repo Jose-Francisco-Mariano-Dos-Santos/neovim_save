@@ -88,3 +88,84 @@ do
     )
   end
 end
+
+---------------------------------------------------------------
+section("Cenários: chave do outro aparelho")
+local ESC, user = H.ESC, H.user
+local EstePC = require("custom.servidores.este_pc")
+local Receber = require("custom.servidores.este_pc.receber_chave")
+do
+  -- colar uma chave quebrada: explica e pergunta de novo; colar a boa: confirma
+  local got
+  local r = user({ "Colar", good:gsub("C", "#", 1), good, 1 }, function()
+    EstePC.ask_key(function(key)
+      got = key
+    end)
+  end)
+  ok(
+    r.said("Chave recusada") and got and got.fingerprint == expect_fp and r.prompts[3]:find("✗"),
+    "colar chave quebrada: explica e pergunta de novo (com o motivo no título)",
+    r.all() .. " · " .. vim.inspect(r.prompts)
+  )
+  r = user({ "Colar", ESC }, function()
+    EstePC.ask_key(function()
+      got = "chamou"
+    end)
+  end)
+  ok(got ~= "chamou", "Esc ao colar: cancela")
+end
+
+-- receber por curl (servidor HTTP de verdade na rede local)
+if O.lan_ip() and vim.fn.executable("curl") == 1 then
+  local keyfile = tmp .. "/id_teste.pub"
+  vim.fn.writefile({ good }, keyfile)
+  local badfile = tmp .. "/quebrada.pub"
+  vim.fn.writefile({ typo }, badfile)
+  local got
+  local r = user({ 1 }, function(rr)
+    Receber.receive_key(function(key)
+      got = key
+    end)
+    -- a URL aparece na janela
+    local url
+    for _, l in ipairs(vim.api.nvim_buf_get_lines(0, 0, -1, false)) do
+      url = url or l:match("(http://%S+)")
+    end
+    -- assíncrono: o servidor HTTP é deste mesmo Neovim e precisa do loop livre para responder
+    local function curl(args)
+      local out
+      vim.system(vim.list_extend({ "curl", "-s", "-w", "\n%{http_code}" }, args), { text = true }, function(res)
+        out = res.stdout or ""
+      end)
+      wait(function()
+        return out ~= nil
+      end, 10000)
+      return out
+    end
+    local wrong = url and curl({ "-T", keyfile, (url:gsub("/%x+$", "/errado")) })
+    local get = url and curl({ url })
+    local bad = url and curl({ "-T", badfile, url })
+    wait(function()
+      return rr.said("Chave recusada")
+    end, 5000)
+    local fine = url and curl({ "-T", keyfile, url })
+    wait(function()
+      return got ~= nil
+    end, 5000)
+    ok(url ~= nil, "janela mostra o comando curl com o endereço", url)
+    ok(wrong and wrong:find("não encontrado") and wrong:find("404$") and get and get:find("404$"), "código errado ou GET: 404 não encontrado", (wrong or "") .. " · " .. (get or ""))
+    ok(bad and bad:find("400$") and bad:find("recusada"), "chave quebrada: o curl diz por quê (400)", bad)
+    ok(fine and fine:find("200$") and got and got.fingerprint == expect_fp, "chave boa: recebida e confirmada", fine)
+  end)
+  ok(r.said("Chave recusada"), "PC também avisa da chave quebrada", r.all())
+else
+  io.stdout:write("  (receber chave pulado: sem IP de rede local ou sem curl)\n")
+end
+
+if not O.is_win and vim.fn.executable("bash") == 1 then
+  local script = Sistema.ssh_enable_script(good, "ana", "192.168.0.10")
+  local r = vim.system({ "bash", "-n" }, { stdin = script }):wait()
+  ok(r.code == 0, "script de ligar o SSH sem erro de sintaxe (bash -n)", r.stderr)
+  r = vim.system({ "bash", "-n" }, { stdin = (Sistema.ssh_disable_script()) }):wait()
+  ok(r.code == 0, "script de desligar o SSH sem erro de sintaxe (bash -n)", r.stderr)
+end

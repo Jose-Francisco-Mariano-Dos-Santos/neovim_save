@@ -55,6 +55,9 @@ function M.confirm_key(key, from, cb, where)
   end
 end
 
+--- Responde e fecha. Antes de fechar, lê o resto do que o curl ainda está
+--- mandando: fechar com dados não lidos faz o sistema mandar um "reset" e o
+--- curl perde a resposta (a pessoa que errou o endereço não via nada).
 local function respond(client, status, body)
   client:write(
     ("HTTP/1.1 %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"):format(
@@ -63,7 +66,26 @@ local function respond(client, status, body)
       body
     ),
     function()
-      client:close()
+      if client:is_closing() then
+        return
+      end
+      client:shutdown(function()
+        local timer = uv.new_timer()
+        local function finish()
+          if not timer:is_closing() then
+            timer:close()
+          end
+          if not client:is_closing() then
+            client:close()
+          end
+        end
+        timer:start(3000, 0, finish) -- o outro lado não fechou: fecha assim mesmo
+        pcall(client.read_start, client, function(err, chunk)
+          if err or not chunk then
+            finish()
+          end
+        end)
+      end)
     end
   )
 end
@@ -281,6 +303,23 @@ function M.receive_key(cb, where)
       end, { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" })
     end
   end
+end
+
+--- Colar a chave (conteúdo do .pub). Chave quebrada: explica o motivo e
+--- pergunta de novo com o texto colado (dá para corrigir). → confirm_key
+function M.paste_key(cb, where)
+  require("custom.base.ui").input_valid("Chave pública (ssh-ed25519 AAAA... nome): ", "", function(text)
+    local key, why = Sistema.parse_pubkey(text)
+    if key then
+      return true
+    end
+    return false,
+      ("Chave recusada: %s — cole a linha inteira do arquivo .pub (começa com ssh-ed25519 ou ssh-rsa; no outro aparelho: cat ~/.ssh/id_ed25519.pub)"):format(
+        why
+      )
+  end, function(text)
+    M.confirm_key(Sistema.parse_pubkey(text), nil, cb, where)
+  end)
 end
 
 return M
