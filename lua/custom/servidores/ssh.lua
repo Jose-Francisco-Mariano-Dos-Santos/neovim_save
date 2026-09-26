@@ -10,7 +10,8 @@ local M = {}
 local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
 local Dados = require("custom.servidores.dados")
 local Monitor = require("custom.servidores.monitor")
-local notify = require("custom.base.ui").notifier("Servidores")
+local ui = require("custom.base.ui")
+local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Execução local / remota
 ---------------------------------------------------------------
@@ -18,7 +19,9 @@ local notify = require("custom.base.ui").notifier("Servidores")
 local function ssh_base(s, opts)
   local cmd = { "ssh" }
   if opts and opts.batch then
-    vim.list_extend(cmd, { "-o", "BatchMode=yes", "-o", "ConnectTimeout=6" })
+    -- accept-new: servidor novo entra sem precisar abrir o terminal antes para
+    -- dizer "yes"; chave que MUDOU continua bloqueada (possível ataque)
+    vim.list_extend(cmd, { "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new" })
   else
     -- sem isto, servidor fora do alcance deixa o terminal vazio ~2 min
     vim.list_extend(cmd, { "-o", "ConnectTimeout=10" })
@@ -26,6 +29,7 @@ local function ssh_base(s, opts)
   if opts and opts.tty then
     cmd[#cmd + 1] = "-t"
   end
+  vim.list_extend(cmd, Dados.config.ssh_options or {})
   if not s.alias then
     if s.port and tostring(s.port) ~= "22" then
       vim.list_extend(cmd, { "-p", tostring(s.port) })
@@ -92,32 +96,23 @@ function M.edit_server(server, cb)
       vim.log.levels.WARN
     )
   end
-  vim.ui.input({ prompt = "Host/IP: ", default = server.host or "" }, function(text)
-    if not text or vim.trim(text) == "" then
-      return
-    end
+  ui.input_valid("Host/IP: ", server.host or "", Dados.check_host, function(text)
     local host, typed_port, typed_user = Dados.parse_host(text)
-    vim.ui.input({ prompt = "Porta SSH: ", default = tostring(typed_port or server.port or 22) }, function(port)
-      if port == nil then
-        return
-      end
-      vim.ui.input({ prompt = "Usuário: ", default = typed_user or server.user or "root" }, function(user)
-        if user == nil then
-          return
-        end
+    ui.input_port("Porta SSH: ", typed_port or server.port or 22, function(port)
+      ui.input("Usuário: ", typed_user or server.user or "root", function(user)
         local data = Dados.load()
         for _, s in ipairs(data.servers) do
           if s.name == server.name then
-            s.host, s.port, s.user = host, tonumber(port) or 22, user ~= "" and user or nil
+            s.host, s.port, s.user = host, port, user ~= "" and user or nil
           end
         end
         Dados.save(data)
-        notify(("%s agora é %s@%s:%s"):format(server.name, user, host, port))
+        notify(("%s agora é %s@%s:%d"):format(server.name, user ~= "" and user or "(usuário padrão)", host, port))
         if cb then
           cb(Dados.server_by_name(server.name))
         end
       end)
-    end)
+    end, { why = "a porta do SSH costuma ser 22" })
   end)
 end
 

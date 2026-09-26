@@ -87,6 +87,10 @@ return {
   {
     "folke/snacks.nvim",
     opts = function(_, opts)
+      -- avisos longos quebram linha em vez de sumir cortados em "…" (as mensagens
+      -- de erro explicam o que fazer, e o fim delas é justamente a parte útil)
+      opts.styles = opts.styles or {}
+      opts.styles.notification = vim.tbl_deep_extend("force", opts.styles.notification or {}, { wo = { wrap = true } })
       local dash = require("custom.interface.dashboard")
       opts.dashboard = opts.dashboard or {}
       opts.dashboard.width = 59 -- mesma largura do nome: menu e desenho centralizados juntos

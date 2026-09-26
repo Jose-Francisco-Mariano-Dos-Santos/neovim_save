@@ -12,7 +12,8 @@ local Rede = require("custom.servidores.rede")
 local Servicos = require("custom.servidores.servicos")
 local Ssh = require("custom.servidores.ssh")
 local Tuneis = require("custom.servidores.tuneis")
-local notify = require("custom.base.ui").notifier("Servidores")
+local ui = require("custom.base.ui")
+local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Servidores remotos
 ---------------------------------------------------------------
@@ -30,19 +31,17 @@ local status_script = table.concat({
 }, "; ")
 
 function M.add_server(cb)
-  vim.ui.input({ prompt = "Nome (ex: vps-producao): " }, function(name)
-    name = vim.trim(name or "")
+  local function check_name(name)
     if name == "" then
-      return
+      return false, "Nome vazio: dê um apelido para o servidor (ex: vps-producao)"
+    elseif Dados.server_by_name(name) then
+      return false, "Já existe um servidor chamado " .. name .. ": escolha outro nome"
     end
-    if Dados.server_by_name(name) then
-      return notify("Já existe um servidor chamado " .. name, vim.log.levels.ERROR)
-    end
-    vim.ui.input({ prompt = "Host/IP (só o endereço, sem porta): " }, function(text)
+    return true
+  end
+  ui.input_valid("Nome (ex: vps-producao): ", "", check_name, function(name)
+    ui.input_valid("Host/IP (ex: 192.168.0.10 ou usuario@vps.site.com): ", "", Dados.check_host, function(text)
       local host, typed_port, typed_user = Dados.parse_host(text)
-      if host == "" then
-        return
-      end
       local notes = {}
       -- a porta digitada junto do IP costuma ser a da app (5500, 3000...), não a do SSH
       local ssh_like = { [22] = true, [2222] = true, [22222] = true }
@@ -64,33 +63,34 @@ function M.add_server(cb)
         if #notes > 0 then
           notify(table.concat(notes, "\n"), vim.log.levels.WARN)
         end
-        vim.ui.input({ prompt = "Usuário: ", default = typed_user or "root" }, function(user)
-          if user == nil then
-            return
+        ui.input_valid("Usuário: ", typed_user or "root", function(user)
+          if user:find("%s") then
+            return false, "Usuário não pode ter espaço (ex: root, ubuntu, ana)"
           end
-          vim.ui.input({ prompt = "Porta SSH: ", default = default_port }, function(port)
-            if port == nil then
-              return
-            end
-            vim.ui.input(
-              { prompt = "Chave (vazio = padrão do ssh): ", default = "", completion = "file" },
-              function(key)
-                local data = Dados.load()
-                data.servers[#data.servers + 1] = {
-                  name = name,
-                  host = host,
-                  user = user ~= "" and user or nil,
-                  port = tonumber(port) or 22,
-                  key = key ~= "" and key or nil,
-                }
-                Dados.save(data)
-                notify("Servidor salvo: " .. name .. " (" .. Dados.config.file .. ")")
-                if cb then
-                  cb(Dados.server_by_name(name))
-                end
+          return true
+        end, function(user)
+          ui.input_port("Porta SSH: ", default_port, function(port)
+            ui.input_valid("Chave (vazio = padrão do ssh): ", "", function(key)
+              if key ~= "" and vim.fn.filereadable(vim.fn.expand(key)) == 0 then
+                return false, "Arquivo de chave não encontrado: " .. key .. " (vazio = usar a chave padrão do ssh)"
               end
-            )
-          end)
+              return true
+            end, function(key)
+              local data = Dados.load()
+              data.servers[#data.servers + 1] = {
+                name = name,
+                host = host,
+                user = user ~= "" and user or nil,
+                port = port,
+                key = key ~= "" and key or nil,
+              }
+              Dados.save(data)
+              notify("Servidor salvo: " .. name .. " (" .. Dados.config.file .. ")")
+              if cb then
+                cb(Dados.server_by_name(name))
+              end
+            end)
+          end, { why = "a porta do SSH costuma ser 22" })
         end)
       end
       if Dados.is_this_pc(host) then
@@ -364,12 +364,11 @@ function M.server_menu(server)
     {
       "Testar uma porta daqui",
       function()
-        vim.ui.input({ prompt = "Porta: " }, function(p)
-          if p and p:match("^%d+$") then
-            Monitor.check(server.host .. ":" .. p, function(ok, detail)
-              notify(("%s:%s → %s"):format(server.host, p, detail), ok and vim.log.levels.INFO or vim.log.levels.WARN)
-            end)
-          end
+        ui.input_port("Porta a testar: ", nil, function(p)
+          notify(("Testando %s:%d..."):format(server.host, p))
+          Monitor.check(server.host .. ":" .. p, function(ok, detail)
+            notify(("%s:%d → %s"):format(server.host, p, detail), ok and vim.log.levels.INFO or vim.log.levels.WARN)
+          end)
         end)
       end,
     },

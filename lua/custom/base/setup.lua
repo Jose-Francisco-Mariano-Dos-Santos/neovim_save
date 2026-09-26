@@ -134,12 +134,12 @@ end
 local cmd = api.nvim_create_user_command
 local function call(mod, fn)
   return function()
-    require("custom." .. mod)[fn]()
+    require(mod)[fn]()
   end
 end
 
-cmd("Template", call("templates", "new"), { desc = "Novo a partir de template" })
-cmd("TemplateApply", call("templates", "apply"), { desc = "Aplicar template no buffer" })
+cmd("Template", call("custom.projetos.templates", "new"), { desc = "Novo a partir de template" })
+cmd("TemplateApply", call("custom.projetos.templates", "apply"), { desc = "Aplicar template no buffer" })
 cmd("TemplateExport", function(o)
   require("custom.projetos.templates").export(o.args ~= "" and vim.fn.fnamemodify(o.args, ":p") or nil)
 end, { nargs = "?", complete = "dir", desc = "Exportar pastas/arquivos para template" })
@@ -152,14 +152,14 @@ cmd("SnippetNew", function(o)
     snippets.new()
   end
 end, { range = true, desc = "Novo snippet (com range = seleção)" })
-cmd("Snippets", call("snippets", "list"), { desc = "Listar snippets personalizados" })
+cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snippets personalizados" })
 
-cmd("DevCheck", call("devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
-cmd("Requests", call("requests", "open"), { desc = "Coleção de requisições HTTP" })
-cmd("RequestsFromRoutes", call("requests", "generate"), { desc = "Gerar requisições das rotas" })
+cmd("DevCheck", call("custom.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
+cmd("Requests", call("custom.web.requests", "open"), { desc = "Coleção de requisições HTTP" })
+cmd("RequestsFromRoutes", call("custom.web.requests", "generate"), { desc = "Gerar requisições das rotas" })
 
-cmd("LiveServer", call("liveserver", "toggle"), { desc = "Live Server liga/desliga" })
-cmd("LiveServerOpen", call("liveserver", "open"), { desc = "Abrir no navegador" })
+cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })
+cmd("LiveServerOpen", call("custom.web.liveserver", "open"), { desc = "Abrir no navegador" })
 
 -- Vigia de segurança: 1 minuto depois de abrir, e a cada 15 min, avisa sobre
 -- coisas abertas na rede há muito tempo e prazos vencidos (lua/custom/seguranca.lua)

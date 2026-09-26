@@ -8,7 +8,8 @@ local Dados = require("custom.servidores.dados")
 local Lista = require("custom.base.lista")
 local Monitor = require("custom.servidores.monitor")
 local Ssh = require("custom.servidores.ssh")
-local notify = require("custom.base.ui").notifier("Servidores")
+local ui = require("custom.base.ui")
+local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Túneis SSH (porta remota -> localhost)
 ---------------------------------------------------------------
@@ -99,37 +100,23 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 --- Pergunta os dados de um túnel novo (porta remota já conhecida é opcional)
 function M.tunnel_new(server, remote_port, cb)
   local function ask_ports(s)
-    vim.ui.input(
-      { prompt = "Porta remota (no servidor): ", default = remote_port and tostring(remote_port) or "" },
-      function(rp)
-        rp = tonumber(rp)
-        if not rp then
-          return
+    ui.input_port("Porta remota (no servidor): ", remote_port, function(rp)
+      ui.input_port("Porta local (nesta máquina): ", rp < 1024 and rp + 10000 or rp, function(lp)
+        local t = {
+          name = ("%s %d"):format(s.name, rp),
+          server = s.name,
+          ["local"] = lp,
+          remote_host = "127.0.0.1",
+          remote = rp,
+        }
+        if vim.fn.confirm("Salvar este túnel na lista?", "&Sim\n&Não", 1) == 1 then
+          local data = Dados.load()
+          data.tunnels[#data.tunnels + 1] = t
+          Dados.save(data)
         end
-        vim.ui.input(
-          { prompt = "Porta local (nesta máquina): ", default = tostring(rp < 1024 and rp + 10000 or rp) },
-          function(lp)
-            lp = tonumber(lp)
-            if not lp then
-              return
-            end
-            local t = {
-              name = ("%s %d"):format(s.name, rp),
-              server = s.name,
-              ["local"] = lp,
-              remote_host = "127.0.0.1",
-              remote = rp,
-            }
-            if vim.fn.confirm("Salvar este túnel na lista?", "&Sim\n&Não", 1) == 1 then
-              local data = Dados.load()
-              data.tunnels[#data.tunnels + 1] = t
-              Dados.save(data)
-            end
-            M.tunnel_start(t, cb)
-          end
-        )
-      end
-    )
+        M.tunnel_start(t, cb)
+      end, { min = 1024, why = "abaixo de 1024 precisa de administrador; ex: 15432" })
+    end, { why = "a porta do serviço no servidor, ex: 5432 do Postgres" })
   end
   if server then
     return ask_ports(server)

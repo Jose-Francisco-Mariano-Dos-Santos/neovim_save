@@ -36,7 +36,7 @@ M.sections = {
     "painel",
     "Painel: servidores, apps, containers e rede (visão geral)",
     function()
-      require("custom.painel").open()
+      require("custom.servidores.painel").open()
     end,
   },
   { "portas", "Portas locais (o que está escutando)", Rede.local_ports },

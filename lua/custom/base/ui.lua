@@ -32,6 +32,49 @@ function M.input(prompt, default, cb)
   end)
 end
 
+--- número de porta válido (min..65535) ou nil
+function M.valid_port(text, min)
+  local n = tonumber(vim.trim(tostring(text or "")):match("^%d+$"))
+  return n and n >= (min or 1) and n <= 65535 and n or nil
+end
+
+--- pede uma porta; se vier errada ("abc", 70000, vazio), explica e pergunta de
+--- novo com o que foi digitado. Esc cancela (não chama cb). cb(número)
+---@param opts? {min?:integer, why?:string} why: o que é essa porta (entra no aviso)
+function M.input_port(prompt, default, cb, opts)
+  opts = opts or {}
+  M.input_valid(prompt, default and tostring(default) or "", function(v)
+    if M.valid_port(v, opts.min) then
+      return true
+    end
+    return false,
+      ("Porta inválida: “%s” — use um número de %d a 65535%s"):format(
+        v,
+        opts.min or 1,
+        opts.why and (" (" .. opts.why .. ")") or ""
+      )
+  end, function(v)
+    cb(M.valid_port(v, opts.min))
+  end)
+end
+
+--- pede um texto que precisa passar em `check(texto) → ok, motivo`; se não
+--- passar, avisa o motivo completo e pergunta de novo, com o que foi digitado
+--- e o motivo curto no título ("✗ Porta inválida · Porta SSH:"), que continua
+--- visível mesmo quando o aviso some ou fica atrás da caixa. Esc cancela.
+function M.input_valid(prompt, default, check, cb, _retry)
+  M.input(_retry or prompt, default, function(v)
+    local good, why = check(v)
+    if good then
+      return cb(v)
+    end
+    why = why or ("Valor inválido: “" .. v .. "”")
+    vim.notify(why, vim.log.levels.WARN, { title = "Valor inválido" })
+    local short = why:match("^([^:—]+)") or "inválido"
+    M.input_valid(prompt, v, check, cb, "✗ " .. vim.trim(short) .. " · " .. prompt)
+  end)
+end
+
 --- escolhe um item; cb(item). Esc não chama cb.
 function M.select(items, prompt, format, cb)
   vim.ui.select(items, { prompt = prompt, format_item = format }, function(item)

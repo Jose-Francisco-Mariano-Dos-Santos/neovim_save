@@ -7,7 +7,8 @@ local M = {}
 local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
 local Lista = require("custom.base.lista")
 local Ssh = require("custom.servidores.ssh")
-local notify = require("custom.base.ui").notifier("Servidores")
+local ui = require("custom.base.ui")
+local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Serviços (systemd), Docker e firewall (ufw) — locais ou remotos
 ---------------------------------------------------------------
@@ -45,6 +46,15 @@ function M.services(server)
     "systemctl list-units --type=service --state=running --no-legend --plain --no-pager",
     function(ok, out, err)
       if not ok then
+        if
+          err:find("not found")
+          or err:find("not been booted with systemd")
+          or err:find("Failed to connect to bus")
+        then
+          err = ("%s não usa systemd (container, WSL ou outro sistema de inicialização): não há serviços systemd para listar"):format(
+            server and server.name or "este PC"
+          )
+        end
         return notify(err, vim.log.levels.ERROR)
       end
       local list = {}
@@ -128,6 +138,20 @@ function M.docker(server)
   end
   list_containers(function(ok, out, err)
     if not ok then
+      if
+        err:find("docker: command not found")
+        or err:find("docker: not found")
+        or err:find("docker não encontrado")
+      then
+        return notify(
+          ("Docker não está instalado em %s. %s"):format(
+            server and server.name or "este PC",
+            server and "Instale pelo menu do servidor → Preparar servidor (segurança + Docker)"
+              or "Instale com o DevCheck (:DevCheck) ou https://docs.docker.com/engine/install/"
+          ),
+          vim.log.levels.ERROR
+        )
+      end
       if err:find("permission denied") then
         err = err
           .. "\n→ o usuário não está no grupo docker: menu do servidor → Preparar servidor"
@@ -212,6 +236,30 @@ function M.docker(server)
   end)
 end
 
+--- porta para o ufw: 8080, 8080/tcp, 8080/udp → ok, motivo
+function M.check_ufw_port(p)
+  local n, proto = p:match("^(%d+)/?(%a*)$")
+  if n and ui.valid_port(n) and (proto == "" or proto == "tcp" or proto == "udp") then
+    return true
+  end
+  return false,
+    ("Porta inválida: “%s” — use um número de 1 a 65535, opcionalmente com /tcp ou /udp (ex: 8080/tcp)"):format(
+      p
+    )
+end
+
+--- IPv4/IPv6 com /máscara opcional (vai para um comando de shell) → ok, motivo
+function M.check_ip(ip)
+  if
+    ip:match("^%d+%.%d+%.%d+%.%d+$")
+    or ip:match("^%d+%.%d+%.%d+%.%d+/%d+$")
+    or (ip:find(":") and ip:match("^[%x:]+/?%d*$"))
+  then
+    return true
+  end
+  return false, ("IP inválido: “%s” — ex: 192.168.0.20, ou a rede toda: 192.168.0.0/24"):format(ip)
+end
+
 function M.firewall(server)
   if not server and not O.is_linux then
     return M.local_firewall_other()
@@ -227,26 +275,21 @@ function M.firewall(server)
     {
       "Liberar porta",
       function()
-        vim.ui.input({ prompt = "Porta a liberar (ex: 8080/tcp, 443, 5432/tcp): " }, function(p)
-          if p and p:match("^%d+[/%a]*$") then
-            Ssh.term(server, s .. "ufw allow " .. p .. " && " .. s .. "ufw status", "ufw allow " .. p)
-          end
+        ui.input_valid("Porta a liberar (ex: 8080, 443, 5432/tcp): ", "", M.check_ufw_port, function(p)
+          Ssh.term(server, s .. "ufw allow " .. p .. " && " .. s .. "ufw status", "ufw allow " .. p)
         end)
       end,
     },
     {
       "Liberar porta só para um IP",
       function()
-        vim.ui.input({ prompt = "IP de origem: " }, function(ip)
-          vim.ui.input({ prompt = "Porta: " }, function(p)
-            -- o IP vai para um comando de shell: só IPv4/IPv6 (com /máscara opcional)
-            if ip and ip:match("^[%x:.]+/?%d*$") and ip:find("[.:]") and p and p:match("^%d+$") then
-              Ssh.term(
-                server,
-                ("%sufw allow from %s to any port %s && %sufw status"):format(s, ip, p, s),
-                "ufw allow " .. p
-              )
-            end
+        ui.input_valid("IP de origem (ex: 192.168.0.20 ou 192.168.0.0/24): ", "", M.check_ip, function(ip)
+          ui.input_port("Porta: ", nil, function(p)
+            Ssh.term(
+              server,
+              ("%sufw allow from %s to any port %d && %sufw status"):format(s, ip, p, s),
+              "ufw allow " .. p
+            )
           end)
         end)
       end,
@@ -472,11 +515,9 @@ function M.local_firewall_other()
       {
         "Liberar porta só para a rede local (administrador)",
         function()
-          vim.ui.input({ prompt = "Porta TCP: " }, function(p)
-            if tonumber(p) then
-              local script = O.firewall_allow_lan(tonumber(p))
-              Ssh.term(nil, O.script_cmd(script, true), "liberar " .. p)
-            end
+          ui.input_port("Porta TCP: ", nil, function(p)
+            local script = O.firewall_allow_lan(p)
+            Ssh.term(nil, O.script_cmd(script, true), "liberar " .. p)
           end)
         end,
       },
@@ -525,8 +566,13 @@ function M.local_firewall_other()
     {
       "Permitir um programa (caminho)",
       function()
-        vim.ui.input({ prompt = "Caminho do programa (ex: /opt/homebrew/bin/node): ", completion = "file" }, function(p)
-          if p and p ~= "" then
+        ui.input_valid("Caminho do programa (ex: /opt/homebrew/bin/node): ", "", function(p)
+          if vim.fn.executable(p) == 1 then
+            return true
+          end
+          return false, "Programa não encontrado: " .. p .. " (use o caminho completo; descubra com: which node)"
+        end, function(p)
+          do
             Ssh.term(
               nil,
               ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)),

@@ -42,6 +42,89 @@ function H.with(tbl, fakes, fn)
   return unpack(res, 2)
 end
 
+H.ESC = {} -- resposta "apertou Esc"
+
+--- Simula a pessoa respondendo às perguntas de `fn`, na ordem de `answers`:
+---   vim.ui.input  → texto (ou H.ESC)
+---   vim.ui.select → texto contido no item mostrado, número do item (ou H.ESC)
+---   vim.fn.confirm → número do botão
+--- fn(r) recebe o mesmo r (dá para esperar avisos assíncronos: H.wait(function() return #r.msgs > 0 end))
+--- Devolve { msgs = avisos (vim.notify), prompts = perguntas feitas, left = respostas não usadas }
+function H.user(answers, fn)
+  local r = { msgs = {}, prompts = {} }
+  local i = 0
+  local function nxt(prompt)
+    r.prompts[#r.prompts + 1] = prompt
+    i = i + 1
+    return answers[i]
+  end
+  H.with(vim.ui, {
+    input = function(o, cb)
+      local a = nxt(o.prompt)
+      cb(a ~= H.ESC and a or nil)
+    end,
+    select = function(items, o, cb)
+      local a = nxt(o.prompt)
+      local fmt = o.format_item or tostring
+      if type(a) == "number" then
+        return cb(items[a], a)
+      end
+      for idx, it in ipairs(items) do
+        if a ~= H.ESC and a ~= nil and tostring(fmt(it)):find(a, 1, true) then
+          return cb(it, idx)
+        end
+      end
+      cb(nil)
+    end,
+  }, function()
+    H.with(vim.fn, {
+      confirm = function(msg)
+        return nxt(msg) or 2
+      end,
+    }, function()
+      H.with(vim, {
+        notify = function(msg, level)
+          r.msgs[#r.msgs + 1] = { msg = msg, level = level or vim.log.levels.INFO }
+        end,
+      }, function()
+        fn(r)
+      end)
+    end)
+  end)
+  r.left = #answers - i
+  --- algum aviso contém `text`?
+  function r.said(text)
+    for _, m in ipairs(r.msgs) do
+      if m.msg:find(text, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+  function r.all()
+    return table.concat(
+      vim.tbl_map(function(m)
+        return m.msg
+      end, r.msgs),
+      " | "
+    )
+  end
+  return r
+end
+
+--- servers.json temporário enquanto `fn` roda
+function H.with_data(data, fn)
+  local Dados = require("custom.servidores.dados")
+  local saved = Dados.config.file
+  Dados.config.file = H.tmp .. "/servers-" .. vim.uv.hrtime() .. ".json"
+  Dados.save(data or {})
+  local ok, err = pcall(fn, Dados)
+  Dados.config.file = saved
+  if not ok then
+    error(err, 0)
+  end
+end
+
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 

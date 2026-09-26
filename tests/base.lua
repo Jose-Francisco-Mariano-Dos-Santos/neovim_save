@@ -15,6 +15,54 @@ for _, f in ipairs(mods) do
 end
 
 ---------------------------------------------------------------
+section("Referências entre arquivos (nada aponta para módulo/função que não existe)")
+-- Pega nome antigo esquecido depois de mover/dividir arquivos:
+--   require("custom.x")            o arquivo existe?
+--   require("custom.x").f          f existe em custom.x?
+--   call("custom.x", "f")          idem (atalhos e comandos)
+--   local X = require("custom.x") … X.f   idem
+-- Campos que só existem enquanto algo roda (ex.: porta do Live Server) ficam em `runtime`.
+local runtime = { ["custom.web.liveserver"] = { port = true, root = true, server = true } }
+local broken = {}
+local function field_ok(mod, name)
+  if (runtime[mod] or {})[name] then
+    return true
+  end
+  local good, m = pcall(require, mod)
+  return good and type(m) == "table" and m[name] ~= nil
+end
+local files = vim.fn.glob(root .. "/lua/**/*.lua", false, true)
+for _, f in ipairs(files) do
+  local rel = f:sub(#root + 2)
+  -- sem comentários (exemplos de uso neles não contam)
+  local src = table.concat(vim.fn.readfile(f), "\n"):gsub("%-%-[^\n]*", "")
+  for mod in src:gmatch('require%("(custom[%w_.]*)"%)') do
+    if not package.searchpath(mod, package.path) and not pcall(require, mod) then
+      broken[#broken + 1] = rel .. ": módulo " .. mod
+    end
+  end
+  for mod, name in src:gmatch('require%("(custom[%w_.]*)"%)%.([%a_][%w_]*)') do
+    if not field_ok(mod, name) then
+      broken[#broken + 1] = rel .. ": " .. mod .. "." .. name
+    end
+  end
+  for mod, name in src:gmatch('call%("(custom[%w_.]*)", "([%w_]+)"') do
+    if not field_ok(mod, name) then
+      broken[#broken + 1] = rel .. ": " .. mod .. "." .. name
+    end
+  end
+  for alias, mod in src:gmatch('local ([%a_][%w_]*) = require%("(custom[%w_.]*)"%)%f[^.]') do
+    for name in src:gmatch("[^%w_.]" .. alias .. "%.([%a_][%w_]*)") do
+      if not field_ok(mod, name) then
+        broken[#broken + 1] = ("%s: %s.%s (%s)"):format(rel, alias, name, mod)
+      end
+    end
+  end
+end
+broken = vim.fn.uniq(vim.fn.sort(broken))
+ok(#broken == 0, #files .. " arquivos: toda referência a lua/custom existe", "\n    " .. table.concat(broken, "\n    "))
+
+---------------------------------------------------------------
 section("Leitura de portas (saídas gravadas dos três sistemas)")
 local ss = O.parse_ss([[
 tcp   LISTEN 0 4096   127.0.0.53%lo:53    0.0.0.0:*  users:(("systemd-resolve",pid=500,fd=14))

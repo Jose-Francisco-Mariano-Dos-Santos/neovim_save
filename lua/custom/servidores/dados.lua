@@ -20,6 +20,7 @@ M.config = {
   file = vim.fn.stdpath("data") .. "/servers.json",
   interval = 60, -- segundos entre checagens do monitor
   timeout = 5000, -- ms por checagem
+  ssh_options = {}, -- opções extras em todo ssh (ex: { "-o", "UserKnownHostsFile=..." })
 }
 
 function M.setup(opts)
@@ -116,6 +117,20 @@ function M.parse_host(text)
     return h, tonumber(p), user
   end
   return t, nil, user
+end
+
+--- Confere o endereço digitado (para ui.input_valid) → ok, motivo
+function M.check_host(text)
+  local host = M.parse_host(text)
+  if host == "" then
+    return false, "Endereço vazio: digite o IP ou nome do servidor (ex: 192.168.0.10 ou vps.site.com)"
+  elseif host:find("%s") then
+    return false,
+      ("Endereço inválido: “%s” tem espaço — digite só o IP ou nome (ex: 192.168.0.10)"):format(text)
+  elseif not host:match("^[%w%.%-_:]+$") then
+    return false, ("Endereço inválido: “%s” — use só letras, números, ponto, hífen (ou IPv6)"):format(text)
+  end
+  return true
 end
 
 --- IP de rede local (não é alcançável pela internet)

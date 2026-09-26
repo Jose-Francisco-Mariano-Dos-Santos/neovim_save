@@ -37,6 +37,12 @@ local function ports_lines(list, header)
   lines[#lines + 1] =
     "  ACESSO: local = só esta máquina · rede = um IP específico · todas = aberta em todas as interfaces"
   hl[#hl + 1] = { #lines - 1, "Comment" }
+  if vim.iter(list):any(function(e)
+    return not e.proc
+  end) then
+    lines[#lines + 1] = "  PROCESSO —: é do sistema ou de outro usuário (só o administrador vê qual é)"
+    hl[#hl + 1] = { #lines - 1, "Comment" }
+  end
   return lines, items, hl
 end
 
@@ -183,9 +189,14 @@ function M.network()
         end
         vim.list_extend(lines, { "", "  DNS" })
         hl[#hl + 1] = { #lines - 1, "Title" }
-        for l in (r.dns ~= "" and r.dns or "(não encontrado)"):gmatch("[^\n]+") do
-          lines[#lines + 1] = "    " .. l
+        -- resolvectl lista também interfaces sem DNS ("Link 3 (docker0):"): só as que têm
+        local dns = {}
+        for l in r.dns:gmatch("[^\n]+") do
+          if not l:match(":%s*$") then
+            dns[#dns + 1] = "    " .. l
+          end
         end
+        vim.list_extend(lines, #dns > 0 and dns or { "    (não encontrado)" })
         vim.list_extend(lines, { "", "  IP PÚBLICO", "    " .. (r.public ~= "" and r.public or "(sem internet?)") })
         hl[#hl + 1] = { #lines - 2, "Title" }
         set(lines, {}, hl)

@@ -6,7 +6,8 @@ local M = {}
 local api, uv = vim.api, vim.uv
 local Dados = require("custom.servidores.dados")
 local Lista = require("custom.base.lista")
-local notify = require("custom.base.ui").notifier("Servidores")
+local ui = require("custom.base.ui")
+local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Checagens (TCP host:porta ou URL http[s]) e monitor
 ---------------------------------------------------------------
@@ -149,6 +150,41 @@ local function ago(t)
   return s < 60 and (s .. "s") or s < 3600 and (math.floor(s / 60) .. "min") or (math.floor(s / 3600) .. "h")
 end
 
+--- Confere o alvo de uma checagem → ok, motivo
+function M.check_target(t)
+  if t:match("^https?://[%w%.%-_:%[%]]+") then
+    return true
+  end
+  local host, port = t:match("^%[?([^%]%s/]+)%]?:(%d+)$")
+  if host and tonumber(port) and tonumber(port) <= 65535 then
+    return true
+  end
+  local hint = t:find("/") and ("https://" .. t:gsub("^%a+://", "")) or (t .. ":443")
+  return false,
+    ("Alvo inválido: “%s” — use host:porta (ex: 1.2.3.4:5432) ou uma URL com http(s):// (ex: %s)"):format(
+      t,
+      hint
+    )
+end
+
+--- Pergunta e salva uma checagem nova → cb()
+function M.add_check(cb)
+  ui.input_valid("Alvo (host:porta ou URL): ", "", M.check_target, function(target)
+    ui.input("Nome: ", target:gsub("^https?://", ""):match("^[^/:]+"), function(name)
+      if name == "" then
+        name = target
+      end
+      local data = Dados.load()
+      data.checks[#data.checks + 1] = { name = name, target = target }
+      Dados.save(data)
+      notify(("Checagem salva: %s (%s)"):format(name, target))
+      if cb then
+        cb()
+      end
+    end)
+  end)
+end
+
 function M.checks_view()
   Lista.view({
     title = "Checagens e monitor",
@@ -188,19 +224,7 @@ function M.checks_view()
       {
         "A",
         function(_, v)
-          vim.ui.input({ prompt = "Alvo (host:porta ou URL): " }, function(target)
-            if not target or target == "" then
-              return
-            end
-            vim.ui.input({ prompt = "Nome: ", default = target:gsub("^https?://", ""):match("^[^/:]+") }, function(name)
-              if name and name ~= "" then
-                local data = Dados.load()
-                data.checks[#data.checks + 1] = { name = name, target = target }
-                Dados.save(data)
-                v.refresh()
-              end
-            end)
-          end)
+          M.add_check(v.refresh)
         end,
         "adicionar",
       },
