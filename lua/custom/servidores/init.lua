@@ -105,7 +105,7 @@ M.sections = {
     "seguranca",
     "Segurança: o que este PC está expondo (riscos)",
     function()
-      require("custom.seguranca").open()
+      require("custom.servidores.seguranca").open()
     end,
   },
   {
@@ -119,14 +119,14 @@ M.sections = {
     "ssh-local",
     "Este PC: permitir acesso SSH (só chave, rede local, com prazo)",
     function()
-      require("custom.seguranca").local_ssh()
+      require("custom.servidores.este_pc").local_ssh()
     end,
   },
   {
     "chaves",
     "Este PC: chaves SSH autorizadas (quem pode entrar)",
     function()
-      require("custom.chaves").open()
+      require("custom.servidores.este_pc.chaves").open()
     end,
   },
   { "exportar", "Exportar servidores (levar para outra máquina)", Dados.export },

@@ -1,0 +1,359 @@
+------------------------------------------------------------------
+-- SEGURANÇA (<leader>kz): tela com tudo o que este PC está expondo, com risco.
+--
+--   ✖ alto   aberto para a INTERNET (compartilhamento, SSH com senha)
+--   ▲ médio  aberto para a REDE LOCAL (porta em 0.0.0.0, SSH só com chave)
+--   ● baixo  só neste PC (127.0.0.1: túneis, Live Server)
+--   ✔        nada exposto
+--
+-- Partes (lua/custom/servidores/seguranca/):
+--   registro.lua   o que o NEOVIM abriu, com prazo (compartilhar, SSH deste PC)
+--   varredura.lua  o que está aberto POR FORA (apps, containers, SSH do sistema)
+--   vigia.lua      avisos em segundo plano (prazo vencido, aberto há muito tempo)
+--   init.lua       esta tela
+------------------------------------------------------------------
+local M = {}
+local api, uv = vim.api, vim.uv
+local Lista = require("custom.base.lista")
+local Tuneis = require("custom.servidores.tuneis")
+local Registro = require("custom.servidores.seguranca.registro")
+local Varredura = require("custom.servidores.seguranca.varredura")
+local Vigia = require("custom.servidores.seguranca.vigia")
+local EstePC = require("custom.servidores.este_pc")
+local notify = require("custom.base.ui").notifier("Segurança")
+
+local HIGH, MED, LOW, OK = "✖", "▲", "●", "✔"
+local HL = { alto = "DiagnosticError", medio = "DiagnosticWarn", baixo = "DiagnosticInfo" }
+
+---------------------------------------------------------------
+-- Tela
+---------------------------------------------------------------
+local HELP = {
+  "# Segurança — como ler e o que fazer",
+  "",
+  "| Símbolo | Risco | Quer dizer |",
+  "|---|---|---|",
+  "| ✖ | alto | aberto para a **internet** (ou SSH aceitando senha) |",
+  "| ▲ | médio | aberto para a **rede local** (Wi-Fi) |",
+  "| ● | baixo | só **neste PC** (127.0.0.1): túneis, Live Server |",
+  "| ✔ | — | nada exposto |",
+  "",
+  "## Aberto pelo Neovim",
+  "Compartilhamentos (`<leader>ke`) e o SSH deste PC (`<leader>kh`) têm **prazo**.",
+  "Ao vencer, o Neovim pergunta: fechar, +30 min, +2 h ou sem prazo.",
+  "**Sem resposta em 2 minutos, fecha sozinho.** Ao sair do Neovim, os",
+  "compartilhamentos fecham; o SSH (serviço do sistema) é lembrado na próxima abertura.",
+  "",
+  "## Aberto por fora do Neovim",
+  "Apps rodando em 0.0.0.0, containers publicados, SSH do sistema. O Neovim",
+  "**não fecha sozinho** (podem ser seus), mas a cada 15 min verifica e **avisa**",
+  "o que está aberto na rede há mais de 2 h. Aqui, `K` encerra/para (com confirmação).",
+  "",
+  "## Boas práticas",
+  "- Compartilhe **uma pasta**, nunca a home: o Neovim recusa `~`, `/`, `~/.ssh`, `~/.config`.",
+  "- Arquivos ocultos (`.env`, `.git`, `.ssh`) **nunca** são servidos, nem links que saiam da pasta.",
+  "- O link tem um **código aleatório**: sem ele, a resposta é 404.",
+  "- Apps em desenvolvimento: prefira `localhost`; use `--host`/0.0.0.0 só quando for mostrar.",
+  "- Para algo ficar **sempre** no ar, use uma VPS (`<leader>kw`), não o seu PC.",
+  "- SSH do PC: só com chave e só na rede local. Nunca redirecione a porta 22 no roteador.",
+}
+
+function M.open()
+  Vigia.watch()
+  local view, gen = nil, 0
+  local function width()
+    return math.min(120, vim.o.columns - 4)
+  end
+  local function fit(s, w)
+    s = tostring(s or "")
+    if vim.fn.strdisplaywidth(s) > w then
+      s = vim.fn.strcharpart(s, 0, w - 1) .. "…"
+    end
+    return s .. (" "):rep(w - vim.fn.strdisplaywidth(s))
+  end
+  view = Lista.view({
+    title = "Segurança · o que este PC está expondo",
+    every = 10,
+    fit = true,
+    footer = { "x fechar", "K encerrar", "? ajuda" },
+    render = function(set)
+      gen = gen + 1
+      local mine = gen
+      local lines, items, hl = {}, {}, {}
+      local function add(text, item, group)
+        lines[#lines + 1] = text
+        items[#lines] = item
+        if group then
+          hl[#hl + 1] = { #lines - 1, group }
+        end
+      end
+      local function title(t)
+        if #lines > 0 then
+          add("")
+        end
+        add("  " .. t, nil, "Title")
+      end
+      local function row(icon, a, b, c, d, item, group)
+        local w = width()
+        add(
+          ("  %s %s %s %s %s"):format(icon, fit(a, 26), fit(b, 11), fit(c, math.max(16, w - 77)), fit(d, 30)),
+          item,
+          group
+        )
+      end
+
+      -- itens do Neovim (já sabemos, sem esperar a varredura)
+      local mine_items = vim.tbl_values(Registro.items)
+      table.sort(mine_items, function(a, b)
+        return a.started < b.started
+      end)
+      -- túneis SSH e Live Server também são do Neovim (só este PC)
+      local lows = {}
+      for key, t in pairs(Tuneis.active) do
+        lows[#lows + 1] =
+          { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
+      end
+      if package.loaded["custom.web.liveserver"] and require("custom.web.liveserver").port then
+        lows[#lows + 1] =
+          { label = "Live Server", url = ("localhost:%d"):format(require("custom.web.liveserver").port) }
+      end
+
+      local function draw(scan)
+        if mine ~= gen or not (view and api.nvim_buf_is_valid(view.buf)) then
+          return
+        end
+        lines, items, hl = {}, {}, {}
+        local counts = { alto = 0, medio = 0, baixo = #lows }
+        for _, e in ipairs(mine_items) do
+          counts[e.risk] = counts[e.risk] + 1
+        end
+        if scan then
+          for _ in ipairs(scan.ports) do
+            counts.medio = counts.medio + 1
+          end
+          for _, c in ipairs(scan.containers) do
+            if c.public then
+              counts.medio = counts.medio + 1
+            end
+          end
+          if scan.ssh and scan.ssh.on and not Registro.items["ssh-local"] then
+            counts[Varredura.risk_of_ssh(scan.ssh)] = counts[Varredura.risk_of_ssh(scan.ssh)] + 1
+          end
+        end
+        add(
+          ("  %s %d alto   %s %d médio   %s %d baixo%s"):format(
+            HIGH,
+            counts.alto,
+            MED,
+            counts.medio,
+            LOW,
+            counts.baixo,
+            scan and "" or "   … verificando"
+          ),
+          nil,
+          "Comment"
+        )
+
+        title("ABERTO PELO NEOVIM (fecha no prazo, perguntando antes)")
+        if #mine_items == 0 and #lows == 0 then
+          add("    nada — compartilhar pasta/app: e · SSH deste PC: h", nil, "Comment")
+        end
+        for _, e in ipairs(mine_items) do
+          local left = Registro.remaining(e)
+          local when = left and ("fecha em " .. Registro.human(left)) or "sem prazo"
+          if e.hits then
+            when = when .. " · " .. e.hits .. " acesso(s)"
+          end
+          row(Registro.icons[e.risk], e.label, e.audience, e.url or "", when, { kind = "mine", e = e }, HL[e.risk])
+        end
+        for _, l in ipairs(lows) do
+          row(LOW, l.label, "só este PC", l.url, "fecha ao sair", nil, "Comment")
+        end
+
+        title("NESTE PC, ABERTO POR FORA DO NEOVIM")
+        if not scan then
+          add("    verificando…", nil, "Comment")
+        else
+          local any = false
+          for _, e in ipairs(scan.ports) do
+            any = true
+            row(
+              MED,
+              ("%s (porta %d)"):format(e.proc, e.port),
+              "rede local",
+              table.concat(e.addrs, ", "),
+              e.age and ("há " .. Registro.human(e.age)) or "",
+              { kind = "port", port = e },
+              e.age and e.age > Registro.config.long_running and "DiagnosticWarn" or nil
+            )
+          end
+          for _, c in ipairs(scan.containers) do
+            any = true
+            row(
+              c.public and MED or LOW,
+              "container " .. c.name,
+              c.public and "rede" or "só este PC",
+              c.ports ~= "" and c.ports or "sem portas",
+              c.age,
+              { kind = "container", c = c },
+              c.public and "DiagnosticWarn" or "Comment"
+            )
+          end
+          if scan.ssh and scan.ssh.on and not Registro.items["ssh-local"] then
+            any = true
+            local r = Varredura.risk_of_ssh(scan.ssh)
+            row(
+              Registro.icons[r],
+              "SSH deste PC (sistema)",
+              "rede",
+              scan.ssh.password and "aceita SENHA" or "só chave",
+              "h desliga/endurece",
+              { kind = "ssh" },
+              HL[r]
+            )
+          end
+          if not any then
+            add(("  %s nada aberto na rede por outros programas"):format(OK), nil, "DiagnosticOk")
+          end
+        end
+
+        title("TECLAS")
+        local keys = {
+          "x fechar (do Neovim)",
+          "+ mais 30 min",
+          "X fechar tudo do Neovim",
+          "K encerrar processo/parar container",
+          "e compartilhar pasta/app",
+          "h SSH deste PC",
+          "y copiar endereço",
+          "a atualizar sozinho",
+          "? ajuda",
+        }
+        local line, max = "   ", width() - 4
+        for _, k in ipairs(keys) do
+          local piece = (line == "   " and "" or " · ") .. k
+          if vim.fn.strdisplaywidth(line .. piece) > max then
+            add(line, nil, "Comment")
+            line, piece = "   ", k
+          end
+          line = line .. piece
+        end
+        add(line, nil, "Comment")
+        set(lines, items, hl)
+      end
+      draw(nil)
+      Varredura.scan(draw)
+    end,
+    keys = {
+      {
+        "x",
+        function(it, v)
+          if it and it.kind == "mine" then
+            Registro.close(it.e.id, "fechado por você")
+            vim.defer_fn(v.refresh, 300)
+          elseif it and it.kind == "ssh" then
+            EstePC.ssh_disable(v.refresh)
+          else
+            notify("x fecha o que o Neovim abriu; para processos/containers use K")
+          end
+        end,
+        "fechar",
+      },
+      {
+        "+",
+        function(it, v)
+          if it and it.kind == "mine" then
+            local e = it.e
+            e.ttl = (
+              Registro.remaining(e) and (os.time() - e.started + Registro.remaining(e)) or (os.time() - e.started)
+            ) + 30 * 60
+            v.refresh()
+          end
+        end,
+        "+30 min",
+      },
+      {
+        "X",
+        function(_, v)
+          vim.ui.select(
+            { "Sim, fechar tudo que o Neovim abriu", "Não" },
+            { prompt = "Fechar todos os compartilhamentos?" },
+            function(c)
+              if c and c:find("^Sim") then
+                Registro.close_all()
+                v.refresh()
+              end
+            end
+          )
+        end,
+        "fechar tudo",
+      },
+      {
+        "K",
+        function(it, v)
+          if it and it.kind == "port" and it.port.pid then
+            local p = it.port
+            if
+              vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(p.proc, p.pid, p.port), "&Sim\n&Não", 2) == 1
+            then
+              pcall(uv.kill, p.pid, "sigterm")
+              vim.defer_fn(v.refresh, 500)
+            end
+          elseif it and it.kind == "container" then
+            if vim.fn.confirm("Parar o container " .. it.c.name .. "?", "&Sim\n&Não", 2) == 1 then
+              vim.system(
+                { "docker", "stop", it.c.name },
+                { text = true },
+                vim.schedule_wrap(function(res)
+                  local ok = res.code == 0
+                  notify(
+                    ok and ("Parado: " .. it.c.name) or (res.stderr or ""),
+                    ok and vim.log.levels.INFO or vim.log.levels.ERROR
+                  )
+                  v.refresh()
+                end)
+              )
+            end
+          elseif it and it.kind == "ssh" then
+            EstePC.ssh_disable(v.refresh)
+          end
+        end,
+        "encerrar",
+      },
+      {
+        "y",
+        function(it)
+          local url = it and it.e and it.e.url
+          if url then
+            vim.fn.setreg("+", url)
+            notify("Copiado: " .. url)
+          end
+        end,
+        "copiar",
+      },
+      {
+        "e",
+        function()
+          require("custom.compartilhar").open()
+        end,
+        "compartilhar",
+      },
+      {
+        "h",
+        function()
+          EstePC.local_ssh()
+        end,
+        "SSH",
+      },
+      {
+        "?",
+        function()
+          require("custom.deploy").explain("Segurança — ajuda", HELP)
+        end,
+        "ajuda",
+      },
+    },
+  })
+end
+
+return M

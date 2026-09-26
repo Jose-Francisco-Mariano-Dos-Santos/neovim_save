@@ -18,6 +18,7 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local O = require("custom.base.os")
+local Sistema = require("custom.servidores.este_pc.sistema")
 local Lista = require("custom.base.lista")
 local Ssh = require("custom.servidores.ssh")
 
@@ -36,7 +37,7 @@ end
 ---@field n integer         número da linha no arquivo
 ---@field raw string        linha como está no arquivo
 ---@field kind "key"|"broken"|"other"
----@field key? table        de O.parse_pubkey (type, key, comment, fingerprint)
+---@field key? table        de Sistema.parse_pubkey (type, key, comment, fingerprint)
 ---@field options? string   restrições antes da chave (from="...", command="...")
 
 --- Linhas do authorized_keys → entradas (chave válida, quebrada ou outra coisa)
@@ -54,7 +55,7 @@ function M.parse(lines)
           break
         end
       end
-      local k = start and O.parse_pubkey(table.concat(words, " ", start))
+      local k = start and Sistema.parse_pubkey(table.concat(words, " ", start))
       if k then
         e.kind, e.key, e.options = "key", k, table.concat(words, " ", 1, start - 1)
       else
@@ -95,7 +96,7 @@ function M.my_keys()
   for _, f in ipairs(vim.fn.glob(vim.fn.expand("~/.ssh") .. "/*.pub", false, true)) do
     local fh = io.open(f, "r")
     if fh then
-      local k = O.parse_pubkey(fh:read("*a"))
+      local k = Sistema.parse_pubkey(fh:read("*a"))
       fh:close()
       if k then
         mine[k.key] = { file = f, key = k }
@@ -266,7 +267,7 @@ function M.open(server)
   end
 
   local function add()
-    local SEC = require("custom.seguranca")
+    local Receber = require("custom.servidores.este_pc.receber_chave")
     local choices = {
       { "receive", "Receber do celular/notebook (curl, sem digitar)" },
       { "paste", "Colar a chave pública (conteúdo do .pub)" },
@@ -283,20 +284,20 @@ function M.open(server)
       if not c then
         return
       elseif c[1] == "receive" then
-        SEC.receive_key(add_key, where)
+        Receber.receive_key(add_key, where)
       elseif c[1] == "paste" then
         vim.ui.input({ prompt = "Chave pública (ssh-ed25519 AAAA... nome): " }, function(text)
           if not text or vim.trim(text) == "" then
             return
           end
-          local k, why = O.parse_pubkey(text)
+          local k, why = Sistema.parse_pubkey(text)
           if not k then
             return notify("Chave recusada: " .. why, vim.log.levels.WARN)
           end
-          SEC._confirm_key(k, nil, add_key, where)
+          Receber.confirm_key(k, nil, add_key, where)
         end)
       else
-        SEC._confirm_key(c[3], nil, add_key, where)
+        Receber.confirm_key(c[3], nil, add_key, where)
       end
     end)
   end

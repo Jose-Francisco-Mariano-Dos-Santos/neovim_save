@@ -375,7 +375,7 @@ function M.server_menu(server)
     {
       "Chaves SSH autorizadas (quem entra neste servidor)",
       function()
-        require("custom.chaves").open(server)
+        require("custom.servidores.este_pc.chaves").open(server)
       end,
     },
     {

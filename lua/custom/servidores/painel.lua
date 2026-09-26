@@ -290,7 +290,7 @@ local function draw(st)
   end
 
   -- segurança (o que o Neovim abriu; detalhes e o resto em <leader>kz)
-  local sec = package.loaded["custom.seguranca"] and require("custom.seguranca")
+  local sec = package.loaded["custom.servidores.seguranca.registro"] and require("custom.servidores.seguranca.registro")
   if sec then
     local c = sec.summary()
     local total = c.alto + c.medio + c.baixo
@@ -550,7 +550,7 @@ end
 ---------------------------------------------------------------
 function M.open()
   local D = require("custom.deploy")
-  require("custom.seguranca")
+  require("custom.servidores.seguranca.registro") -- resumo "SEGURANÇA" do painel
   local view, gen = nil, 0
   view = Lista.view({
     title = "Painel · servidores, apps e rede",
@@ -596,7 +596,7 @@ function M.open()
             end
             vim.defer_fn(v.refresh, 800)
           elseif it.kind == "security" then
-            require("custom.seguranca").open()
+            require("custom.servidores.seguranca").open()
           elseif it.kind == "monitor" then
             Monitor.monitor_toggle()
             vim.defer_fn(v.refresh, 300)
@@ -692,7 +692,7 @@ function M.open()
       {
         "z",
         function()
-          require("custom.seguranca").open()
+          require("custom.servidores.seguranca").open()
         end,
         "segurança",
       },

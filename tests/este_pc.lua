@@ -1,6 +1,7 @@
 -- SSH deste PC: chave recebida e tela de chaves autorizadas
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
+local Sistema = require("custom.servidores.este_pc.sistema")
 ---------------------------------------------------------------
 section("Chave SSH: conferida antes de gravar")
 -- chave ed25519 de teste (32 bytes 0x01..0x20)
@@ -10,22 +11,22 @@ for i = 1, 32 do
 end
 local b64 = vim.base64.encode(blob)
 local good = "ssh-ed25519 " .. b64 .. " u0_a1@localhost"
-local k = O.parse_pubkey(good)
+local k = Sistema.parse_pubkey(good)
 local expect_fp = "SHA256:" .. vim.base64.encode(vim.text.hexdecode(vim.fn.sha256(blob))):gsub("=+$", "")
 ok(
   k and k.line == good and k.comment == "u0_a1@localhost" and k.fingerprint == expect_fp,
   "chave válida",
   vim.inspect(k)
 )
-local wrapped = O.parse_pubkey("ssh-ed25519 " .. b64:sub(1, 30) .. "\n" .. b64:sub(31) .. " u0_a1@localhost\n")
+local wrapped = Sistema.parse_pubkey("ssh-ed25519 " .. b64:sub(1, 30) .. "\n" .. b64:sub(31) .. " u0_a1@localhost\n")
 ok(wrapped and wrapped.line == good, "chave quebrada em duas linhas (colagem) é juntada")
 local typo = good:gsub("C", "#", 1)
-ok(O.parse_pubkey(typo) == nil, "caractere trocado (C → #) é recusado")
-ok(O.parse_pubkey("ssh-ed25519 " .. b64:sub(1, -6) .. " x") == nil, "chave cortada é recusada")
-ok(O.parse_pubkey("-----BEGIN OPENSSH PRIVATE KEY-----\nabc") == nil, "chave privada é recusada")
+ok(Sistema.parse_pubkey(typo) == nil, "caractere trocado (C → #) é recusado")
+ok(Sistema.parse_pubkey("ssh-ed25519 " .. b64:sub(1, -6) .. " x") == nil, "chave cortada é recusada")
+ok(Sistema.parse_pubkey("-----BEGIN OPENSSH PRIVATE KEY-----\nabc") == nil, "chave privada é recusada")
 local other = "ssh-rsa " .. vim.base64.encode("\0\0\0\7ssh-rsa\0\0\0\1\3\0\0\0\1\5") .. " ana@pc"
 local old_same = "ssh-ed25519 " .. vim.base64.encode(blob:sub(1, -2) .. "\255") .. " u0_a1@localhost"
-local lines, removed, present = O.authorized_keys_update({
+local lines, removed, present = Sistema.authorized_keys_update({
   "# minhas chaves",
   typo,
   other,
@@ -37,12 +38,12 @@ ok(
   "authorized_keys: tira a ilegível e a antiga do mesmo aparelho, mantém o resto",
   vim.inspect(lines)
 )
-local again, removed2, present2 = O.authorized_keys_update(lines, k)
+local again, removed2, present2 = Sistema.authorized_keys_update(lines, k)
 ok(vim.deep_equal(again, lines) and #removed2 == 0 and present2, "chave já autorizada não é duplicada")
 ---------------------------------------------------------------
 section("Chaves SSH autorizadas")
 do
-  local CH = require("custom.chaves")
+  local CH = require("custom.servidores.este_pc.chaves")
   local good_line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYli3ADvIELA6NOW2LubNEZlW5U+irqwA4fawWYKTsF u0_a423@localhost"
   local broken = "ssh-ed25519 AAAAC#NzaC1lZDI1NTE5AAAAKYli3ADvIELA6NOW2LubNEZlW5U+irqwA4fawWYKTsF u0_a423@localhost"
   local restricted = 'from="192.168.0.0/16" ' .. good_line

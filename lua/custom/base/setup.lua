@@ -164,7 +164,7 @@ cmd("LiveServerOpen", call("custom.web.liveserver", "open"), { desc = "Abrir no 
 -- Vigia de segurança: 1 minuto depois de abrir, e a cada 15 min, avisa sobre
 -- coisas abertas na rede há muito tempo e prazos vencidos (lua/custom/seguranca.lua)
 vim.defer_fn(function()
-  require("custom.seguranca").watch()
+  require("custom.servidores.seguranca.vigia").watch()
 end, 60000)
 
 cmd("Servers", function(o)

@@ -1,6 +1,7 @@
 -- Base: módulos carregam e diferenças entre sistemas (lua/custom/base/os.lua)
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
+local Sistema = require("custom.servidores.este_pc.sistema")
 
 ---------------------------------------------------------------
 section("Todos os módulos carregam")
@@ -157,13 +158,13 @@ ok(
 )
 
 local ssh_state
-O.ssh_server_status(function(s)
+Sistema.ssh_server_status(function(s)
   ssh_state = s
 end)
 wait(function()
   return ssh_state ~= nil
 end)
 ok(ssh_state and type(ssh_state.on) == "boolean", "status do SSH deste PC", vim.inspect(ssh_state))
-local en = O.ssh_enable_script("ssh-ed25519 AAAA teste@x", "ana", "192.168.0.10")
+local en = Sistema.ssh_enable_script("ssh-ed25519 AAAA teste@x", "ana", "192.168.0.10")
 local fw = O.firewall_allow_lan(5173)
 ok(type(en) == "string" and #en > 50 and (fw == nil or type(fw) == "string"), "scripts de SSH/firewall deste sistema")

@@ -16,7 +16,7 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local SEC = require("custom.seguranca")
+local Registro = require("custom.servidores.seguranca.registro")
 local O = require("custom.base.os") -- Linux / macOS / Windows
 
 local notify = require("custom.base.ui").notifier("Compartilhar")
@@ -465,7 +465,7 @@ end
 local function expose(opts)
   -- opts: {label, id, port, audience, ttl, suffix, close, stats, host}
   local function register(url)
-    local e = SEC.register({
+    local e = Registro.register({
       id = opts.id,
       label = opts.label,
       audience = opts.audience,
@@ -490,7 +490,7 @@ local function expose(opts)
         opts.label,
         opts.audience,
         url,
-        opts.ttl and SEC.human(opts.ttl) or "sem prazo"
+        opts.ttl and Registro.human(opts.ttl) or "sem prazo"
       )
     )
   end
@@ -680,7 +680,7 @@ function M.open()
       elseif x[1] == "app" then
         M.app()
       elseif x[1] == "sec" then
-        SEC.open()
+        require("custom.servidores.seguranca").open()
       else
         require("custom.deploy").explain("Compartilhar", help)
       end
