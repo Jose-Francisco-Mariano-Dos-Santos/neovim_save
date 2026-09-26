@@ -85,7 +85,7 @@ end
 ---@field asking? boolean
 ---@field kind? string          "ssh-local" = serviço do sistema (não fecha ao sair)
 ---@field manual_close? boolean fechar pede confirmação/senha (sai da lista só se der certo)
----@field closing? boolean      fechamento em andamento (não pergunta de novo)
+---@field closing? integer|false fechamento em andamento desde (os.time()); não pergunta de novo
 
 M.items = {} ---@type table<string, Exposure>
 
@@ -113,7 +113,7 @@ function M.close(id, why)
   if e.manual_close then
     -- fechar pede confirmação/senha (ex: SSH deste PC com sudo): o item só
     -- sai da lista quando o close der certo, e não pergunta de novo
-    e.closing = true
+    e.closing = os.time() -- quando começou (cancelar a prévia não avisa de volta)
     notify(
       ("Para fechar %s%s confirme no terminal que abriu (precisa da senha)."):format(
         e.label,
@@ -137,7 +137,9 @@ end
 
 --- prazo vencido: pergunta; sem resposta no tempo, fecha
 local function ask_expired(e)
-  if e.asking or e.closing then
+  -- fechamento em andamento: não pergunta de novo, mas se ninguém confirmou
+  -- em 10 min (prévia cancelada com q), volta a perguntar
+  if e.asking or (e.closing and os.time() - e.closing < 600) then
     return
   end
   e.asking = true
@@ -634,7 +636,13 @@ function M.receive_key(cb, where)
     if net then
       local rule = ("allow from %s.0/24 to any port %d proto tcp"):format(net, port)
       require("custom.deploy").confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. rule, function(c)
-        if c == 0 and not done then
+        if c ~= 0 then
+          return
+        end
+        if done then
+          -- a chave chegou (ou o prazo acabou) antes da senha do sudo: fecha já
+          require("custom.deploy").run_script(nil, "sudo ufw delete " .. rule, "Fechar porta temporária " .. port)
+        else
           fw_rule = rule
         end
       end, { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" })

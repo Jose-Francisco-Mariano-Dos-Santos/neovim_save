@@ -417,6 +417,12 @@ local function collect(st, redraw)
     local url = require("custom.deploy").url(d, server)
     if server and mode ~= "privado" and url:match("^https?://") then
       S.check(url, function(ok, detail)
+        -- 4xx = a app respondeu (ex: API sem página em "/" dá 404): está no ar.
+        -- 5xx continua fora (502 = o proxy está de pé, mas a app atrás dele não)
+        local code = tonumber(tostring(detail):match("^HTTP (%d+)$"))
+        if not ok and code and code >= 400 and code < 500 then
+          ok, detail = true, ("no ar (HTTP %d)"):format(code)
+        end
         st.app[app_key(d)] = { ok = ok, detail = detail }
         redraw()
       end)

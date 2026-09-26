@@ -385,8 +385,8 @@ chmod +x ~/.local/bin/cloudflared
 ]]
 end
 
---- abre o túnel para 127.0.0.1:port → cb(url) ou cb(nil, erro); retorna o processo
-local function quick_tunnel(port, cb)
+--- abre o túnel para <host>:port (padrão 127.0.0.1) → cb(url) ou cb(nil, erro); retorna o processo
+local function quick_tunnel(port, cb, host)
   local bin = M.cloudflared()
   local done = false
   local function finish(url, err)
@@ -397,12 +397,15 @@ local function quick_tunnel(port, cb)
       end)
     end
   end
-  local proc = vim.system({ bin, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:" .. port }, {
+  local proc = vim.system({ bin, "tunnel", "--no-autoupdate", "--url", ("http://%s:%d"):format(host or "127.0.0.1", port) }, {
     text = true,
     stderr = function(_, data)
-      local url = data and data:match("https://[%w%-]+%.trycloudflare%.com")
-      if url then
-        finish(url)
+      -- "https://api.trycloudflare.com" aparece nas mensagens de ERRO do
+      -- cloudflared (sem internet, limite de túneis): não é o link
+      for url in (data or ""):gmatch("https://[%w%-]+%.trycloudflare%.com") do
+        if url ~= "https://api.trycloudflare.com" then
+          return finish(url)
+        end
       end
     end,
   }, function(res)
@@ -462,7 +465,7 @@ end
 
 --- publica (rede local ou internet) um serviço já rodando em 127.0.0.1/0.0.0.0:port
 local function expose(opts)
-  -- opts: {label, id, port, audience, ttl, suffix, close_extra, stats, lan_host}
+  -- opts: {label, id, port, audience, ttl, suffix, close, stats, host}
   local function register(url)
     local e = SEC.register({
       id = opts.id,
@@ -512,7 +515,7 @@ local function expose(opts)
         pcall(inner)
       end
       register(url .. (opts.suffix or ""))
-    end)
+    end, opts.host)
   else
     register(("http://%s:%d%s"):format(lan_ip() or "IP", opts.port, opts.suffix or ""))
   end
@@ -630,6 +633,9 @@ function M.app()
               port = port,
               audience = "internet",
               ttl = dur[1] or nil,
+              -- "localhost": a app pode escutar só em ::1 (Node 17+, Vite) e o
+              -- cloudflared tenta os dois endereços; 127.0.0.1 daria erro 502
+              host = "localhost",
               close = function() end,
             })
           end)
@@ -686,5 +692,6 @@ end
 
 -- para testes
 M._serve_dir, M._resolve, M._forbidden, M._inside = serve_dir, resolve, forbidden, inside
+M._quick_tunnel = quick_tunnel
 
 return M

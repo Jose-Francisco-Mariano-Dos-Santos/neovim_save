@@ -320,7 +320,7 @@ local function firewall_script(f, ports)
       "# menos o SSH. Trocar por ufw costuma conflitar; aqui só liberamos as portas.",
     })
     for _, p in ipairs(ports) do
-      lines[#lines + 1] = ("sudo iptables -C INPUT -p tcp --dport %d -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(
+      lines[#lines + 1] = ("sudo iptables -C INPUT -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(
         p,
         p
       )
@@ -841,6 +841,7 @@ function M.stack_script(st, apps, opts)
   table.sort(names)
   local out = {
     "set -e",
+    "command -v sudo >/dev/null || sudo() { \"$@\"; } # root sem sudo instalado",
     "mkdir -p ~/stack ~/apps && cd ~/stack",
     'DC="docker compose"; docker info >/dev/null 2>&1 || DC="sudo docker compose"',
     "",
@@ -892,7 +893,7 @@ function M.stack_script(st, apps, opts)
       "  if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then sudo ufw allow \"$1/tcp\"",
       '  elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --add-port="$1/tcp" && sudo firewall-cmd -q --reload',
       "  elif [ -f /etc/iptables/rules.v4 ]; then",
-      '    sudo iptables -C INPUT -p tcp --dport "$1" -j ACCEPT 2>/dev/null || { sudo iptables -I INPUT 1 -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT; sudo netfilter-persistent save; }',
+      '    sudo iptables -C INPUT -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || { sudo iptables -I INPUT 1 -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT; sudo netfilter-persistent save; }',
       "  fi",
       "}",
     })
@@ -914,8 +915,21 @@ function M.stack_script(st, apps, opts)
       "done",
     })
   end
-  local build = opts.build and (" --build " .. opts.build) or ""
-  out[#out + 1] = "$DC up -d --remove-orphans" .. build
+  -- "up -d --build <app>" subiria SÓ a app (e o proxy nunca seria criado no 1º
+  -- deploy): constrói a app e sobe o stack inteiro. App cadastrada que ainda
+  -- não recebeu o código (pasta sem Dockerfile) fica de fora, senão o build dela
+  -- derrubaria o deploy das outras.
+  if opts.build then
+    out[#out + 1] = "$DC build " .. opts.build
+  end
+  vim.list_extend(out, {
+    "SVCS=",
+    "for s in $($DC config --services); do",
+    '  if [ -d ~/apps/"$s" ] && [ ! -f ~/apps/"$s"/Dockerfile ]; then echo "aviso: $s ainda sem código em ~/apps/$s (faça o deploy dela)"; continue; fi',
+    '  SVCS="$SVCS $s"',
+    "done",
+    "$DC up -d --remove-orphans $SVCS",
+  })
   if st.proxy == "nginx" and #sites > 0 then
     vim.list_extend(out, {
       "for d in " .. table.concat(
@@ -938,7 +952,76 @@ function M.stack_script(st, apps, opts)
     out[#out + 1] = "$DC exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || $DC restart caddy"
   end
   vim.list_extend(out, { "", "$DC ps" })
+  if opts.check then
+    vim.list_extend(out, M.check_lines(opts.check, st))
+  end
   return table.concat(out, "\n")
+end
+
+--- porta em que a app responde DENTRO do servidor (127.0.0.1)
+function M.local_port(d)
+  local p = d.publish or {}
+  if d.mode ~= "systemd" and p.mode == "ip" then
+    return p.public_port or d.port -- o container é publicado nesta porta
+  end
+  return d.port
+end
+
+--- Fim do deploy: espera a app responder de verdade (até 60 s). Se não
+--- responder, mostra os logs e sai com erro (o Neovim avisa "terminou com erro"
+--- em vez de "No ar"). O proxy é conferido também, mas só como aviso (o
+--- certificado HTTPS pode depender do DNS ainda propagar).
+function M.check_lines(d, st)
+  local port = M.local_port(d)
+  local logs = d.mode == "systemd"
+      and ('$([ "$(id -u)" = 0 ] || echo sudo) journalctl -u %s -n 40 --no-pager'):format(d.name)
+    or ("$DC logs --tail 40 %s"):format(d.name)
+  local out = {
+    "",
+    "# confere se a app respondeu de verdade (até 60 s)",
+    -- só a porta aberta não basta: o docker-proxy aceita a conexão mesmo com a
+    -- app ainda fora do ar. Vale uma resposta (qualquer código HTTP; 1/8 = a app
+    -- responde, mas não fala HTTP). Sem curl no servidor: teste de porta do bash.
+    "no_ar() {",
+    "  if command -v curl >/dev/null; then",
+    '    curl -s -o /dev/null -m 3 "http://127.0.0.1:$1/"; case $? in 0|1|8) return 0 ;; *) return 1 ;; esac',
+    "  fi",
+    '  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null',
+    "}",
+    "i=0",
+    "until no_ar " .. port .. "; do",
+    "  i=$((i+1))",
+    "  if [ $i -ge 30 ]; then",
+    ('    echo; echo "ERRO: %s não respondeu em 127.0.0.1:%d depois de 60 s. Últimos logs:"'):format(d.name, port),
+    "    " .. logs,
+    ('    echo; echo "Confira: a app escuta na porta %d (variável PORT) e em 0.0.0.0, não só em localhost?"'):format(
+      d.port
+    ),
+    "    exit 1",
+    "  fi",
+    "  sleep 2",
+    "done",
+    ('echo "OK: %s respondeu em 127.0.0.1:%d"'):format(d.name, port),
+  }
+  local p = d.publish or {}
+  if st.proxy and (p.mode == "dominio" or p.mode == "sslip") and p.domain then
+    vim.list_extend(out, {
+      "if command -v curl >/dev/null; then",
+      ('  if curl -s -o /dev/null -m 5 --resolve %s "http://%s/"; then echo "OK: proxy (%s) atende %s"'):format(
+        sh(p.domain .. ":80:127.0.0.1"),
+        p.domain,
+        st.proxy,
+        p.domain
+      ),
+      ('  else echo "AVISO: o proxy (%s) não respondeu para %s — veja: docker compose logs %s"; fi'):format(
+        st.proxy,
+        p.domain,
+        st.proxy
+      ),
+      "fi",
+    })
+  end
+  return out
 end
 
 --- aplica o stack do servidor (prévia → terminal)
@@ -1156,7 +1239,8 @@ local dockerfiles = {
 FROM node:22-alpine
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+# npm ci exige package-lock.json; sem ele, npm install
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY . .
 RUN npm run build --if-present
 ENV NODE_ENV=production
@@ -1460,6 +1544,7 @@ local function systemd_script(d)
   exec = exec:gsub("[\\$`]", "\\%0"):gsub("%%", "%%%%")
   return table.concat({
     "set -e",
+    "command -v sudo >/dev/null || sudo() { \"$@\"; } # root sem sudo instalado",
     ("N=%s; D=$HOME/apps/%s; U=$(id -un)"):format(d.name, d.name),
     'touch "$D/.env"',
     "sudo tee /etc/systemd/system/$N.service >/dev/null <<EOF",
@@ -1486,6 +1571,76 @@ local function systemd_script(d)
   }, "\n")
 end
 
+--- Dica quando o servidor responde por dentro, mas o endereço público não
+--- (curl: 60 = certificado inválido, 6 = DNS, 7/28 = porta fechada ou filtrada)
+function M.public_hint(d, server, curl_rc)
+  local p = d.publish or {}
+  if p.mode == "ip" then
+    if S.is_private(server.host) then
+      return ("%s é IP de rede local: só abre nesta rede (para a internet use um VPS, Cloudflare Tunnel ou redirecionamento de porta no roteador)"):format(
+        tostring(server.host)
+      )
+    end
+    return ("a porta %d está fechada por fora: firewall do provedor (Oracle: Security List → menu do servidor → Oracle Cloud: abrir portas)"):format(
+      p.public_port or d.port
+    )
+  elseif curl_rc == 6 then
+    return "o domínio ainda não resolve (DNS): crie o registro A → " .. tostring(server.host) .. " e espere propagar"
+  elseif curl_rc == 60 or curl_rc == 35 then
+    return "o certificado HTTPS ainda não saiu: o domínio precisa apontar para o servidor e as portas 80/443 abertas no provedor (o Caddy tenta de novo sozinho; no Nginx, Aplicar stack)"
+  elseif p.mode == "cloudflare" then
+    return "confira o Public Hostname do túnel no painel da Cloudflare (Service = http://localhost:" .. d.port .. ")"
+  end
+  return "portas 80/443 fechadas no provedor (Oracle: Security List) ou DNS apontando para outro IP"
+end
+
+--- Depois do deploy: confere DESTE PC se o endereço público responde (tenta
+--- por ~1 min, o tempo do certificado HTTPS sair) → cb(ok)
+function M.check_public(d, server, cb)
+  cb = cb or function() end
+  local p = d.publish or {}
+  local url = M.url(d, server)
+  if p.mode == "privado" or not url:match("^https?://") then
+    notify(("%s rodando no servidor (conferido lá). Acesso: %s"):format(d.name, url))
+    return cb(true)
+  end
+  if not O.has("curl") then
+    notify(("%s rodando no servidor. Endereço: %s (sem curl neste PC para conferir de fora)"):format(d.name, url))
+    return cb(true)
+  end
+  local tries = 0
+  local function try()
+    tries = tries + 1
+    vim.system(
+      { "curl", "-s", "-o", O.is_win and "NUL" or "/dev/null", "-w", "%{http_code}", "-m", "8", url },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        local code = tonumber(res.stdout or "") or 0
+        -- qualquer resposta < 500 = a app respondeu (404 numa API sem "/" também);
+        -- 502/503 = o proxy respondeu, mas a app atrás dele não
+        if res.code == 0 and code > 0 and code < 500 then
+          notify(("No ar: %s (HTTP %d, conferido deste PC)"):format(url, code))
+          return cb(true)
+        end
+        if tries < 8 then
+          return vim.defer_fn(try, 7000)
+        end
+        notify(
+          ("%s roda no servidor, mas %s não respondeu deste PC:\n→ %s"):format(
+            d.name,
+            url,
+            M.public_hint(d, server, res.code)
+          ),
+          vim.log.levels.WARN
+        )
+        cb(false)
+      end)
+    )
+  end
+  notify(("Conferindo %s deste PC..."):format(url))
+  try()
+end
+
 --- Faz o deploy: envia o código (rsync) e reconstrói/reinicia
 function M.deploy(d)
   local server = S.server_by_name(d.server)
@@ -1504,9 +1659,11 @@ function M.deploy(d)
     local remote
     if d.mode == "systemd" then
       -- o stack continua cuidando do proxy/HTTPS das apps systemd
-      remote = systemd_script(d) .. "\n\n# proxy / stack\n" .. M.stack_script(st, apps, { cf_token = M._cf_token })
+      remote = systemd_script(d)
+        .. "\n\n# proxy / stack\n"
+        .. M.stack_script(st, apps, { cf_token = M._cf_token, check = d })
     else
-      remote = M.stack_script(st, apps, { build = d.name, cf_token = M._cf_token })
+      remote = M.stack_script(st, apps, { build = d.name, cf_token = M._cf_token, check = d })
     end
     M._cf_token = nil
     M.preview({
@@ -1540,8 +1697,8 @@ function M.deploy(d)
             text,
             "deploy " .. d.name,
             finished("Deploy " .. d.name, function(done)
-              if done and d.publish and d.publish.mode ~= "privado" then
-                notify("No ar: " .. M.url(d, server))
+              if done then
+                M.check_public(d, server)
               end
             end)
           )

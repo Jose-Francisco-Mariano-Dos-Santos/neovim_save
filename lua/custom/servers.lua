@@ -897,7 +897,7 @@ function M.checks_view()
         end
         if #checks == 0 then
           lines[#lines + 1] =
-            "  (nenhuma) — tecla a adiciona: host:porta (ex: 1.2.3.4:5432) ou URL (https://site/health)"
+            "  (nenhuma) — tecla A adiciona: host:porta (ex: 1.2.3.4:5432) ou URL (https://site/health)"
         end
         set(lines, items, hl)
       end, true)
@@ -1390,7 +1390,8 @@ function M.firewall(server)
       function()
         vim.ui.input({ prompt = "IP de origem: " }, function(ip)
           vim.ui.input({ prompt = "Porta: " }, function(p)
-            if ip and ip ~= "" and p and p:match("^%d+$") then
+            -- o IP vai para um comando de shell: só IPv4/IPv6 (com /máscara opcional)
+            if ip and ip:match("^[%x:.]+/?%d*$") and ip:find("[.:]") and p and p:match("^%d+$") then
               M.term(
                 server,
                 ("%sufw allow from %s to any port %s && %sufw status"):format(s, ip, p, s),

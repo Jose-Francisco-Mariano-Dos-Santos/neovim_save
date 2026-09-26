@@ -238,6 +238,37 @@ for _, c in ipairs(cases) do
 end
 s.close()
 ok(C._inside("/a/b", "/a/b/c") and not C._inside("/a/b", "/a/bc"), "contido na pasta (prefixo parecido não passa)")
+if not O.is_win then
+  -- cloudflared falso: primeiro a mensagem de erro (com api.trycloudflare.com), depois o link
+  local fake = tmp .. "/fakebin"
+  vim.fn.mkdir(fake, "p")
+  vim.fn.writefile({
+    "#!/bin/sh",
+    'echo "$@" > "$(dirname "$0")/args"',
+    [[echo 'ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": EOF' >&2]],
+    "sleep 1",
+    "echo '|  https://abc-def-ghi.trycloudflare.com  |' >&2",
+    "sleep 5",
+  }, fake .. "/cloudflared")
+  vim.fn.setfperm(fake .. "/cloudflared", "rwxr-xr-x")
+  local old_path = vim.env.PATH
+  vim.env.PATH = fake .. ":" .. old_path
+  local got_url
+  local proc = C._quick_tunnel(4321, function(u)
+    got_url = u or false
+  end, "localhost")
+  wait(function()
+    return got_url ~= nil
+  end, 10000)
+  pcall(proc.kill, proc, 15)
+  vim.env.PATH = old_path
+  local args = table.concat(vim.fn.readfile(fake .. "/args"), " ")
+  ok(
+    got_url == "https://abc-def-ghi.trycloudflare.com" and args:find("http://localhost:4321", 1, true),
+    "link da internet: ignora api.trycloudflare.com das mensagens de erro",
+    tostring(got_url) .. " · " .. args
+  )
+end
 
 ---------------------------------------------------------------
 section("Templates e deploy (geração)")
@@ -309,6 +340,71 @@ ok(
   "comando systemd chega intacto ($ escapado, % dobrado)",
   sd
 )
+local apps2 = {
+  { name = "api", mode = "docker", port = 3000, publish = { mode = "sslip", domain = "api.1-2-3-4.sslip.io" } },
+  { name = "web", mode = "docker", port = 8080, publish = { mode = "ip", public_port = 18081 } },
+}
+local ds = D.stack_script({ server = "vps", proxy = "caddy", email = "" }, apps2, { build = "api", check = apps2[1] })
+ok(
+  ds:find("$DC build api", 1, true)
+    and ds:find("$DC up -d --remove-orphans $SVCS", 1, true)
+    and not ds:find("up -d --remove-orphans --build", 1, true),
+  "deploy constrói a app e sobe o stack inteiro (o proxy sobe já no 1º deploy)",
+  ds
+)
+ok(
+  ds:find("until no_ar 3000", 1, true) and ds:find("exit 1", 1, true) and ds:find("--resolve 'api.1-2-3-4.sslip.io:80:127.0.0.1'", 1, true),
+  "deploy confere se a app e o proxy respondem"
+)
+ok(
+  D.local_port(apps2[2]) == 18081 and D.local_port(apps2[1]) == 3000,
+  "porta conferida no servidor (IP:porta = a pública)"
+)
+ok(
+  ds:find('iptables -C INPUT -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT', 1, true),
+  "iptables confere a mesma regra que insere (não duplica)"
+)
+if vim.fn.executable("bash") == 1 and not O.is_win then
+  local sdeploy = D._systemd_script({ name = "api", port = 3000, exec = "npm start" })
+    .. "\n"
+    .. D.stack_script({ server = "vps", proxy = "nginx", email = "a@b.c" }, apps2, { check = apps2[2] })
+  local r = vim.system({ "bash", "-n" }, { stdin = ds .. "\n" .. sdeploy }):wait()
+  ok(r.code == 0, "scripts de deploy sem erro de sintaxe (bash -n)", r.stderr)
+end
+ok(
+  D.public_hint(apps2[2], { host = "192.168.0.9" }):find("rede local")
+    and D.public_hint(apps2[2], { host = "1.2.3.4" }):find("Security List")
+    and D.public_hint(apps2[1], { host = "1.2.3.4" }, 60):find("certificado"),
+  "dica quando o endereço público não responde"
+)
+-- conferência "no ar" deste PC contra um servidor HTTP de verdade (local)
+local srv_http = uv.new_tcp()
+srv_http:bind("127.0.0.1", 0)
+srv_http:listen(8, function()
+  local c = uv.new_tcp()
+  srv_http:accept(c)
+  c:read_start(function(_, data)
+    if data then
+      c:write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", function()
+        c:close()
+      end)
+    end
+  end)
+end)
+local hport = srv_http:getsockname().port
+local live
+D.check_public(
+  { name = "web", mode = "docker", port = hport, publish = { mode = "ip", public_port = hport } },
+  { host = "127.0.0.1" },
+  function(good)
+    live = good
+  end
+)
+wait(function()
+  return live ~= nil
+end, 20000)
+srv_http:close()
+ok(live == true, "deploy confere deste PC que o endereço público responde", tostring(live))
 
 ---------------------------------------------------------------
 section("Chaves SSH autorizadas")
