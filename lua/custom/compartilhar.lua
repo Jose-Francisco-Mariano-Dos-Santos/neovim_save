@@ -612,7 +612,7 @@ end
 
 --- Compartilhar uma app que já está rodando neste PC (pela internet)
 function M.app()
-  local S = require("custom.servers")
+  
   O.listening_ports(function(all)
     local ports = vim.tbl_filter(function(e)
       return e.proto == "tcp" and e.port >= 1024 and e.proc ~= nil and e.proc ~= "cloudflared" and e.proc ~= "nvim"

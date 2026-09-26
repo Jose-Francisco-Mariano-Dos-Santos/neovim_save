@@ -4,16 +4,18 @@ local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.ro
 local D = require("custom.deploy")
 ---------------------------------------------------------------
 section("Cadastro e remoção de servidores")
-local S = require("custom.servers")
+local Dados = require("custom.servidores.dados")
+local Remotos = require("custom.servidores.remotos")
+local Ssh = require("custom.servidores.ssh")
 local hs = { host = "10.99.1.5", port = 22 }
 ok(
-  S.ssh_error_hint(hs, "Connection refused"):find("nada escuta")
-    and S.ssh_error_hint(hs, "Permission denied (publickey)"):find("chave")
-    and not S.ssh_error_hint(hs, "Connection timed out"):find("chave"),
+  Ssh.ssh_error_hint(hs, "Connection refused"):find("nada escuta")
+    and Ssh.ssh_error_hint(hs, "Permission denied (publickey)"):find("chave")
+    and not Ssh.ssh_error_hint(hs, "Connection timed out"):find("chave"),
   "mensagem do SSH diz o motivo (fora do ar ≠ falta de chave)"
 )
 local function ph(t)
-  local h, p, u = S.parse_host(t)
+  local h, p, u = Dados.parse_host(t)
   return ("%s|%s|%s"):format(h, p or "", u or "")
 end
 ok(ph("192.168.0.9:5500") == "192.168.0.9|5500|", "host com :porta é separado", ph("192.168.0.9:5500"))
@@ -24,16 +26,16 @@ ok(
 )
 ok(ph("[2001:db8::1]:22") == "2001:db8::1|22|" and ph("vps.site.com") == "vps.site.com||", "IPv6 e nome sem porta")
 ok(
-  S.is_private("192.168.0.9")
-    and S.is_private("172.20.1.1")
-    and not S.is_private("172.32.0.1")
-    and not S.is_private("8.8.8.8"),
+  Dados.is_private("192.168.0.9")
+    and Dados.is_private("172.20.1.1")
+    and not Dados.is_private("172.32.0.1")
+    and not Dados.is_private("8.8.8.8"),
   "IP de rede local"
 )
-ok(S.is_this_pc("127.0.0.1") and not S.is_this_pc("203.0.113.9"), "reconhece este PC")
-local saved_file = S.config.file
-S.config.file = tmp .. "/servers.json"
-S.save({
+ok(Dados.is_this_pc("127.0.0.1") and not Dados.is_this_pc("203.0.113.9"), "reconhece este PC")
+local saved_file = Dados.config.file
+Dados.config.file = tmp .. "/servers.json"
+Dados.save({
   servers = { { name = "plok", host = "192.168.0.9:5500", port = 22 }, { name = "vps", host = "1.2.3.4" } },
   deploys = {
     { name = "web", server = "plok", mode = "docker", port = 5500, publish = { mode = "ip", public_port = 5500 } },
@@ -42,13 +44,13 @@ S.save({
   },
   tunnels = { { name = "t", server = "plok", ["local"] = 15500, remote = 5500 } },
 })
-ok(S.server_by_name("plok").host == "192.168.0.9", "cadastro antigo IP:porta é lido só com o IP")
-local rs = D.remove_script(S.load().deploys[1], false)
+ok(Dados.server_by_name("plok").host == "192.168.0.9", "cadastro antigo IP:porta é lido só com o IP")
+local rs = D.remove_script(Dados.load().deploys[1], false)
 ok(
   rs:find("compose") and rs:find("rm %-sf") and rs:find("ufw delete allow") and not rs:find("rm %-rf"),
   "desligar app docker: container + porta, sem apagar arquivos"
 )
-local rs2 = D.remove_script(S.load().deploys[3], true)
+local rs2 = D.remove_script(Dados.load().deploys[3], true)
 ok(
   rs2:find("systemctl disable %-%-now") and rs2:find("rm %-rf") and not rs2:find("ufw delete"),
   "desligar app systemd: porta usada por outra app fica aberta"
@@ -58,14 +60,14 @@ vim.fn.confirm = function()
   return 1
 end
 vim.notify = function() end
-S.remove_server(S.server_by_name("plok"))
-local after = S.load()
+Remotos.remove_server(Dados.server_by_name("plok"))
+local after = Dados.load()
 ok(
   #after.servers == 1 and #after.deploys == 2 and #after.tunnels == 0,
   "remover servidor leva junto as apps e túneis dele",
   vim.inspect(after)
 )
-S.remove_server({ name = "alias-x", from_ssh_config = true })
-ok(vim.deep_equal(S.load().hidden, { "alias-x" }), "host do ~/.ssh/config só é ocultado")
+Remotos.remove_server({ name = "alias-x", from_ssh_config = true })
+ok(vim.deep_equal(Dados.load().hidden, { "alias-x" }), "host do ~/.ssh/config só é ocultado")
 vim.fn.confirm, vim.notify = confirm, notify_fn
-S.config.file = saved_file
+Dados.config.file = saved_file

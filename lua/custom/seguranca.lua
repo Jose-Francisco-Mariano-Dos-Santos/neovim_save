@@ -19,6 +19,8 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local O = require("custom.base.os") -- Linux / macOS / Windows
+local Lista = require("custom.base.lista")
+local Tuneis = require("custom.servidores.tuneis")
 
 M.config = {
   ask_timeout = 120, -- segundos para responder antes de fechar sozinho
@@ -209,7 +211,6 @@ local SYSTEM_PROCS = {
 
 --- cb({ports, containers, ssh}) — tudo assíncrono
 function M.scan(cb)
-  local S = require("custom.servers")
   local out, pending = { ports = {}, containers = {}, ssh = nil }, 3
   local function done()
     pending = pending - 1
@@ -843,7 +844,6 @@ local HELP = {
 }
 
 function M.open()
-  local S = require("custom.servers")
   local D = require("custom.deploy")
   M.watch()
   local view, gen = nil, 0
@@ -857,7 +857,7 @@ function M.open()
     end
     return s .. (" "):rep(w - vim.fn.strdisplaywidth(s))
   end
-  view = S.view({
+  view = Lista.view({
     title = "Segurança · o que este PC está expondo",
     every = 10,
     fit = true,
@@ -895,7 +895,7 @@ function M.open()
       end)
       -- túneis SSH e Live Server também são do Neovim (só este PC)
       local lows = {}
-      for key, t in pairs(S.active) do
+      for key, t in pairs(Tuneis.active) do
         lows[#lows + 1] =
           { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
       end

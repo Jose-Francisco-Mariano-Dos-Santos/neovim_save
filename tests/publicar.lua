@@ -39,7 +39,7 @@ local ipf = D.stack_files(
 )
 ok(ipf["compose.yaml"]:find('"0.0.0.0:18081:8080"', 1, true), "publicar por IP:porta mapeia a porta pública")
 ok(
-  require("custom.servers")
+  require("custom.servidores.ssh")
     .ssh_error_hint({ user = "root", host = "1.2.3.4" }, "Permission denied (publickey)")
     :find("PermitRootLogin"),
   "dica quando o servidor recusa root"

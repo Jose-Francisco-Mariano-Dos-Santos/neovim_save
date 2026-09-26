@@ -1,0 +1,224 @@
+------------------------------------------------------------------
+-- SERVIDORES · TÚNEIS SSH: acessar uma porta do servidor como se fosse
+-- deste PC (ssh -L). Os túneis fecham ao sair do Neovim.
+------------------------------------------------------------------
+local M = {}
+local api, uv = vim.api, vim.uv
+local Dados = require("custom.servidores.dados")
+local Lista = require("custom.base.lista")
+local Monitor = require("custom.servidores.monitor")
+local Ssh = require("custom.servidores.ssh")
+local notify = require("custom.base.ui").notifier("Servidores")
+---------------------------------------------------------------
+-- Túneis SSH (porta remota -> localhost)
+---------------------------------------------------------------
+M.active = {} ---@type table<string, {tunnel:table, proc:vim.SystemObj}>
+
+local function tunnel_key(t)
+  return ("%s:%d"):format(t.server, t["local"])
+end
+
+function M.tunnel_start(t, cb)
+  local server = Dados.server_by_name(t.server)
+  if not server then
+    return notify("Servidor não encontrado: " .. tostring(t.server), vim.log.levels.ERROR)
+  end
+  if M.active[tunnel_key(t)] then
+    return notify("Túnel já ativo: localhost:" .. t["local"])
+  end
+  Monitor.check("127.0.0.1:" .. t["local"], function(busy)
+    if busy then
+      return notify(("A porta local %d já está em uso"):format(t["local"]), vim.log.levels.ERROR)
+    end
+    local cmd = Ssh.ssh_base(server, { batch = true })
+    table.insert(cmd, 2, "-N") -- sem shell remoto, só o encaminhamento
+    local dest = table.remove(cmd)
+    vim.list_extend(cmd, {
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-o",
+      "ServerAliveInterval=30",
+      "-L",
+      ("%d:%s:%d"):format(t["local"], t.remote_host or "127.0.0.1", t.remote),
+      dest,
+    })
+    local key = tunnel_key(t)
+    local proc = vim.system(
+      cmd,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        if M.active[key] then
+          M.active[key] = nil
+          notify(
+            ("Túnel %s encerrado (código %d) %s"):format(t.name or key, res.code, vim.trim(res.stderr or "")),
+            vim.log.levels.WARN
+          )
+        end
+      end)
+    )
+    M.active[key] = { tunnel = t, proc = proc }
+    vim.defer_fn(function()
+      if M.active[key] then
+        notify(
+          ("Túnel ativo: localhost:%d → %s %s:%d"):format(
+            t["local"],
+            t.server,
+            t.remote_host or "127.0.0.1",
+            t.remote
+          )
+        )
+      end
+      if cb then
+        cb()
+      end
+    end, 2000)
+  end)
+end
+
+function M.tunnel_stop(t)
+  local key = tunnel_key(t)
+  local a = M.active[key]
+  if a then
+    M.active[key] = nil
+    a.proc:kill("sigterm")
+    notify("Túnel fechado: localhost:" .. t["local"])
+  end
+end
+
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  group = vim.api.nvim_create_augroup("custom_servers_tunnels", { clear = true }),
+  callback = function()
+    for _, a in pairs(M.active) do
+      pcall(function()
+        a.proc:kill("sigterm")
+      end)
+    end
+  end,
+})
+
+--- Pergunta os dados de um túnel novo (porta remota já conhecida é opcional)
+function M.tunnel_new(server, remote_port, cb)
+  local function ask_ports(s)
+    vim.ui.input(
+      { prompt = "Porta remota (no servidor): ", default = remote_port and tostring(remote_port) or "" },
+      function(rp)
+        rp = tonumber(rp)
+        if not rp then
+          return
+        end
+        vim.ui.input(
+          { prompt = "Porta local (nesta máquina): ", default = tostring(rp < 1024 and rp + 10000 or rp) },
+          function(lp)
+            lp = tonumber(lp)
+            if not lp then
+              return
+            end
+            local t = {
+              name = ("%s %d"):format(s.name, rp),
+              server = s.name,
+              ["local"] = lp,
+              remote_host = "127.0.0.1",
+              remote = rp,
+            }
+            if vim.fn.confirm("Salvar este túnel na lista?", "&Sim\n&Não", 1) == 1 then
+              local data = Dados.load()
+              data.tunnels[#data.tunnels + 1] = t
+              Dados.save(data)
+            end
+            M.tunnel_start(t, cb)
+          end
+        )
+      end
+    )
+  end
+  if server then
+    return ask_ports(server)
+  end
+  require("custom.servidores.remotos").pick_server(ask_ports)
+end
+
+function M.tunnels_view()
+  Lista.view({
+    title = "Túneis SSH",
+    render = function(set)
+      local lines = { "  Túnel = acessar uma porta do servidor como se fosse local (ssh -L)", "" }
+      local items, hl = {}, { { 0, "Comment" } }
+      local seen = {}
+      local list = vim.deepcopy(Dados.load().tunnels)
+      for _, a in pairs(M.active) do
+        list[#list + 1] = a.tunnel
+      end
+      for _, t in ipairs(list) do
+        local key = tunnel_key(t)
+        if not seen[key] then
+          seen[key] = true
+          local on = M.active[key] ~= nil
+          lines[#lines + 1] = ("  %s %-20s localhost:%-6d → %s %s:%d"):format(
+            on and "●" or "○",
+            t.name or key,
+            t["local"],
+            t.server,
+            t.remote_host or "127.0.0.1",
+            t.remote
+          )
+          items[#lines] = t
+          hl[#hl + 1] = { #lines - 1, on and "DiagnosticOk" or "Comment" }
+        end
+      end
+      if #list == 0 then
+        lines[#lines + 1] = "  (nenhum) — tecla A cria um"
+      end
+      set(lines, items, hl)
+    end,
+    keys = {
+      {
+        "<CR>",
+        function(t, v)
+          if not t then
+            return
+          end
+          if M.active[tunnel_key(t)] then
+            M.tunnel_stop(t)
+            v.refresh()
+          else
+            M.tunnel_start(t, v.refresh)
+          end
+        end,
+        "liga/desliga",
+      },
+      {
+        "A",
+        function(_, v)
+          M.tunnel_new(nil, nil, v.refresh)
+        end,
+        "novo",
+      },
+      {
+        "o",
+        function(t)
+          if t then
+            vim.ui.open(("http://localhost:%d"):format(t["local"]))
+          end
+        end,
+        "abrir no navegador",
+      },
+      {
+        "d",
+        function(t, v)
+          if t and vim.fn.confirm("Remover o túnel salvo " .. (t.name or "") .. "?", "&Sim\n&Não", 2) == 1 then
+            M.tunnel_stop(t)
+            local data = Dados.load()
+            data.tunnels = vim.tbl_filter(function(x)
+              return tunnel_key(x) ~= tunnel_key(t)
+            end, data.tunnels)
+            Dados.save(data)
+            v.refresh()
+          end
+        end,
+        "remover",
+      },
+    },
+  })
+end
+
+return M

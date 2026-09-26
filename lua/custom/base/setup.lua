@@ -168,7 +168,7 @@ vim.defer_fn(function()
 end, 60000)
 
 cmd("Servers", function(o)
-  require("custom.servers").open(o.args ~= "" and o.args or nil)
+  require("custom.servidores").open(o.args ~= "" and o.args or nil)
 end, {
   nargs = "?",
   complete = function()

@@ -18,7 +18,8 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local O = require("custom.base.os")
-local S = require("custom.servers")
+local Lista = require("custom.base.lista")
+local Ssh = require("custom.servidores.ssh")
 
 local notify = require("custom.base.ui").notifier("Chaves SSH")
 
@@ -118,7 +119,7 @@ local function read(server, cb)
     f:close()
     return cb(text)
   end
-  S.run(server, "cat ~/.ssh/authorized_keys 2>/dev/null; true", function(ok, out, err)
+  Ssh.run(server, "cat ~/.ssh/authorized_keys 2>/dev/null; true", function(ok, out, err)
     if not ok then
       return cb(nil, err)
     end
@@ -159,7 +160,7 @@ local function write(server, old, new, cb)
     local ok, err = uv.fs_rename(tmp, M.file)
     return cb(ok ~= nil, err)
   end
-  S.run(server, M.remote_script(old, new), function(ok, _, err)
+  Ssh.run(server, M.remote_script(old, new), function(ok, _, err)
     cb(ok, err)
   end)
 end
@@ -367,7 +368,7 @@ function M.open(server)
     return s .. (" "):rep(w - vim.fn.strdisplaywidth(s))
   end
 
-  view = S.view({
+  view = Lista.view({
     title = "Chaves SSH autorizadas · " .. (server and server.name or "este PC"),
     fit = true,
     footer = { "a adicionar", "d remover", "c renomear", "y copiar", "? ajuda" },

@@ -1,6 +1,6 @@
 ------------------------------------------------------------------
 -- DEPLOY: preparar servidor, stack de containers, publicar e fazer deploy,
--- criar VPS na Oracle Cloud. Usa lua/custom/servers.lua (SSH, lista de
+-- criar VPS na Oracle Cloud. Usa lua/custom/servidores/ (SSH, lista de
 -- servidores, servers.json fora do git).
 --
 -- Ideia geral:
@@ -21,7 +21,9 @@
 --                 "cloudflared": false }]
 -- Senhas (Postgres/Redis) e o token do Cloudflare ficam só no servidor, em ~/stack/.env.
 ------------------------------------------------------------------
-local S = require("custom.servers")
+local Dados = require("custom.servidores.dados")
+local Remotos = require("custom.servidores.remotos")
+local Ssh = require("custom.servidores.ssh")
 local M = {}
 local api = vim.api
 
@@ -108,7 +110,7 @@ end
 --- Roda um script no servidor (bash, via ssh) ou local (server=nil) num terminal.
 --- Local: bash/sh no Linux/macOS, PowerShell no Windows (admin = janela elevada).
 function M.run_script(server, script, title, on_exit, admin)
-  local cmd = server and vim.list_extend(S.ssh_base(server, { tty = true }), { M.remote_cmd(script) })
+  local cmd = server and vim.list_extend(Ssh.ssh_base(server, { tty = true }), { M.remote_cmd(script) })
     or O.script_cmd(script, admin)
   M.terminal(cmd, title .. where(server), on_exit)
 end
@@ -144,7 +146,7 @@ end
 -- Dados (servers.json)
 ---------------------------------------------------------------
 local function stack_of(name)
-  for _, st in ipairs(S.load().stacks) do
+  for _, st in ipairs(Dados.load().stacks) do
     if st.server == name then
       return st
     end
@@ -153,35 +155,35 @@ local function stack_of(name)
 end
 
 local function save_stack(st)
-  local data = S.load()
+  local data = Dados.load()
   data.stacks = vim.tbl_filter(function(x)
     return x.server ~= st.server
   end, data.stacks)
   data.stacks[#data.stacks + 1] = st
-  S.save(data)
+  Dados.save(data)
 end
 
 local function deploys_of(server_name)
   return vim.tbl_filter(function(d)
     return d.server == server_name
-  end, S.load().deploys)
+  end, Dados.load().deploys)
 end
 
 local function save_deploy(d)
-  local data = S.load()
+  local data = Dados.load()
   data.deploys = vim.tbl_filter(function(x)
     return not (x.name == d.name and x.server == d.server)
   end, data.deploys)
   data.deploys[#data.deploys + 1] = d
-  S.save(data)
+  Dados.save(data)
 end
 
 local function remove_deploy(d)
-  local data = S.load()
+  local data = Dados.load()
   data.deploys = vim.tbl_filter(function(x)
     return not (x.name == d.name and x.server == d.server)
   end, data.deploys)
-  S.save(data)
+  Dados.save(data)
 end
 
 --- servidor escolhido (ou já passado)
@@ -189,7 +191,7 @@ local function with_server(server, cb)
   if server then
     return cb(server)
   end
-  S.pick_server(cb)
+  Remotos.pick_server(cb)
 end
 
 ---------------------------------------------------------------
@@ -216,7 +218,7 @@ true
 
 --- Coleta informações do servidor (SO, sudo, firewall, docker...) → cb(facts)
 function M.facts(server, cb)
-  S.run(server, facts_script, function(ok, out, err)
+  Ssh.run(server, facts_script, function(ok, out, err)
     if not ok and out == "" then
       return notify("Sem acesso ao servidor:\n" .. err, vim.log.levels.ERROR)
     end
@@ -391,13 +393,13 @@ local function set_server_user(server, user)
       vim.log.levels.WARN
     )
   end
-  local data = S.load()
+  local data = Dados.load()
   for _, s in ipairs(data.servers) do
     if s.name == server.name then
       s.user = user
     end
   end
-  S.save(data)
+  Dados.save(data)
   server.user = user
   notify(("%s agora entra como %s"):format(server.name, user))
 end
@@ -428,7 +430,7 @@ function M.prepare(server)
                 end
                 -- testa o login como o novo usuário antes de sugerir a troca
                 local test = vim.tbl_extend("force", srv, { user = name, alias = nil })
-                S.run(test, "sudo -n true && echo ok", function(ok)
+                Ssh.run(test, "sudo -n true && echo ok", function(ok)
                   if not ok then
                     return notify(
                       "Usuário criado, mas o login como " .. name .. " falhou — confira antes de endurecer o SSH",
@@ -470,7 +472,7 @@ function M.prepare(server)
             M.confirm_run(srv, "Endurecer SSH", harden_script, function(code)
               finished("Endurecer SSH")(code)
               -- confirma que ainda dá para entrar (conexão nova)
-              S.run(srv, "true", function(ok)
+              Ssh.run(srv, "true", function(ok)
                 notify(
                   ok and "Nova conexão SSH testada: ok"
                     or "ATENÇÃO: nova conexão SSH falhou — não feche o terminal aberto e reverta /etc/ssh/sshd_config.d/00-endurecer.conf",
@@ -1419,14 +1421,14 @@ function M.upload(d, server, cb)
   local function fail(msg)
     cb(false, msg)
   end
-  S.run(server, "mkdir -p " .. dest, function(ok, _, err)
+  Ssh.run(server, "mkdir -p " .. dest, function(ok, _, err)
     if not ok then
       return fail(err)
     end
     if O.has("rsync") and not O.is_win then
       -- BatchMode: sem pedir senha/confirmação escondido em segundo plano
       -- (sem chave, falha na hora com a mensagem do ssh)
-      local base = S.ssh_base(server, { batch = true })
+      local base = Ssh.ssh_base(server, { batch = true })
       local target = table.remove(base)
       table.remove(base, 1)
       local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
@@ -1446,7 +1448,7 @@ function M.upload(d, server, cb)
     -- tar | ssh: o tar.exe já vem no Windows 10+; aqui o "cano" é feito em Lua
     local remote = ("cd %s && find . -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} + && tar -xzf -"):format(dest)
     local ssh = vim.system(
-      vim.list_extend(S.ssh_base(server, { batch = true }), { remote }),
+      vim.list_extend(Ssh.ssh_base(server, { batch = true }), { remote }),
       { stdin = true },
       vim.schedule_wrap(function(res)
         cb(res.code == 0, res.stderr)
@@ -1516,7 +1518,7 @@ end
 function M.public_hint(d, server, curl_rc)
   local p = d.publish or {}
   if p.mode == "ip" then
-    if S.is_private(server.host) then
+    if Dados.is_private(server.host) then
       return ("%s é IP de rede local: só abre nesta rede (para a internet use um VPS, Cloudflare Tunnel ou redirecionamento de porta no roteador)"):format(
         tostring(server.host)
       )
@@ -1583,7 +1585,7 @@ end
 
 --- Faz o deploy: envia o código (rsync) e reconstrói/reinicia
 function M.deploy(d)
-  local server = S.server_by_name(d.server)
+  local server = Dados.server_by_name(d.server)
   if not server then
     return notify("Servidor " .. d.server .. " não está mais na lista", vim.log.levels.ERROR)
   end
@@ -1624,7 +1626,7 @@ function M.deploy(d)
         notify(("Enviando %s para %s..."):format(d.name, server.name))
         M.upload(d, server, function(ok, err)
           if not ok then
-            local hint = S.ssh_error_hint(server, err)
+            local hint = Ssh.ssh_error_hint(server, err)
             return notify(
               "Falha ao enviar o código:\n"
                 .. vim.trim(tostring(err))
@@ -1647,7 +1649,7 @@ function M.deploy(d)
     })
   end
   -- testa o SSH antes: fora do ar, explica o motivo em vez de um erro seco do rsync
-  S.ensure_reachable(server, function(s)
+  Ssh.ensure_reachable(server, function(s)
     server = s
     if d.mode == "systemd" then
       go()
@@ -1681,7 +1683,7 @@ local function new_deploy(dir)
     if not name:match("^[a-z0-9][a-z0-9-]*$") then
       return notify("Nome inválido: use letras minúsculas, números e -", vim.log.levels.ERROR)
     end
-    S.pick_server(function(server)
+    Remotos.pick_server(function(server)
       select(
         {
           { "docker", "Container (recomendado): nada instalado no servidor além do Docker" },
@@ -1779,7 +1781,7 @@ end
 
 --- Remover uma app: só da lista, ou desligando no servidor também
 function M.remove(d, done)
-  local server = S.server_by_name(d.server)
+  local server = Dados.server_by_name(d.server)
   local p = d.publish or {}
   local proxied = p.mode == "dominio" or p.mode == "sslip" or p.mode == "cloudflare"
   local function forget()
@@ -1847,7 +1849,7 @@ end
 
 --- Menu de um deploy salvo
 function M.deploy_menu(d)
-  local server = S.server_by_name(d.server)
+  local server = Dados.server_by_name(d.server)
   if not server then
     -- sem servidor, logs/.env rodariam NESTE PC: só dá para tirar da lista
     return select(
@@ -1861,7 +1863,7 @@ function M.deploy_menu(d)
         {
           "Cadastrar um servidor chamado " .. d.server,
           function()
-            S.add_server()
+            Remotos.add_server()
           end,
         },
       },
@@ -1946,7 +1948,7 @@ function M.project()
   local dir = project_root()
   local found = vim.tbl_filter(function(d)
     return d.dir == dir
-  end, S.load().deploys)
+  end, Dados.load().deploys)
   if #found == 0 then
     return new_deploy(dir)
   end
@@ -2241,7 +2243,7 @@ function M.oci_create()
                                     vim.log.levels.WARN
                                   )
                                 end
-                                local data = S.load()
+                                local data = Dados.load()
                                 data.servers[#data.servers + 1] = {
                                   name = name,
                                   host = ip,
@@ -2250,7 +2252,7 @@ function M.oci_create()
                                   key = key:gsub("%.pub$", ""),
                                   oci = { instance = id, subnet = subnet.id },
                                 }
-                                S.save(data)
+                                Dados.save(data)
                                 notify(
                                   ("VPS %s pronta: %s (usuário %s). O SSH pode levar ~1 min para aceitar conexões."):format(
                                     name,
@@ -2259,7 +2261,7 @@ function M.oci_create()
                                   )
                                 )
                                 ask_yes("Abrir as portas 80/443 na Security List agora?", function()
-                                  M.oci_ports(S.server_by_name(name), { 80, 443 })
+                                  M.oci_ports(Dados.server_by_name(name), { 80, 443 })
                                 end)
                               end)
                             end)

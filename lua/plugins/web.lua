@@ -45,13 +45,13 @@ return {
           return { fg = Snacks.util.color("String") }
         end,
       })
-      -- monitor de servidores (lua/custom/servers.lua): "󰒍 2 fora" quando algo cai
+      -- monitor de servidores (lua/custom/servidores/monitor.lua): "󰒍 2 fora" quando algo cai
       table.insert(opts.sections.lualine_x, 1, {
         function()
-          return require("custom.servers").status()
+          return require("custom.servidores.monitor").status()
         end,
         cond = function()
-          return package.loaded["custom.servers"] ~= nil and require("custom.servers").status() ~= ""
+          return package.loaded["custom.servidores.monitor"] ~= nil and require("custom.servidores.monitor").status() ~= ""
         end,
         color = function()
           return { fg = Snacks.util.color("DiagnosticError") }

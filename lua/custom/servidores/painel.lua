@@ -10,7 +10,13 @@
 -- Os status são buscados em paralelo e a tela vai se completando sozinha.
 -- <CR> abre a ação do item; o rodapé mostra as outras teclas.
 ------------------------------------------------------------------
-local S = require("custom.servers")
+local Dados = require("custom.servidores.dados")
+local Servidores = require("custom.servidores")
+local Lista = require("custom.base.lista")
+local Monitor = require("custom.servidores.monitor")
+local Remotos = require("custom.servidores.remotos")
+local Ssh = require("custom.servidores.ssh")
+local Tuneis = require("custom.servidores.tuneis")
 local O = require("custom.base.os") -- Linux / macOS / Windows
 local M = {}
 
@@ -92,9 +98,9 @@ $D ps -a --format 'ALL {{.Names}}'
 
 --- estado que a tela desenha (vai sendo preenchido pelas coletas)
 local function new_state()
-  local data = S.load()
+  local data = Dados.load()
   return {
-    servers = S.servers(),
+    servers = Dados.servers(),
     deploys = data.deploys,
     tunnels = data.tunnels,
     checks = data.checks,
@@ -180,7 +186,7 @@ local function draw(st)
         icon, group, detail = WARN, "DiagnosticWarn", "SSH responde, mas sem chave (Enter → Copiar minha chave)"
       else
         -- o motivo (outra rede, porta fechada, DNS...) em vez de só "fora do ar"
-        icon, group, detail = OFF, "DiagnosticError", "fora do ar: " .. S.ssh_error_hint(s, r.err or "timed out")
+        icon, group, detail = OFF, "DiagnosticError", "fora do ar: " .. Ssh.ssh_error_hint(s, r.err or "timed out")
       end
     end
     local who = (s.user and (s.user .. "@") or "") .. (s.host or s.alias or "?")
@@ -197,7 +203,7 @@ local function draw(st)
     add("    nenhuma — abra um projeto e aperte w (ou <leader>kw) para publicar", nil, "Comment")
   end
   for _, d in ipairs(st.deploys) do
-    local server = S.server_by_name(d.server)
+    local server = Dados.server_by_name(d.server)
     local mode = (d.publish or {}).mode or "privado"
     local url = require("custom.deploy").url(d, server)
     if mode == "privado" then
@@ -310,11 +316,11 @@ local function draw(st)
 
   -- túneis e monitor
   title("TÚNEIS SSH E MONITOR")
-  if #st.tunnels == 0 and not next(S.active) then
+  if #st.tunnels == 0 and not next(Tuneis.active) then
     add("    nenhum túnel salvo (t = túneis)", nil, "Comment")
   end
   for _, t in ipairs(st.tunnels) do
-    local on = S.active[("%s:%d"):format(t.server, t["local"])] ~= nil
+    local on = Tuneis.active[("%s:%d"):format(t.server, t["local"])] ~= nil
     add(
       ("  %s %s localhost:%-6d → %s %s:%d"):format(
         on and ON or OFF,
@@ -329,15 +335,15 @@ local function draw(st)
     )
   end
   local down = 0
-  for _, r in pairs(S.results) do
+  for _, r in pairs(Monitor.results) do
     if not r.ok then
       down = down + 1
     end
   end
   add(
     ("  %s monitor %s · %d checagem(ns)%s"):format(
-      S.monitor_running() and ON or OFF,
-      S.monitor_running() and "ligado" or "desligado",
+      Monitor.monitor_running() and ON or OFF,
+      Monitor.monitor_running() and "ligado" or "desligado",
       #st.checks,
       down > 0 and (" · " .. down .. " fora") or ""
     ),
@@ -381,7 +387,7 @@ end
 local function collect(st, redraw)
   -- servidores: docker ps via ssh (BatchMode); se o ssh falhar, testa a porta
   for _, s in ipairs(st.servers) do
-    S.run(s, REMOTE_DOCKER, function(ok, out, err)
+    Ssh.run(s, REMOTE_DOCKER, function(ok, out, err)
       if ok then
         local r = { status = "on", running = {}, all = {} }
         for line in out:gmatch("[^\n]+") do
@@ -402,7 +408,7 @@ local function collect(st, redraw)
         st.srv[s.name] = { status = "off", running = {}, all = {}, err = err }
         return redraw()
       end
-      S.check(("%s:%s"):format(s.host, s.port or 22), function(port_ok)
+      Monitor.check(("%s:%s"):format(s.host, s.port or 22), function(port_ok)
         st.srv[s.name] = { status = port_ok and "nokey" or "off", running = {}, all = {}, err = err }
         redraw()
       end)
@@ -411,10 +417,10 @@ local function collect(st, redraw)
   -- apps: responde no endereço público?
   for _, d in ipairs(st.deploys) do
     local mode = (d.publish or {}).mode
-    local server = S.server_by_name(d.server)
+    local server = Dados.server_by_name(d.server)
     local url = require("custom.deploy").url(d, server)
     if server and mode ~= "privado" and url:match("^https?://") then
-      S.check(url, function(ok, detail)
+      Monitor.check(url, function(ok, detail)
         -- 4xx = a app respondeu (ex: API sem página em "/" dá 404): está no ar.
         -- 5xx continua fora (502 = o proxy está de pé, mas a app atrás dele não)
         local code = tonumber(tostring(detail):match("^HTTP (%d+)$"))
@@ -546,7 +552,7 @@ function M.open()
   local D = require("custom.deploy")
   require("custom.seguranca")
   local view, gen = nil, 0
-  view = S.view({
+  view = Lista.view({
     title = "Painel · servidores, apps e rede",
     every = 30,
     fit = true,
@@ -571,7 +577,7 @@ function M.open()
             return
           end
           if it.kind == "server" then
-            S.server_menu(it.server)
+            Remotos.server_menu(it.server)
           elseif it.kind == "app" then
             D.deploy_menu(it.deploy)
           elseif it.kind == "port" then
@@ -582,17 +588,17 @@ function M.open()
               D.explain("Rede local", HELP)
             end
           elseif it.kind == "tunnel" then
-            local on = S.active[("%s:%d"):format(it.tunnel.server, it.tunnel["local"])]
+            local on = Tuneis.active[("%s:%d"):format(it.tunnel.server, it.tunnel["local"])]
             if on then
-              S.tunnel_stop(it.tunnel)
+              Tuneis.tunnel_stop(it.tunnel)
             else
-              S.tunnel_start(it.tunnel)
+              Tuneis.tunnel_start(it.tunnel)
             end
             vim.defer_fn(v.refresh, 800)
           elseif it.kind == "security" then
             require("custom.seguranca").open()
           elseif it.kind == "monitor" then
-            S.monitor_toggle()
+            Monitor.monitor_toggle()
             vim.defer_fn(v.refresh, 300)
           end
         end,
@@ -632,7 +638,7 @@ function M.open()
         "d",
         function(it, v)
           if it and it.kind == "server" then
-            S.remove_server(it.server, v.refresh)
+            Remotos.remove_server(it.server, v.refresh)
           elseif it and it.kind == "app" then
             D.remove(it.deploy, v.refresh)
           else
@@ -644,7 +650,7 @@ function M.open()
       {
         "n",
         function()
-          S.add_server()
+          Remotos.add_server()
         end,
         "servidor",
       },
@@ -672,14 +678,14 @@ function M.open()
       {
         "t",
         function()
-          S.tunnels_view()
+          Tuneis.tunnels_view()
         end,
         "túneis",
       },
       {
         "m",
         function()
-          S.open()
+          Servidores.open()
         end,
         "menu",
       },

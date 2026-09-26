@@ -6,7 +6,7 @@ local function keys()
     keys[#keys + 1] = {
       key,
       function()
-        require("custom.servers").open(section)
+        require("custom.servidores").open(section)
       end,
       desc = desc,
     }
@@ -14,7 +14,7 @@ local function keys()
   keys[#keys + 1] = {
     "<leader>ks",
     function()
-      require("custom.painel").open()
+      require("custom.servidores.painel").open()
     end,
     desc = "Painel: servidores e apps",
   }
@@ -42,7 +42,7 @@ local function keys()
   keys[#keys + 1] = {
     "<leader>ko",
     function()
-      require("custom.servers").pick_server(require("custom.servers").run_command)
+      require("custom.servidores.remotos").pick_server(require("custom.servidores.remotos").run_command)
     end,
     desc = "Servidor: Executar comando",
   }

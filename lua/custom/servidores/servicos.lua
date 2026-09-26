@@ -1,0 +1,542 @@
+------------------------------------------------------------------
+-- SERVIDORES · SERVIÇOS: systemd, Docker e firewall (ufw), neste PC ou
+-- num servidor. macOS (launchd, firewall de apps) e Windows (Get-Service,
+-- Firewall do Windows) têm versões próprias no fim do arquivo.
+------------------------------------------------------------------
+local M = {}
+local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
+local Lista = require("custom.base.lista")
+local Ssh = require("custom.servidores.ssh")
+local notify = require("custom.base.ui").notifier("Servidores")
+---------------------------------------------------------------
+-- Serviços (systemd), Docker e firewall (ufw) — locais ou remotos
+---------------------------------------------------------------
+local function where(server)
+  return server and (" · " .. server.name) or " · local"
+end
+
+local function output_view(title, server, sh)
+  Lista.view({
+    title = title .. where(server),
+    render = function(set)
+      Ssh.run(server, sh, function(ok, out, err)
+        local lines = vim.split(vim.trim(out ~= "" and out or err), "\n")
+        set(vim.tbl_map(function(l)
+          return "  " .. l
+        end, ok and lines or vim.list_extend({ "erro:" }, lines)))
+      end)
+    end,
+  })
+end
+
+M.output_view = output_view
+
+local function sudo(server)
+  -- remoto como root dispensa sudo
+  return (server and server.user == "root") and "" or "sudo "
+end
+
+function M.services(server)
+  if not server and not O.is_linux then
+    return M.local_services_other()
+  end
+  Ssh.run(
+    server,
+    "systemctl list-units --type=service --state=running --no-legend --plain --no-pager",
+    function(ok, out, err)
+      if not ok then
+        return notify(err, vim.log.levels.ERROR)
+      end
+      local list = {}
+      for line in out:gmatch("[^\n]+") do
+        local unit, desc = line:match("^(%S+)%.service%s+%S+%s+%S+%s+%S+%s+(.*)$")
+        if unit then
+          list[#list + 1] = { unit = unit, desc = desc }
+        end
+      end
+      vim.ui.select(list, {
+        prompt = "Serviços rodando" .. where(server),
+        format_item = function(s)
+          return ("%-32s %s"):format(s.unit, s.desc)
+        end,
+      }, function(s)
+        if not s then
+          return
+        end
+        local actions = {
+          {
+            "Status",
+            function()
+              output_view("systemctl status " .. s.unit, server, "systemctl status --no-pager -n 30 " .. s.unit)
+            end,
+          },
+          {
+            "Logs ao vivo",
+            function()
+              Ssh.term(server, sudo(server) .. "journalctl -u " .. s.unit .. " -f -n 200", "logs " .. s.unit)
+            end,
+          },
+          {
+            "Reiniciar",
+            function()
+              Ssh.term(
+                server,
+                sudo(server) .. "systemctl restart " .. s.unit .. " && systemctl status --no-pager -n 5 " .. s.unit,
+                "restart " .. s.unit
+              )
+            end,
+          },
+          {
+            "Parar",
+            function()
+              Ssh.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
+            end,
+          },
+        }
+        vim.ui.select(actions, {
+          prompt = s.unit,
+          format_item = function(a)
+            return a[1]
+          end,
+        }, function(a)
+          if a then
+            a[2]()
+          end
+        end)
+      end)
+    end
+  )
+end
+
+function M.docker(server)
+  local format = "{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+  local function list_containers(cb)
+    if server then
+      return Ssh.run(server, "docker ps -a --format '" .. format .. "'", cb)
+    end
+    local ok = pcall(
+      vim.system,
+      { "docker", "ps", "-a", "--format", format },
+      { text = true },
+      vim.schedule_wrap(function(res)
+        cb(res.code == 0, res.stdout or "", res.stderr or "")
+      end)
+    )
+    if not ok then
+      cb(false, "", "docker não encontrado neste PC")
+    end
+  end
+  list_containers(function(ok, out, err)
+    if not ok then
+      if err:find("permission denied") then
+        err = err
+          .. "\n→ o usuário não está no grupo docker: menu do servidor → Preparar servidor"
+          .. " (ou no servidor: sudo usermod -aG docker $USER e entre de novo)"
+      end
+      return notify("docker: " .. err, vim.log.levels.ERROR)
+    end
+    local list = {}
+    for line in out:gmatch("[^\n]+") do
+      local f = vim.split(line, "\t")
+      list[#list + 1] = { name = f[1], image = f[2], status = f[3], ports = f[4] or "" }
+    end
+    if #list == 0 then
+      return notify("Nenhum container" .. where(server))
+    end
+    vim.ui.select(list, {
+      prompt = "Containers" .. where(server),
+      format_item = function(c)
+        return ("%-24s %-28s %-22s %s"):format(c.name, c.image, c.status, c.ports)
+      end,
+    }, function(c)
+      if not c then
+        return
+      end
+      local actions = {
+        {
+          "Logs ao vivo",
+          function()
+            Ssh.term(server, "docker logs -f --tail 200 " .. c.name, "logs " .. c.name)
+          end,
+        },
+        {
+          "Shell dentro do container",
+          function()
+            Ssh.term(
+              server,
+              "docker exec -it " .. c.name .. ' sh -c "command -v bash >/dev/null && exec bash || exec sh"',
+              "shell " .. c.name
+            )
+          end,
+        },
+        {
+          "Reiniciar",
+          function()
+            Ssh.term(
+              server,
+              "docker restart " .. c.name .. " && docker ps --filter name=" .. c.name,
+              "restart " .. c.name
+            )
+          end,
+        },
+        {
+          "Parar",
+          function()
+            Ssh.term(server, "docker stop " .. c.name, "stop " .. c.name)
+          end,
+        },
+        {
+          "Iniciar",
+          function()
+            Ssh.term(server, "docker start " .. c.name, "start " .. c.name)
+          end,
+        },
+        {
+          "Uso de CPU/memória",
+          function()
+            output_view("docker stats " .. c.name, server, "docker stats --no-stream " .. c.name)
+          end,
+        },
+      }
+      vim.ui.select(actions, {
+        prompt = c.name,
+        format_item = function(a)
+          return a[1]
+        end,
+      }, function(a)
+        if a then
+          a[2]()
+        end
+      end)
+    end)
+  end)
+end
+
+function M.firewall(server)
+  if not server and not O.is_linux then
+    return M.local_firewall_other()
+  end
+  local s = sudo(server)
+  local actions = {
+    {
+      "Ver regras",
+      function()
+        Ssh.term(server, s .. "ufw status verbose", "ufw status")
+      end,
+    },
+    {
+      "Liberar porta",
+      function()
+        vim.ui.input({ prompt = "Porta a liberar (ex: 8080/tcp, 443, 5432/tcp): " }, function(p)
+          if p and p:match("^%d+[/%a]*$") then
+            Ssh.term(server, s .. "ufw allow " .. p .. " && " .. s .. "ufw status", "ufw allow " .. p)
+          end
+        end)
+      end,
+    },
+    {
+      "Liberar porta só para um IP",
+      function()
+        vim.ui.input({ prompt = "IP de origem: " }, function(ip)
+          vim.ui.input({ prompt = "Porta: " }, function(p)
+            -- o IP vai para um comando de shell: só IPv4/IPv6 (com /máscara opcional)
+            if ip and ip:match("^[%x:.]+/?%d*$") and ip:find("[.:]") and p and p:match("^%d+$") then
+              Ssh.term(
+                server,
+                ("%sufw allow from %s to any port %s && %sufw status"):format(s, ip, p, s),
+                "ufw allow " .. p
+              )
+            end
+          end)
+        end)
+      end,
+    },
+    {
+      "Remover regra",
+      function()
+        Ssh.term(
+          server,
+          s .. "ufw status numbered && printf 'Número da regra: ' && read n && " .. s .. "ufw delete $n",
+          "ufw delete"
+        )
+      end,
+    },
+    {
+      "Ativar firewall",
+      function()
+        -- libera a porta SSH de verdade (não só a regra OpenSSH = 22): senão
+        -- um servidor com SSH em outra porta tranca você para fora
+        local port = server and tostring(server.port or 22) or "22"
+        Ssh.term(server, ("%sufw allow %s/tcp && %sufw enable && %sufw status"):format(s, port, s, s), "ufw enable")
+      end,
+    },
+  }
+  vim.ui.select(actions, {
+    prompt = "Firewall (ufw)" .. where(server),
+    format_item = function(a)
+      return a[1]
+    end,
+  }, function(a)
+    if a then
+      a[2]()
+    end
+  end)
+end
+
+--- escolhe uma ação de uma lista {rótulo, função}
+local function pick(actions, prompt)
+  vim.ui.select(actions, {
+    prompt = prompt,
+    format_item = function(a)
+      return a[1]
+    end,
+  }, function(a)
+    if a then
+      a[2]()
+    end
+  end)
+end
+
+local function ps(cmd)
+  return { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd }
+end
+
+--- Serviços deste PC no macOS (launchctl) e no Windows (Get-Service)
+function M.local_services_other()
+  if O.is_win then
+    local list_cmd =
+      ps("Get-Service | Where-Object Status -eq 'Running' | ForEach-Object { \"$($_.Name)`t$($_.DisplayName)\" }")
+    vim.system(
+      list_cmd,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        local list = {}
+        for line in (res.stdout or ""):gmatch("[^\r\n]+") do
+          local name, desc = line:match("^([^\t]+)\t(.*)$")
+          if name then
+            list[#list + 1] = { name = name, desc = desc }
+          end
+        end
+        vim.ui.select(list, {
+          prompt = "Serviços rodando · Windows",
+          format_item = function(x)
+            return ("%-32s %s"):format(x.name, x.desc)
+          end,
+        }, function(x)
+          if not x then
+            return
+          end
+          local n = x.name:gsub("'", "''")
+          pick({
+            {
+              "Status",
+              function()
+                Ssh.term(
+                  nil,
+                  ps(("Get-Service '%s' | Format-List *; Read-Host 'Enter para fechar'"):format(n)),
+                  "status " .. x.name
+                )
+              end,
+            },
+            {
+              "Eventos da última hora",
+              function()
+                Ssh.term(
+                  nil,
+                  ps(
+                    ("Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddHours(-1)} -ErrorAction SilentlyContinue | Where-Object Message -match '%s' | Select-Object -First 30 | Format-List TimeCreated,Message; Read-Host 'Enter para fechar'"):format(
+                      n
+                    )
+                  ),
+                  "eventos " .. x.name
+                )
+              end,
+            },
+            {
+              "Reiniciar (administrador)",
+              function()
+                Ssh.term(
+                  nil,
+                  O.script_cmd(
+                    ("Restart-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n),
+                    true
+                  ),
+                  "restart " .. x.name
+                )
+              end,
+            },
+            {
+              "Parar (administrador)",
+              function()
+                Ssh.term(
+                  nil,
+                  O.script_cmd(
+                    ("Stop-Service '%s'; Get-Service '%s'; Read-Host 'Enter para fechar'"):format(n, n),
+                    true
+                  ),
+                  "stop " .. x.name
+                )
+              end,
+            },
+          }, x.name)
+        end)
+      end)
+    )
+    return
+  end
+  -- macOS: agentes/daemons do launchd com processo rodando
+  vim.system(
+    { "launchctl", "list" },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      local list = {}
+      for line in (res.stdout or ""):gmatch("[^\n]+") do
+        local pid, status, label = line:match("^(%S+)%s+(%S+)%s+(%S+)$")
+        if pid and pid:match("^%d+$") then
+          list[#list + 1] = { label = label, pid = pid, status = status }
+        end
+      end
+      table.sort(list, function(a, b)
+        return a.label < b.label
+      end)
+      vim.ui.select(list, {
+        prompt = "Serviços rodando · macOS (launchd)",
+        format_item = function(x)
+          return ("%-48s pid %s"):format(x.label, x.pid)
+        end,
+      }, function(x)
+        if not x then
+          return
+        end
+        local q = O.quote(x.label)
+        pick({
+          {
+            "Status",
+            function()
+              Ssh.term(
+                nil,
+                "launchctl print gui/$(id -u)/" .. q .. " 2>/dev/null || launchctl print system/" .. q,
+                "status " .. x.label
+              )
+            end,
+          },
+          {
+            "Logs ao vivo",
+            function()
+              Ssh.term(
+                nil,
+                "log stream --style compact --predicate "
+                  .. O.quote('subsystem == "' .. x.label .. '" OR processIdentifier == ' .. x.pid),
+                "logs " .. x.label
+              )
+            end,
+          },
+          {
+            "Reiniciar",
+            function()
+              Ssh.term(
+                nil,
+                "launchctl kickstart -k gui/$(id -u)/" .. q .. " || sudo launchctl kickstart -k system/" .. q,
+                "restart " .. x.label
+              )
+            end,
+          },
+          {
+            "Parar",
+            function()
+              Ssh.term(nil, "launchctl stop " .. q .. " || sudo launchctl stop " .. q, "stop " .. x.label)
+            end,
+          },
+        }, x.label)
+      end)
+    end)
+  )
+end
+
+--- Firewall deste PC no Windows (Firewall do Windows) e no macOS (firewall de apps)
+function M.local_firewall_other()
+  if O.is_win then
+    return pick({
+      {
+        "Ver estado e regras de entrada ativas",
+        function()
+          Ssh.term(
+            nil,
+            ps(
+              "Get-NetFirewallProfile | Format-Table Name,Enabled; Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow | Select-Object -First 60 DisplayName,Profile | Format-Table -AutoSize; Read-Host 'Enter para fechar'"
+            ),
+            "firewall"
+          )
+        end,
+      },
+      {
+        "Liberar porta só para a rede local (administrador)",
+        function()
+          vim.ui.input({ prompt = "Porta TCP: " }, function(p)
+            if tonumber(p) then
+              local script = O.firewall_allow_lan(tonumber(p))
+              Ssh.term(nil, O.script_cmd(script, true), "liberar " .. p)
+            end
+          end)
+        end,
+      },
+      {
+        "Remover regras criadas pelo Neovim (administrador)",
+        function()
+          Ssh.term(
+            nil,
+            O.script_cmd(
+              "Get-NetFirewallRule -Name 'nvim-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Write-Host 'Regras nvim-* removidas'; Read-Host 'Enter para fechar'",
+              true
+            ),
+            "firewall"
+          )
+        end,
+      },
+      {
+        "Ativar o firewall (administrador)",
+        function()
+          Ssh.term(
+            nil,
+            O.script_cmd(
+              "Set-NetFirewallProfile -All -Enabled True; Get-NetFirewallProfile | Format-Table Name,Enabled; Read-Host 'Enter para fechar'",
+              true
+            ),
+            "firewall"
+          )
+        end,
+      },
+    }, "Firewall do Windows")
+  end
+  local fw = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+  pick({
+    {
+      "Ver estado e apps permitidos",
+      function()
+        Ssh.term(nil, fw .. " --getglobalstate; " .. fw .. " --getstealthmode; " .. fw .. " --listapps", "firewall")
+      end,
+    },
+    {
+      "Ativar o firewall",
+      function()
+        Ssh.term(nil, "sudo " .. fw .. " --setglobalstate on && " .. fw .. " --getglobalstate", "firewall")
+      end,
+    },
+    {
+      "Permitir um programa (caminho)",
+      function()
+        vim.ui.input({ prompt = "Caminho do programa (ex: /opt/homebrew/bin/node): ", completion = "file" }, function(p)
+          if p and p ~= "" then
+            Ssh.term(
+              nil,
+              ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)),
+              "firewall"
+            )
+          end
+        end)
+      end,
+    },
+  }, "Firewall do macOS (por aplicativo)")
+end
+
+return M
