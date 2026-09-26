@@ -17,11 +17,9 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local SEC = require("custom.seguranca")
-local O = require("custom.os") -- Linux / macOS / Windows
+local O = require("custom.base.os") -- Linux / macOS / Windows
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Compartilhar" })
-end
+local notify = require("custom.base.ui").notifier("Compartilhar")
 
 local mime = {
   html = "text/html; charset=utf-8",

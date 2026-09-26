@@ -9,4 +9,4 @@ vim.opt.clipboard = "unnamedplus"
 
 -- UI, queries do tree-sitter, Blade e comandos (:Template, :Snippets, :LiveServer...).
 -- Ver o motivo de não usar `init` de plugins no topo do arquivo.
-require("custom.setup")
+require("custom.base.setup")

@@ -37,12 +37,10 @@ local function read_json(path)
   return ok and data or nil
 end
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "CMake", id = "custom_cmake" })
-end
+local notify = require("custom.base.ui").notifier("CMake", { id = "custom_cmake" })
 
 local function jobs()
-  return require("custom.cores").jobs()
+  return require("custom.base.cores").jobs()
 end
 
 ---------------------------------------------------------------
@@ -752,7 +750,7 @@ M.info = with_root(function(root)
     "Tipo:       " .. (st.preset and (cache_value(root, "CMAKE_BUILD_TYPE") or "?") .. " (do preset)" or st.build_type),
     "Alvo:       " .. (st.target or "(nenhum escolhido)"),
     "Argumentos: " .. (st.args ~= "" and st.args or "(nenhum)"),
-    "Núcleos:    " .. require("custom.cores").describe(),
+    "Núcleos:    " .. require("custom.base.cores").describe(),
   }
   notify(table.concat(lines, "\n"))
 end)

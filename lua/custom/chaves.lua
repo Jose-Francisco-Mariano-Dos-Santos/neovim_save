@@ -17,12 +17,10 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local O = require("custom.os")
+local O = require("custom.base.os")
 local S = require("custom.servers")
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Chaves SSH" })
-end
+local notify = require("custom.base.ui").notifier("Chaves SSH")
 
 M.file = vim.fn.expand("~/.ssh/authorized_keys") -- trocável nos testes
 

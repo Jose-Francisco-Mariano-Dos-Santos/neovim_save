@@ -18,7 +18,7 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local O = require("custom.os") -- Linux / macOS / Windows
+local O = require("custom.base.os") -- Linux / macOS / Windows
 
 M.config = {
   ask_timeout = 120, -- segundos para responder antes de fechar sozinho
@@ -30,9 +30,7 @@ local HIGH, MED, LOW, OK = "✖", "▲", "●", "✔"
 M.icons = { alto = HIGH, medio = MED, baixo = LOW }
 local HL = { alto = "DiagnosticError", medio = "DiagnosticWarn", baixo = "DiagnosticInfo" }
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Segurança" })
-end
+local notify = require("custom.base.ui").notifier("Segurança")
 
 local state_file = vim.fn.stdpath("state") .. "/seguranca.json"
 

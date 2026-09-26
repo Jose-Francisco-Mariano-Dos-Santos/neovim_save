@@ -25,7 +25,7 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local O = require("custom.os") -- diferenças entre Linux, macOS e Windows
+local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
 
 M.config = {
   file = vim.fn.stdpath("data") .. "/servers.json",
@@ -37,9 +37,7 @@ function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", M.config, opts or {})
 end
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Servidores" })
-end
+local notify = require("custom.base.ui").notifier("Servidores")
 
 ---------------------------------------------------------------
 -- Dados (servers.json)

@@ -39,7 +39,7 @@ end
 
 -- Comando de shell em segundo plano (não trava o editor): cb(ok, saída)
 local function run_bg(cmd, cb)
-  vim.system(require("custom.os").shell(cmd), { text = true }, function(res)
+  vim.system(require("custom.base.os").shell(cmd), { text = true }, function(res)
     vim.schedule(function()
       cb(res.code == 0, res.stdout or "")
     end)
@@ -101,7 +101,7 @@ local dependency_checkers = {
     end)
   end,
   pip = function(name, done)
-    run_bg(require("custom.os").python() .. " -m pip show " .. vim.fn.shellescape(name), function(ok)
+    run_bg(require("custom.base.os").python() .. " -m pip show " .. vim.fn.shellescape(name), function(ok)
       done(ok, "pacote pip '" .. name .. "' " .. (ok and "instalado" or "NÃO instalado"))
     end)
   end,
@@ -172,7 +172,7 @@ local function compress_zip()
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  local O = require("custom.os")
+  local O = require("custom.base.os")
   if vim.fn.executable("zip") == 1 then
     run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
   elseif not O.is_linux then
@@ -206,7 +206,7 @@ local function decompress()
   local base = vim.fn.fnamemodify(src, ":t")
 
   if base:match("%.zip$") then
-    local O = require("custom.os")
+    local O = require("custom.base.os")
     if vim.fn.executable("unzip") == 1 then
       run_async({ "unzip", "-o", base }, dir, "Descompactar: " .. base)
     elseif O.is_linux then

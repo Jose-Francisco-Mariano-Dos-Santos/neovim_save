@@ -46,7 +46,7 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 ---
 
 ## 1. Instalação numa máquina nova
-Funciona em **Linux, macOS e Windows**. As diferenças entre os sistemas ficam num único arquivo, `lua/custom/os.lua`, e o que muda para você está na [tabela de suporte](#17-o-que-funciona-em-cada-sistema).
+Funciona em **Linux, macOS e Windows**. As diferenças entre os sistemas ficam num único arquivo, `lua/custom/base/os.lua`, e o que muda para você está na [tabela de suporte](#17-o-que-funciona-em-cada-sistema).
 
 ### 1.1 Neovim
 É preciso o **Neovim 0.11 ou mais novo**; a config foi feita no 0.12.
@@ -1204,7 +1204,7 @@ Tempos desta máquina (2 núcleos), medidos pelo lazy.nvim: tempo até a tela ap
 | arquivo `.css` | ~0.40s + ~0.16s | ~0.39s + ~0.09s |
 
 **O que foi feito:**
-- **Consultas do tree-sitter compiladas só no primeiro uso.** O LazyVim compilava indentação, dobras e textobjects só para saber se existiam, o que travava ~0.5s depois de abrir C++/TSX (`lua/custom/setup.lua`).
+- **Consultas do tree-sitter compiladas só no primeiro uso.** O LazyVim compilava indentação, dobras e textobjects só para saber se existiam, o que travava ~0.5s depois de abrir C++/TSX (`lua/custom/base/setup.lua`).
 - **Consultas mais leves:** cores de C++ sem os padrões `a::b::c()` aninhados, e injeções enxutas para C++ e JS/TS (`ts/*.scm`).
 - **Todos os plugins próprios são lazy:** carregam por atalho, comando ou tipo de arquivo, e os módulos de `lua/custom/` só são lidos quando usados.
 - **Nada de chamadas bloqueantes:** comandos externos rodam em segundo plano, e a busca tem limite de tempo.
@@ -1241,7 +1241,7 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | Quero… | Onde |
 |---|---|
 | Reativar um plugin desligado | apagar a linha em `lua/plugins/disable.lua` |
-| Voltar as cores completas do C++ | apagar a chamada `slim_cpp_highlights()` em `lua/custom/setup.lua` |
+| Voltar as cores completas do C++ | apagar a chamada `slim_cpp_highlights()` em `lua/custom/base/setup.lua` |
 | Voltar as consultas do tree-sitter originais | apagar o bloco "Tree-sitter: queries de injeção enxutas" em `setup.lua` |
 | Voltar a checagem de consultas do LazyVim | apagar o bloco "existe a query X? sem compilar" em `setup.lua` |
 | Fundo sólido no tema | `transparent = false` em `lua/plugins/ui.lua` |
@@ -1252,7 +1252,7 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | Tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |
 | Contador de busca no canto (padrão do noice) | apagar `lua/plugins/noice.lua` e a linha `require("custom.searchcount").setup()` em `setup.lua` |
 | Religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
-| Núcleos do clangd/CMake | `lua/custom/cores.lua` |
+| Núcleos do clangd/CMake | `lua/custom/base/cores.lua` |
 | Autor/e-mail dos templates | criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
 
 ---
@@ -1291,7 +1291,7 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 ├── lua/
 │   ├── config/
 │   │   ├── lazy.lua             bootstrap, linguagens condicionais, desempenho
-│   │   ├── options.lua          clipboard + chama custom/setup.lua
+│   │   ├── options.lua          clipboard + chama custom/base/setup.lua
 │   │   ├── keymaps.lua          (vazio; atalhos ficam nas specs)
 │   │   └── autocmds.lua         (vazio)
 │   ├── plugins/                 QUAIS plugins e QUAIS atalhos

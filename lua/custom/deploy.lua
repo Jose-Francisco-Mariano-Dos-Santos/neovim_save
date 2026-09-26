@@ -25,11 +25,9 @@ local S = require("custom.servers")
 local M = {}
 local api = vim.api
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Deploy" })
-end
+local notify = require("custom.base.ui").notifier("Deploy")
 
-local O = require("custom.os") -- Linux / macOS / Windows
+local O = require("custom.base.os") -- Linux / macOS / Windows
 
 --- aspas POSIX para o que roda no SERVIDOR (sempre bash, qualquer que seja o seu PC)
 local function sh(s)
@@ -40,66 +38,8 @@ local function where(server)
   return server and (" · " .. server.name) or ""
 end
 
---- pergunta sim/não (vim.ui.select, com o snacks fica igual aos outros menus)
-local function ask_yes(prompt, cb, default_no)
-  local opts = default_no and { "Não", "Sim" } or { "Sim", "Não" }
-  vim.ui.select(opts, { prompt = prompt }, function(choice)
-    if choice == "Sim" then
-      cb()
-    end
-  end)
-end
-
-local function input(prompt, default, cb)
-  vim.ui.input({ prompt = prompt, default = default }, function(v)
-    if v ~= nil then
-      cb(vim.trim(v))
-    end
-  end)
-end
-
-local function select(items, prompt, format, cb)
-  vim.ui.select(items, { prompt = prompt, format_item = format }, function(item)
-    if item then
-      cb(item)
-    end
-  end)
-end
-
----------------------------------------------------------------
--- Janelas: prévia editável e explicação
----------------------------------------------------------------
-local function float(title, lines, ft, footer)
-  local buf = api.nvim_create_buf(false, true)
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].filetype = ft
-  vim.bo[buf].bufhidden = "wipe"
-  local width = math.min(math.max(70, math.floor(vim.o.columns * 0.75)), vim.o.columns - 4)
-  local height = math.min(math.max(10, #lines + 1), vim.o.lines - 6)
-  local win = api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = height,
-    row = math.floor((vim.o.lines - height) / 2) - 1,
-    col = math.floor((vim.o.columns - width) / 2),
-    border = "rounded",
-    title = " " .. title .. " ",
-    title_pos = "center",
-    footer = footer,
-    footer_pos = "center",
-    style = "minimal",
-  })
-  vim.wo[win].wrap = true
-  vim.wo[win].cursorline = true
-  local function close()
-    if api.nvim_win_is_valid(win) then
-      api.nvim_win_close(win, true)
-    end
-  end
-  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true })
-  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true })
-  return buf, close
-end
+local ui = require("custom.base.ui")
+local ask_yes, input, select, float = ui.ask_yes, ui.input, ui.select, ui.float
 
 --- Mostra `script` antes de rodar. O texto pode ser editado; <CR> executa o
 --- que estiver no buffer, q cancela.

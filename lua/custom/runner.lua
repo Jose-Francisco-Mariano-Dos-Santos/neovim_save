@@ -22,7 +22,7 @@ local function read(path)
   return s
 end
 
-local O = require("custom.os") -- Linux / macOS / Windows
+local O = require("custom.base.os") -- Linux / macOS / Windows
 
 --- ./mvnw e ./gradlew (no Windows: mvnw.cmd / gradlew.bat, sem "./")
 local function wrapper(root, script, fallback)

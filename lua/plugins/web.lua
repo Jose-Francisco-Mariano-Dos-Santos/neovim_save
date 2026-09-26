@@ -254,7 +254,7 @@ return {
     end,
   },
 
-  -- Laravel: parser Blade, só com PHP instalado (filetype em custom/setup.lua).
+  -- Laravel: parser Blade, só com PHP instalado (filetype em custom/base/setup.lua).
   -- Artisan fica em <leader>rs (tarefas).
   {
     "nvim-treesitter/nvim-treesitter",

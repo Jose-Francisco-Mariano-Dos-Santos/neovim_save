@@ -11,14 +11,12 @@
 -- <CR> abre a ação do item; o rodapé mostra as outras teclas.
 ------------------------------------------------------------------
 local S = require("custom.servers")
-local O = require("custom.os") -- Linux / macOS / Windows
+local O = require("custom.base.os") -- Linux / macOS / Windows
 local M = {}
 
 local ON, OFF, WARN, WAIT, PRIV = "●", "○", "◐", "…", "◌"
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Painel" })
-end
+local notify = require("custom.base.ui").notifier("Painel")
 
 --- texto com largura fixa (conta acentos/ícones pela largura na tela)
 local function fit(s, w)

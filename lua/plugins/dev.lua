@@ -220,11 +220,11 @@ return {
   },
 
   -- C++: clangd com mais informação útil (o extra lang.clangd já configura o resto).
-  -- -j = núcleos detectados (custom/cores.lua); avisa quantos na 1ª vez que o clangd sobe.
+  -- -j = núcleos detectados (custom/base/cores.lua); avisa quantos na 1ª vez que o clangd sobe.
   {
     "neovim/nvim-lspconfig",
     opts = function(_, opts)
-      local cores = require("custom.cores")
+      local cores = require("custom.base.cores")
       opts.servers = opts.servers or {}
       opts.servers.clangd = opts.servers.clangd or {}
       opts.servers.clangd.cmd = {
