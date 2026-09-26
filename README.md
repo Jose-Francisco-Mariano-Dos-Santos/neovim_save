@@ -696,7 +696,7 @@ Nos YAML de `k8s/`, `kube/`, `manifests/` e `deploy/`, o yamlls valida com o sch
 ---
 
 ## 18. Servidores e rede
-Arquivo: `lua/custom/servers.lua`. Comando: `:Servers [seção]`.
+Arquivos: `lua/custom/servidores/` (índice no topo de `init.lua`; mapa em [ARQUITETURA.md](ARQUITETURA.md)). Comando: `:Servers [seção]`.
 
 No which-key, os atalhos de `<leader>k` aparecem **agrupados por assunto** pelo prefixo do nome: **Este PC:**, **K8s:**, **Monitor:**, **Painel:**, **Publicar:** e **Servidor:**.
 
@@ -960,7 +960,7 @@ No Windows, as ações que exigem administrador abrem uma janela do PowerShell e
 ---
 
 ## 19. Preparar servidor, containers, deploy e publicação
-Arquivo: `lua/custom/deploy.lua`.
+Arquivos: `lua/custom/servidores/publicar/` (`init.lua` publicar, `preparar.lua`, `stack.lua`, `oracle.lua`) e `servidores/executar.lua` (prévia + terminal).
 
 **A ideia:**
 - **No servidor fica só o essencial:** segurança e Docker.
@@ -1283,55 +1283,38 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 
 ## 26. Mapa de pastas do repositório
 
+O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções para código novo estão em **[ARQUITETURA.md](ARQUITETURA.md)**. Resumo:
+
 ```text
 ~/.config/nvim
 ├── init.lua                     só chama lua/config/lazy.lua
-├── lazyvim.json                 extras do LazyVim sempre ligados (:LazyExtras)
-├── lazy-lock.json               versões exatas dos plugins
+├── lazyvim.json / lazy-lock.json  extras do LazyVim / versões exatas dos plugins
+├── ARQUITETURA.md               onde fica cada coisa + convenções
 ├── lua/
-│   ├── config/
-│   │   ├── lazy.lua             bootstrap, linguagens condicionais, desempenho
-│   │   ├── options.lua          clipboard + chama custom/base/setup.lua
-│   │   ├── keymaps.lua          (vazio; atalhos ficam nas specs)
-│   │   └── autocmds.lua         (vazio)
-│   ├── plugins/                 QUAIS plugins e QUAIS atalhos
-│   │   ├── ui.lua               which-key, dashboard, tema, barra de status
-│   │   ├── disable.lua          plugins desligados
-│   │   ├── editor.lua           substitutos (diagnósticos, buscar/substituir)
-│   │   ├── dev.lua              runner, clangd, Java/Spring, Kubernetes, servidores
-│   │   ├── cmake.lua            atalhos do CMake
-│   │   ├── web.lua              live server, emmet, autotag, debug no navegador, cores
-│   │   ├── refactor.lua         refatoração
-│   │   ├── ai.lua               pedidos prontos do Claude
-│   │   ├── interactive_templates.lua  templates, snippets, úteis
-│   │   └── noice.lua            esconde o contador de busca padrão
+│   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
+│   ├── plugins/                 QUAIS plugins e QUAIS atalhos (um arquivo por área)
+│   │   ├── ui.lua  editor.lua  disable.lua  noice.lua  refactor.lua  ai.lua
+│   │   ├── codigo.lua           runner, GoogleTest, clangd        cmake.lua   CMake
+│   │   ├── java.lua             Java/Spring                        cloud.lua   Kubernetes/Docker
+│   │   ├── servidores.lua       <leader>k*                         web.lua     live server, emmet, HTTP
+│   │   └── projetos.lua         templates, snippets, úteis
 │   └── custom/                  a LÓGICA (carregada só quando usada)
-│       ├── setup.lua            comandos (:Template, :Servers...), otimizações do tree-sitter
-│       ├── runner.lua           executar/compilar/testar
-│       ├── cmake.lua            CMake sem plugin
-│       ├── cpp.lua              implementar no .cpp
-│       ├── cores.lua            núcleos de CPU
-│       ├── templates.lua        motor de templates
-│       ├── snippets.lua         criar/listar snippets
-│       ├── uteis.lua            comandos, dependências, zip/scp
-│       ├── liveserver.lua       live server em Lua
-│       ├── browser.lua          apoio ao debug no navegador
-│       ├── requests.lua         coleção .http e geração pelas rotas
-│       ├── ai.lua               pedidos ao Claude Code
-│       ├── os.lua               diferenças entre Linux, macOS e Windows (portas, shell, SSH, firewall)
-│       ├── servers.lua          portas, rede, SSH, monitor, túneis, serviços
-│       ├── painel.lua           Painel: servidores, apps, containers e rede (<leader>ks)
-│       ├── seguranca.lua        o que o PC expõe, prazos, vigia, SSH deste PC
-│       ├── compartilhar.lua     pasta só leitura / app, na rede local ou internet
-│       ├── deploy.lua           preparar servidor, stack, deploy, Oracle
-│       ├── devcheck.lua         dependências do sistema
-│       ├── dashboard.lua        tela inicial
-│       ├── wk_labels.lua        rótulos do which-key
-│       └── searchcount.lua      contador de busca flutuante
+│       ├── base/                os (Linux/macOS/Windows), ui (perguntas/avisos), lista (telas), setup, cores
+│       ├── interface/           dashboard, wk_labels, searchcount
+│       ├── codigo/              runner, cmake, cpp, ai
+│       ├── projetos/            templates, snippets, uteis
+│       ├── web/                 liveserver, browser, requests
+│       ├── devcheck.lua         dependências do sistema (script avulso)
+│       └── servidores/          ACESSO REMOTO
+│           ├── init.lua  dados  ssh  executar  rede  monitor  tuneis  servicos  remotos  painel
+│           ├── este_pc/         outros aparelhos entrando neste PC (SSH, chaves)
+│           ├── seguranca/       o que este PC expõe, prazos, vigia
+│           ├── compartilhar/    pasta/app deste PC por IP:porta ou link
+│           └── publicar/        preparar servidor, containers, deploy, Oracle
 ├── templates/<categoria>/       templates de arquivo e de projeto (.tree)
 ├── snippets/<filetype>.json     snippets (formato VS Code)
 ├── ts/                          consultas enxutas do tree-sitter (desempenho)
-├── tests/run.lua                testes sem plugins (rodam no CI nos três sistemas)
+├── tests/                       run.lua + um arquivo por área; vps.sh = servidor de teste
 ├── .github/workflows/           CI: Linux, macOS e Windows
 └── queries/go/                  consulta para o print-debug da refatoração em Go
 ```
@@ -1382,29 +1365,47 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:DevCheck`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
-- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|seguranca|compartilhar|ssh-local]`
+- `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|ocultos|seguranca|compartilhar|ssh-local|chaves]`
 - `:Kubectl`, `:Kubectx`, `:Kubens`
 
 ---
 
 ## 28. Testes e CI
-**Arquivos:** `tests/run.lua` e `.github/workflows/portabilidade.yml`.
+**Arquivos:** `tests/run.lua` (roda tudo), `tests/<área>.lua` (um por área, na mesma divisão de `lua/custom/`), `tests/helpers.lua` e `.github/workflows/portabilidade.yml`.
 
 **Rodar os testes na sua máquina** (qualquer sistema, sem plugins):
 ```bash
-nvim --headless -u NONE -l tests/run.lua
+nvim --headless -u NONE -l tests/run.lua              # tudo
+nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 ```
 O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro (código 1).
 
 **O que é testado** (no sistema de verdade, não simulado):
-- **Módulos:** todos os de `lua/custom/` carregam sem erro.
-- **Leitura de portas:** com saídas gravadas de `ss` (Linux), `lsof` (macOS) e `netstat` em português (Windows).
-- **Portas no sistema real:** o teste abre uma porta e confere se o leitor daquele sistema a encontra.
-- **Sistema local:** código aleatório, interfaces de rede, idade de processos, shell (`sh`/`cmd`), scripts (`bash`/PowerShell) e status do SSH deste PC.
+- **Módulos e referências:** todos os de `lua/custom/` carregam, e todo `require`/atalho aponta para um arquivo e uma função que existem. Isso pega nome antigo esquecido ao mover arquivos.
+- **Erros simples de quem usa:** cada ferramenta é rodada com as respostas que uma pessoa daria, inclusive erradas:
+  - `Esc` no meio;
+  - campo vazio;
+  - porta "abc" ou 70000;
+  - endereço com espaço;
+  - nome repetido;
+  - pasta que não existe;
+  - arquivo que já existe.
+
+  O esperado é explicar e perguntar de novo, sem salvar nada pela metade nem sobrescrever sem perguntar.
+- **Leitura de portas:** com saídas gravadas de `ss` (Linux), `lsof` (macOS) e `netstat` em português (Windows), e com uma porta aberta de verdade.
+- **Sistema local:** código aleatório, interfaces de rede, idade de processos, shell (`sh`/`cmd`), scripts (`bash`/PowerShell), status do SSH deste PC, `bash -n` nos scripts de ligar/desligar o SSH.
+- **Receber chave SSH por curl:** código errado → 404, chave quebrada → 400 com o motivo, chave boa → confirmada.
 - **Compartilhar pasta:** o servidor é atacado com `..`, `%2e%2e`, `..\`, `C:\`, `.env`, `.git` e links simbólicos para fora; todos precisam dar 404.
-- **Geração:** templates de projeto e stack de containers (compose + Caddy).
-- **Servidores:** separação de `IP:porta`/`http://`/`usuario@` no cadastro, IP de rede local, remover servidor (leva apps e túneis), ocultar host do `~/.ssh/config` e os scripts de desligar app (container, systemd, porta pública).
+- **Geração:** templates de projeto, stack de containers (compose + Caddy), compilar e rodar um `.c`, configurar com `cmake` o projeto do template.
+- **Servidores:** cadastro (`IP:porta`, `http://`, `usuario@`), monitor e a barra "󰒍 1 fora", remover servidor, prazos da segurança.
 - **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
+
+**Servidor de teste (Docker):** `bash tests/vps.sh` sobe um container com sshd e Docker e roda `tests/remoto.lua` contra ele:
+- SSH: entrar, root recusado, porta errada;
+- túneis;
+- **deploy de ponta a ponta:** site estático por IP:porta, conferido deste PC, e depois desligado.
+
+Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar` apaga o container.
 
 **Teste do celular (Termux):** `tests/termux-servidor.sh` testa o que só dá para ver de outro aparelho: mesma rede, porta SSH aberta, login com a chave do celular, sites por IP:porta (e, se não abrirem, se o problema é a app ou o firewall) e um túnel SSH. Só lê, não muda nada no servidor.
 ```bash

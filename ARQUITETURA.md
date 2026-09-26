@@ -1,0 +1,94 @@
+# Arquitetura: onde fica cada coisa
+
+Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta = uma área; um arquivo = uma funcionalidade**. Em pastas com `init.lua`, o topo desse arquivo lista as partes da pasta.
+
+- `lua/plugins/`: **quais** plugins e **quais atalhos**. Só descreve o que existe.
+- `lua/custom/`: **a lógica**. Cada módulo só é carregado (`require`) quando um atalho ou comando dele é usado.
+
+## Quero mexer em…
+
+| Assunto | Arquivo |
+|---|---|
+| Diferenças Linux / macOS / Windows (portas, shell, IP, firewall) | `lua/custom/base/os.lua` |
+| Avisos, perguntas, porta/valor validado, janela flutuante | `lua/custom/base/ui.lua` |
+| Janela de lista com teclas (painel, segurança, portas, chaves…) | `lua/custom/base/lista.lua` |
+| Comandos `:Template`, `:Servers`, `:DevCheck`…; otimizações do tree-sitter | `lua/custom/base/setup.lua` |
+| Núcleos de CPU (clangd, CMake) | `lua/custom/base/cores.lua` |
+| Tela inicial / rótulos do which-key / contador de busca | `lua/custom/interface/{dashboard,wk_labels,searchcount}.lua` |
+| Executar / compilar / testar (`<leader>r`) | `lua/custom/codigo/runner.lua` |
+| CMake (`<leader>m`) | `lua/custom/codigo/cmake.lua` |
+| Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
+| Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
+| Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` |
+| Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
+| Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
+| Live Server / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
+| Instalar dependências do sistema | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`) |
+
+### Servidores e acesso remoto: `lua/custom/servidores/`
+
+| Assunto | Arquivo |
+|---|---|
+| Menu `:Servers` e índice da pasta | `init.lua` |
+| `servers.json`: lista de servidores, checagens, túneis, apps; exportar/importar | `dados.lua` |
+| Montar o `ssh`, rodar no servidor, testar a conexão, explicar a falha | `ssh.lua` |
+| Prévia editável de script + terminal que avisa ao terminar | `executar.lua` |
+| Portas (deste PC ou do servidor) e rede local | `rede.lua` |
+| Checagens, monitor, aviso "󰒍 2 fora" na barra | `monitor.lua` |
+| Túneis SSH | `tuneis.lua` |
+| systemd, Docker, firewall | `servicos.lua` |
+| Cadastrar/remover servidor, menu do servidor, executar comando | `remotos.lua` |
+| Painel `<leader>ks` | `painel.lua` |
+| **Outros aparelhos entrando NESTE PC** por SSH (`<leader>kh`) | `este_pc/init.lua` |
+| ↳ receber a chave por curl e conferir | `este_pc/receber_chave.lua` |
+| ↳ chaves autorizadas (`<leader>kA`) | `este_pc/chaves.lua` |
+| ↳ servidor SSH em cada sistema (scripts) | `este_pc/sistema.lua` |
+| **O que este PC expõe** (`<leader>kz`) | `seguranca/init.lua` |
+| ↳ o que o Neovim abriu, com prazo | `seguranca/registro.lua` |
+| ↳ o que está aberto por fora | `seguranca/varredura.lua` |
+| ↳ avisos em segundo plano | `seguranca/vigia.lua` |
+| **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
+| ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,cloudflare}.lua` |
+| **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
+| ↳ preparar servidor / containers / Oracle Cloud | `publicar/{preparar,stack,oracle}.lua` |
+| ↳ dados de stack/deploy | `publicar/comum.lua` |
+
+## Atalhos → onde estão definidos
+
+| Atalhos | Arquivo |
+|---|---|
+| `<leader>r*` (runner), GoogleTest, clangd | `lua/plugins/codigo.lua` |
+| `<leader>m*` | `lua/plugins/cmake.lua` |
+| `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
+| `<leader>k*` (servidores) | `lua/plugins/servidores.lua` |
+| `<leader>kk/ka/kd/kc/kD/kK` (Kubernetes/Docker) | `lua/plugins/cloud.lua` |
+| `<leader>T*`, `<leader>U*` | `lua/plugins/projetos.lua` |
+| `<leader>W*`, `<leader>R*` | `lua/plugins/web.lua` |
+
+## Convenções (para o código novo seguir)
+
+1. **Require explícito do arquivo dono.** Escreva `require("custom.servidores.tuneis").tunnel_start(...)`. Não existe módulo que "junta tudo". Quando dois arquivos precisam um do outro, o `require` fica **dentro da função**, para evitar ciclo.
+2. **Nomes dos módulos** no começo do arquivo, em maiúscula: `Dados`, `Ssh`, `Tuneis`, `Registro`, `Exec`, `O` (sistema), `ui`.
+3. **Perguntas à pessoa** passam por `base/ui.lua`:
+   - `ui.input_port` para portas;
+   - `ui.input_valid(prompt, padrão, check, cb, {completion=})` para o resto.
+
+   O valor errado **não encerra o fluxo**: aparece um aviso com o motivo, e a caixa pergunta de novo com o que foi digitado e `✗ motivo` no título. `Esc` sempre cancela sem salvar nada pela metade.
+4. **Script que muda um servidor ou este PC** vai por `Exec.confirm_run`: prévia editável, depois terminal. Nada roda sem a pessoa ver antes.
+5. **Telas de lista** usam `base/lista.lua`, que corta linhas longas com "…" e mantém a mesma margem dos dois lados.
+6. **Nada é sobrescrito sem perguntar**: templates, compactar, descompactar, apps com o mesmo nome no mesmo servidor.
+7. **Mensagens de erro dizem o que fazer** (`:DevCheck`, qual menu, qual tecla), não só o erro técnico.
+
+## Testes
+
+```bash
+nvim --headless -u NONE -l tests/run.lua              # tudo (também roda no CI: Linux, macOS, Windows)
+nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
+bash tests/vps.sh                                     # remoto de verdade: container com sshd + Docker
+bash tests/vps.sh parar                               # apaga o container
+```
+
+- `tests/<área>.lua`: um arquivo por área, na mesma divisão de `lua/custom/`.
+- `tests/helpers.lua`: `H.user({respostas}, fn)` simula a pessoa respondendo às perguntas (`H.ESC` = apertou Esc) e devolve os avisos mostrados. `H.with_data` usa um `servers.json` temporário.
+- `tests/base.lua` confere que **toda referência a `lua/custom`** existe: `require`, `require(...).f`, `call("custom.x", "f")` e `X.f`. Isso pega nome antigo esquecido ao mover ou dividir arquivos.
+- `tests/remoto.lua` só roda via `tests/vps.sh`: SSH, túneis e um **deploy de ponta a ponta** (site estático por IP:porta).
