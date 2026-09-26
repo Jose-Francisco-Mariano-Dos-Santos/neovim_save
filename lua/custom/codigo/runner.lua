@@ -83,18 +83,18 @@ M.projects = {
   {
     name = "cmake",
     markers = { "CMakeLists.txt" },
-    -- configura/compila/roda sem plugin (lua/custom/cmake.lua; alvo em <leader>ms)
+    -- configura/compila/roda sem plugin (lua/custom/codigo/cmake.lua; alvo em <leader>ms)
     run = function()
-      return ":lua require('custom.cmake').run()"
+      return ":lua require('custom.codigo.cmake').run()"
     end,
     build = function()
-      return ":lua require('custom.cmake').build()"
+      return ":lua require('custom.codigo.cmake').build()"
     end,
     test = function()
-      return ":lua require('custom.cmake').test()"
+      return ":lua require('custom.codigo.cmake').test()"
     end,
     tasks = function(root)
-      return require("custom.cmake").tasks(root)
+      return require("custom.codigo.cmake").tasks(root)
     end,
   },
   {

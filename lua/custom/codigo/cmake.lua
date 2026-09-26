@@ -578,7 +578,7 @@ end)
 
 M.build = with_root(function(root)
   M.ensure(root, false, function()
-    require("custom.runner").exec(build_cmd(root), root)
+    require("custom.codigo.runner").exec(build_cmd(root), root)
   end)
 end)
 
@@ -591,7 +591,7 @@ M.run = with_root(function(root)
         .. " && "
         .. esc(rel and ("./" .. rel) or t.path)
         .. (args ~= "" and (" " .. args) or "")
-      require("custom.runner").exec(cmd, root)
+      require("custom.codigo.runner").exec(cmd, root)
     end)
   end)
 end)
@@ -604,7 +604,7 @@ M.test = with_root(function(root)
       jobs(),
       config_flag(root, "-C")
     )
-    require("custom.runner").exec(cmd, root)
+    require("custom.codigo.runner").exec(cmd, root)
   end)
 end)
 
@@ -612,7 +612,7 @@ M.clean = with_root(function(root)
   if not exists(M.build_dir(root) .. "/CMakeCache.txt") then
     return notify("Nada para limpar (projeto não configurado)")
   end
-  require("custom.runner").exec(build_cmd(root, "clean"), root)
+  require("custom.codigo.runner").exec(build_cmd(root, "clean"), root)
 end)
 
 M.debug = with_root(function(root)

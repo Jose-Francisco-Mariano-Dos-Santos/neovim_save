@@ -899,8 +899,8 @@ function M.open()
         lows[#lows + 1] =
           { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
       end
-      if package.loaded["custom.liveserver"] and require("custom.liveserver").port then
-        lows[#lows + 1] = { label = "Live Server", url = ("localhost:%d"):format(require("custom.liveserver").port) }
+      if package.loaded["custom.web.liveserver"] and require("custom.web.liveserver").port then
+        lows[#lows + 1] = { label = "Live Server", url = ("localhost:%d"):format(require("custom.web.liveserver").port) }
       end
 
       local function draw(scan)

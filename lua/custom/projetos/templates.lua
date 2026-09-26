@@ -30,7 +30,7 @@
 --     ?bin:git                   verifica dependência (bin/npm/pip/cargo/apt/plugin)
 --   )
 ------------------------------------------------------------------
-local uteis = require("custom.uteis")
+local uteis = require("custom.projetos.uteis")
 local trim = uteis.trim
 
 local M = {}

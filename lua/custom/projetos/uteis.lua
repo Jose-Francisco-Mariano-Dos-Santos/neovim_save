@@ -1,7 +1,7 @@
 ------------------------------------------------------------------
 -- UTEIS.NVIM
 -- Execução de comandos, verificação de dependências e
--- empacotamento (zip/tar/scp). Templates ficam em custom/templates.lua.
+-- empacotamento (zip/tar/scp). Templates ficam em custom/projetos/templates.lua.
 --
 -- Carregado sob demanda pelos atalhos <leader>U (lua/plugins/interactive_templates.lua).
 --

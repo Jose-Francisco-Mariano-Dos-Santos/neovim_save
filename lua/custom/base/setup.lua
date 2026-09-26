@@ -10,9 +10,9 @@ local api = vim.api
 
 ---------------------------------------------------------------
 -- Busca: contador [atual/total] flutuando em cima do resultado
--- (lua/custom/searchcount.lua)
+-- (lua/custom/interface/searchcount.lua)
 ---------------------------------------------------------------
-require("custom.searchcount").setup()
+require("custom.interface.searchcount").setup()
 
 ---------------------------------------------------------------
 -- Tree-sitter: queries de injeção enxutas (ts/*.scm)
@@ -141,11 +141,11 @@ end
 cmd("Template", call("templates", "new"), { desc = "Novo a partir de template" })
 cmd("TemplateApply", call("templates", "apply"), { desc = "Aplicar template no buffer" })
 cmd("TemplateExport", function(o)
-  require("custom.templates").export(o.args ~= "" and vim.fn.fnamemodify(o.args, ":p") or nil)
+  require("custom.projetos.templates").export(o.args ~= "" and vim.fn.fnamemodify(o.args, ":p") or nil)
 end, { nargs = "?", complete = "dir", desc = "Exportar pastas/arquivos para template" })
 
 cmd("SnippetNew", function(o)
-  local snippets = require("custom.snippets")
+  local snippets = require("custom.projetos.snippets")
   if o.range > 0 then
     snippets.new(api.nvim_buf_get_lines(0, o.line1 - 1, o.line2, false))
   else

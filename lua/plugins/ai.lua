@@ -1,9 +1,9 @@
 -- Atalhos extras do Claude Code (o extra ai.claudecode já traz <leader>ac/af/ar/aC/ab/as/aa/ad).
--- Os pedidos prontos ficam em lua/custom/ai.lua.
+-- Os pedidos prontos ficam em lua/custom/codigo/ai.lua.
 local function ai(fn, ...)
   local args = { ... }
   return function()
-    require("custom.ai")[fn](unpack(args))
+    require("custom.codigo.ai")[fn](unpack(args))
   end
 end
 

@@ -106,7 +106,7 @@ function M.keys()
       key = "t",
       desc = "Novo de template",
       action = function()
-        require("custom.templates").new()
+        require("custom.projetos.templates").new()
       end,
     },
     { icon = "󱎸 ", key = "g", desc = "Buscar texto", action = pick("live_grep") },

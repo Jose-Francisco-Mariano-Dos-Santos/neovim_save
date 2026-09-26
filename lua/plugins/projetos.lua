@@ -18,7 +18,7 @@ return {
       {
         "<leader>To",
         function()
-          Snacks.explorer({ cwd = require("custom.templates").dir })
+          Snacks.explorer({ cwd = require("custom.projetos.templates").dir })
         end,
         desc = "Pasta de Templates",
       },
@@ -29,7 +29,7 @@ return {
       {
         "<leader>TS",
         function()
-          Snacks.explorer({ cwd = require("custom.snippets").dir })
+          Snacks.explorer({ cwd = require("custom.projetos.snippets").dir })
         end,
         desc = "Pasta de Snippets",
       },
@@ -52,7 +52,7 @@ return {
                   return item.file
                 end, picker:selected({ fallback = true }))
                 picker.list:set_selected() -- limpa a seleção
-                require("custom.templates").save_manifest(paths)
+                require("custom.projetos.templates").save_manifest(paths)
               end,
             },
             win = { list = { keys = { ["T"] = "template_export" } } },

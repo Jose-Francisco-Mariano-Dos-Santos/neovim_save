@@ -1,11 +1,11 @@
--- CMake sem plugin: lua/custom/cmake.lua (substitui o cmake-tools.nvim,
+-- CMake sem plugin: lua/custom/codigo/cmake.lua (substitui o cmake-tools.nvim,
 -- desativado em lua/plugins/disable.lua). O extra lang.cmake continua ativo
 -- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt. Grupo do which-key: plugins/ui.lua.
 local function cmake(key, fn, desc)
   return {
     "<leader>m" .. key,
     function()
-      require("custom.cmake")[fn]()
+      require("custom.codigo.cmake")[fn]()
     end,
     desc = desc,
   }
@@ -15,7 +15,7 @@ local function runner(key, fn, desc)
   return {
     "<leader>m" .. key,
     function()
-      require("custom.runner")[fn]()
+      require("custom.codigo.runner")[fn]()
     end,
     desc = desc,
   }

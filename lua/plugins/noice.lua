@@ -1,6 +1,6 @@
 -- noice.nvim com a configuração padrão do LazyVim.
 -- Única mudança: o contador de busca [1/5] não aparece no fim da linha;
--- ele é mostrado em cima do resultado por lua/custom/searchcount.lua.
+-- ele é mostrado em cima do resultado por lua/custom/interface/searchcount.lua.
 return {
   {
     "folke/noice.nvim",

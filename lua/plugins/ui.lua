@@ -1,7 +1,7 @@
 -- Interface: which-key (painel de atalhos) em português, com ícones e
 -- layout "modern" (painel largo embaixo, várias colunas do mesmo tamanho).
 -- Os nomes dos grupos ficam TODOS aqui (inclusive os da config própria),
--- e os rótulos dos atalhos em lua/custom/wk_labels.lua.
+-- e os rótulos dos atalhos em lua/custom/interface/wk_labels.lua.
 
 -- lhs -> { nome, ícone, cor } (cores: azure blue cyan green grey orange purple red yellow)
 local groups = {
@@ -40,7 +40,7 @@ local groups = {
   ["<leader>W"] = { "Web", "󰖟", "azure" },
 }
 
---- rótulos do which-key: padrões do which-key + tradução (custom/wk_labels.lua)
+--- rótulos do which-key: padrões do which-key + tradução (custom/interface/wk_labels.lua)
 local function desc_replacers()
   return {
     { "<Plug>%(?(.*)%)?", "%1" },
@@ -52,7 +52,7 @@ local function desc_replacers()
     { "^call%s+", "" },
     { "^:%s*", "" },
     function(desc)
-      return require("custom.wk_labels")(desc)
+      return require("custom.interface.wk_labels")(desc)
     end,
   }
 end
@@ -82,12 +82,12 @@ return {
     },
   },
 
-  -- Tela inicial (lua/custom/dashboard.lua): robôs, plantinhas e menu em português.
+  -- Tela inicial (lua/custom/interface/dashboard.lua): robôs, plantinhas e menu em português.
   -- Substitui o menu em inglês do LazyVim (mesmos itens + template, servidores e DevCheck).
   {
     "folke/snacks.nvim",
     opts = function(_, opts)
-      local dash = require("custom.dashboard")
+      local dash = require("custom.interface.dashboard")
       opts.dashboard = opts.dashboard or {}
       opts.dashboard.width = 59 -- mesma largura do nome: menu e desenho centralizados juntos
       opts.dashboard.preset = opts.dashboard.preset or {}
@@ -102,7 +102,7 @@ return {
     end,
   },
 
-  -- Barra de status: LSPs do buffer e alvo/tipo do CMake (lua/custom/cmake.lua)
+  -- Barra de status: LSPs do buffer e alvo/tipo do CMake (lua/custom/codigo/cmake.lua)
   {
     "nvim-lualine/lualine.nvim",
     opts = function(_, opts)
@@ -117,7 +117,7 @@ return {
       })
       table.insert(opts.sections.lualine_x, 1, {
         function()
-          return require("custom.cmake").status()
+          return require("custom.codigo.cmake").status()
         end,
         cond = function()
           if not cmake_fts[vim.bo.filetype] then

@@ -224,7 +224,7 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 ## 3. Interface
 
 ### 3.1 which-key (painel de atalhos)
-Arquivos: `lua/plugins/ui.lua` e `lua/custom/wk_labels.lua`.
+Arquivos: `lua/plugins/ui.lua` e `lua/custom/interface/wk_labels.lua`.
 
 - **Layout "modern":** painel largo embaixo, várias colunas de largura fixa. Nada vaza da caixa, e os rótulos longos são encurtados.
 - **Ordem e aparência:** os **grupos aparecem primeiro** (com `+` e ícone colorido), depois os atalhos soltos.
@@ -250,10 +250,10 @@ Arquivos: `lua/plugins/ui.lua` e `lua/custom/wk_labels.lua`.
 
 **Para mudar:**
 - nome, ícone ou cor de um grupo: tabela `groups` em `lua/plugins/ui.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow);
-- texto de um atalho: `lua/custom/wk_labels.lua`, mantendo **até ~29 colunas** para caber sem cortar.
+- texto de um atalho: `lua/custom/interface/wk_labels.lua`, mantendo **até ~29 colunas** para caber sem cortar.
 
 ### 3.2 Tela inicial (dashboard)
-Arquivo: `lua/custom/dashboard.lua`.
+Arquivo: `lua/custom/interface/dashboard.lua`.
 
 - Mostra o apelido **DRAEDON** entre dois robozinhos, com uma fileira de plantinhas em vaso embaixo.
 - Em terminais com menos de ~85 colunas, os robôs somem para o nome não ser cortado.
@@ -285,7 +285,7 @@ Além do padrão do LazyVim (modo, branch, diagnósticos, caminho, git, posiçã
 - `󰒍 N fora`: quantas checagens do monitor de servidores estão fora do ar.
 
 ### 3.5 Contador de busca flutuante
-Ao buscar (`/`, `?`, `n`, `N`, `*`, `#`), aparece uma etiqueta `3/10` **em cima do resultado**, no lugar do canto da tela (`lua/custom/searchcount.lua`).
+Ao buscar (`/`, `?`, `n`, `N`, `*`, `#`), aparece uma etiqueta `3/10` **em cima do resultado**, no lugar do canto da tela (`lua/custom/interface/searchcount.lua`).
 - Some ao mover o cursor, entrar no modo inserção ou limpar a busca (`<Esc>`).
 - Tem limite de 100ms, para não travar em arquivos gigantes.
 
@@ -337,7 +337,7 @@ Instalou o JDK? Na próxima abertura, o suporte a Java aparece sozinho.
 ---
 
 ## 6. Executar, compilar e testar — `<leader>r`
-Arquivo: `lua/custom/runner.lua`.
+Arquivo: `lua/custom/codigo/runner.lua`.
 
 O runner **descobre o tipo de projeto** pela raiz mais próxima e roda o comando certo num terminal flutuante. Sem projeto, roda **só o arquivo** conforme a linguagem.
 
@@ -396,7 +396,7 @@ O runner **descobre o tipo de projeto** pela raiz mais próxima e roda o comando
 ---
 
 ## 8. CMake sem plugin — `<leader>m`
-Arquivo: `lua/custom/cmake.lua`. Só aparece se `cmake` estiver instalado.
+Arquivo: `lua/custom/codigo/cmake.lua`. Só aparece se `cmake` estiver instalado.
 
 - **Raiz do projeto:** o `CMakeLists.txt` **mais externo** acima do arquivo atual.
 - **Pasta de build:** `<raiz>/build`, ou a do preset escolhido.
@@ -457,7 +457,7 @@ O **Spring Boot tools** completa e valida o `application.yml`/`.properties`. Rod
 | `<leader>Wn` | Scripts npm / tarefas |
 | `<leader>Wi` | `npm install` na raiz do projeto |
 
-**Live Server** (`lua/custom/liveserver.lua`): um clone do Live Server do VS Code, escrito em Lua, **sem npm**.
+**Live Server** (`lua/custom/web/liveserver.lua`): um clone do Live Server do VS Code, escrito em Lua, **sem npm**.
 - Serve a pasta do projeto em `http://localhost:5500` (ou a próxima porta livre até 5520).
 - Ao **salvar**: arquivos `.css` trocam só o estilo, sem recarregar; qualquer outro arquivo recarrega a página.
 
@@ -477,7 +477,7 @@ Em HTML puro, sobe o Live Server sozinho.
 ---
 
 ## 11. Requisições HTTP — `<leader>R`
-Arquivo: `lua/custom/requests.lua`, sobre o plugin kulala. As coleções ficam em `<projeto>/http/*.http`.
+Arquivo: `lua/custom/web/requests.lua`, sobre o plugin kulala. As coleções ficam em `<projeto>/http/*.http`.
 
 | Atalho | O que faz |
 |---|---|
@@ -539,7 +539,7 @@ Integra o Claude Code (terminal) ao Neovim: o Claude vê o arquivo, a seleção 
 | `<leader>as` | Enviar a seleção (no explorer: adicionar arquivos) |
 | `<leader>aa` / `<leader>ad` | Aceitar / recusar o diff proposto |
 
-**Pedidos prontos** (em português; funcionam com seleção ou no arquivo inteiro), de `lua/custom/ai.lua`:
+**Pedidos prontos** (em português; funcionam com seleção ou no arquivo inteiro), de `lua/custom/codigo/ai.lua`:
 
 | Atalho | Pedido |
 |---|---|
@@ -557,7 +557,7 @@ Se o Claude não estiver aberto, ele abre sozinho, espera conectar e então envi
 ---
 
 ## 14. Templates — `<leader>T`
-Arquivos: `lua/custom/templates.lua`; conteúdo em `templates/<categoria>/`.
+Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categoria>/`.
 
 | Atalho / comando | O que faz |
 |---|---|
@@ -1246,11 +1246,11 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | Voltar a checagem de consultas do LazyVim | apagar o bloco "existe a query X? sem compilar" em `setup.lua` |
 | Fundo sólido no tema | `transparent = false` em `lua/plugins/ui.lua` |
 | Voltar o which-key padrão | apagar o bloco `folke/which-key.nvim` em `ui.lua` |
-| Rótulo original de um atalho no which-key | apagar a linha dele em `lua/custom/wk_labels.lua` |
+| Rótulo original de um atalho no which-key | apagar a linha dele em `lua/custom/interface/wk_labels.lua` |
 | Voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `ui.lua` |
-| Trocar o apelido da tela inicial | tabela `name` em `lua/custom/dashboard.lua` |
+| Trocar o apelido da tela inicial | tabela `name` em `lua/custom/interface/dashboard.lua` |
 | Tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |
-| Contador de busca no canto (padrão do noice) | apagar `lua/plugins/noice.lua` e a linha `require("custom.searchcount").setup()` em `setup.lua` |
+| Contador de busca no canto (padrão do noice) | apagar `lua/plugins/noice.lua` e a linha `require("custom.interface.searchcount").setup()` em `setup.lua` |
 | Religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
 | Núcleos do clangd/CMake | `lua/custom/base/cores.lua` |
 | Autor/e-mail dos templates | criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |

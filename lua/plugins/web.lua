@@ -4,12 +4,12 @@ local has_php = vim.fn.executable("php") == 1
 
 local function live(fn)
   return function()
-    require("custom.liveserver")[fn]()
+    require("custom.web.liveserver")[fn]()
   end
 end
 
 return {
-  -- Live Server (lua/custom/liveserver.lua) — carregado só ao usar
+  -- Live Server (lua/custom/web/liveserver.lua) — carregado só ao usar
   {
     "folke/snacks.nvim",
     keys = {
@@ -18,14 +18,14 @@ return {
       {
         "<leader>Wn",
         function()
-          require("custom.runner").tasks()
+          require("custom.codigo.runner").tasks()
         end,
         desc = "Scripts npm / tarefas",
       },
       {
         "<leader>Wi",
         function()
-          require("custom.runner").exec("npm install", vim.fs.root(0, "package.json"))
+          require("custom.codigo.runner").exec("npm install", vim.fs.root(0, "package.json"))
         end,
         desc = "npm install",
       },
@@ -36,10 +36,10 @@ return {
     opts = function(_, opts)
       table.insert(opts.sections.lualine_x, 1, {
         function()
-          return require("custom.liveserver").status()
+          return require("custom.web.liveserver").status()
         end,
         cond = function()
-          return package.loaded["custom.liveserver"] ~= nil and require("custom.liveserver").port ~= nil
+          return package.loaded["custom.web.liveserver"] ~= nil and require("custom.web.liveserver").port ~= nil
         end,
         color = function()
           return { fg = Snacks.util.color("String") }
@@ -101,21 +101,21 @@ return {
     ft = { "html", "javascriptreact", "typescriptreact", "svelte", "vue", "htmlangular", "php", "blade", "xml" },
   },
 
-  -- Coleção de requisições HTTP (lua/custom/requests.lua) sobre o kulala
+  -- Coleção de requisições HTTP (lua/custom/web/requests.lua) sobre o kulala
   {
     "folke/snacks.nvim",
     keys = {
       {
         "<leader>Ro",
         function()
-          require("custom.requests").open()
+          require("custom.web.requests").open()
         end,
         desc = "Coleção de Requisições (.http)",
       },
       {
         "<leader>Ra",
         function()
-          require("custom.requests").generate()
+          require("custom.web.requests").generate()
         end,
         desc = "Gerar Requisições das Rotas",
       },
@@ -128,7 +128,7 @@ return {
   {
     "mason-org/mason.nvim",
     opts = function(_, opts)
-      if require("custom.browser").firefox() then
+      if require("custom.web.browser").firefox() then
         opts.ensure_installed = opts.ensure_installed or {}
         table.insert(opts.ensure_installed, "firefox-debug-adapter")
       end
@@ -139,7 +139,7 @@ return {
     optional = true,
     opts = function()
       local dap = require("dap")
-      local browser = require("custom.browser")
+      local browser = require("custom.web.browser")
 
       if not dap.adapters.firefox then
         dap.adapters.firefox = { type = "executable", command = "firefox-debug-adapter" }

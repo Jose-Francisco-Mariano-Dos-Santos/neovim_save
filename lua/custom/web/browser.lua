@@ -64,15 +64,15 @@ end
 
 --- URL provável do servidor de desenvolvimento do projeto
 function M.default_url()
-  local ls = package.loaded["custom.liveserver"]
+  local ls = package.loaded["custom.web.liveserver"]
   if ls and ls.port then
     return ls.url()
   end
   local root = vim.fs.root(0, { "package.json" })
   if not root then
     -- HTML/CSS/JS puro: sobe o live server (sem abrir outra aba)
-    require("custom.liveserver").start(nil, true)
-    return require("custom.liveserver").url()
+    require("custom.web.liveserver").start(nil, true)
+    return require("custom.web.liveserver").url()
   end
   local function has(f)
     return vim.uv.fs_stat(root .. "/" .. f) ~= nil
