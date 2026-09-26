@@ -277,7 +277,7 @@ function M.open()
       elseif x[1] == "sec" then
         require("custom.servidores.seguranca").open()
       else
-        require("custom.deploy").explain("Compartilhar", help)
+        require("custom.servidores.executar").explain("Compartilhar", help)
       end
     end
   )

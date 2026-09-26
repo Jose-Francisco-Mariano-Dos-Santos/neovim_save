@@ -41,7 +41,7 @@ function M.load()
   data.servers = data.servers or {}
   data.checks = data.checks or {}
   data.tunnels = data.tunnels or {}
-  data.deploys = data.deploys or {} -- lua/custom/deploy.lua
+  data.deploys = data.deploys or {} -- servidores/publicar/
   data.stacks = data.stacks or {}
   data.hidden = data.hidden or {} -- hosts do ~/.ssh/config ocultos no painel
   return data

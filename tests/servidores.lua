@@ -1,7 +1,7 @@
 -- Servidores: cadastro, remoção, mensagens do SSH
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
-local D = require("custom.deploy")
+local Publicar = require("custom.servidores.publicar")
 ---------------------------------------------------------------
 section("Cadastro e remoção de servidores")
 local Dados = require("custom.servidores.dados")
@@ -45,12 +45,12 @@ Dados.save({
   tunnels = { { name = "t", server = "plok", ["local"] = 15500, remote = 5500 } },
 })
 ok(Dados.server_by_name("plok").host == "192.168.0.9", "cadastro antigo IP:porta é lido só com o IP")
-local rs = D.remove_script(Dados.load().deploys[1], false)
+local rs = Publicar.remove_script(Dados.load().deploys[1], false)
 ok(
   rs:find("compose") and rs:find("rm %-sf") and rs:find("ufw delete allow") and not rs:find("rm %-rf"),
   "desligar app docker: container + porta, sem apagar arquivos"
 )
-local rs2 = D.remove_script(Dados.load().deploys[3], true)
+local rs2 = Publicar.remove_script(Dados.load().deploys[3], true)
 ok(
   rs2:find("systemctl disable %-%-now") and rs2:find("rm %-rf") and not rs2:find("ufw delete"),
   "desligar app systemd: porta usada por outra app fica aberta"

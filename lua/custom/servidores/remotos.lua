@@ -340,19 +340,19 @@ function M.server_menu(server)
     {
       "Preparar servidor (segurança + Docker)",
       function()
-        require("custom.deploy").prepare(server)
+        require("custom.servidores.publicar.preparar").prepare(server)
       end,
     },
     {
       "Stack de containers (Postgres, Redis, proxy/HTTPS)",
       function()
-        require("custom.deploy").stack_menu(server)
+        require("custom.servidores.publicar.stack").stack_menu(server)
       end,
     },
     {
       "Oracle Cloud: abrir portas (Security List)",
       function()
-        require("custom.deploy").oci_ports(server)
+        require("custom.servidores.publicar.oracle").oci_ports(server)
       end,
     },
     {

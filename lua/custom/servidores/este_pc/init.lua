@@ -62,12 +62,12 @@ local function key_for_script(key)
 end
 
 function M.ssh_disable(after)
-  local D = require("custom.deploy")
+  local Exec = require("custom.servidores.executar")
   if vim.env.SSH_CONNECTION then
     notify("Você está conectado por SSH agora: desligar derruba esta sessão", vim.log.levels.WARN)
   end
   local script, admin = Sistema.ssh_disable_script()
-  D.confirm_run(nil, "Desligar SSH deste PC", script, function(code)
+  Exec.confirm_run(nil, "Desligar SSH deste PC", script, function(code)
     if code == 0 then
       local st = Registro.read_state()
       st.ssh_until = nil
@@ -85,7 +85,7 @@ end
 
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
 function M.local_ssh()
-  local D = require("custom.deploy")
+  local Exec = require("custom.servidores.executar")
   Varredura.scan(function(r)
     if r.ssh and r.ssh.on then
       local extra = r.ssh.password and " — ACEITA SENHA (risco alto)" or " — só com chave"
@@ -111,12 +111,12 @@ function M.local_ssh()
         elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
           M.ask_key(function(key)
             local script, admin = Sistema.ssh_enable_script(key_for_script(key), user(), lan_ip())
-            D.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
+            Exec.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
           end)
         end
       end)
     end
-    D.explain("SSH deste PC", {
+    Exec.explain("SSH deste PC", {
       "# Permitir que outro aparelho acesse este PC por SSH",
       "",
       "Útil para usar este PC a partir do notebook/celular **na mesma rede**:",
@@ -151,7 +151,7 @@ function M.local_ssh()
             return
           end
           local script, admin = Sistema.ssh_enable_script(key_for_script(key), user(), lan_ip())
-          D.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
+          Exec.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
             if code ~= 0 then
               return
             end

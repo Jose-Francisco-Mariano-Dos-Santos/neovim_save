@@ -461,7 +461,7 @@ function M.open(server)
       {
         "?",
         function()
-          require("custom.deploy").explain("Chaves SSH — ajuda", HELP)
+          require("custom.servidores.executar").explain("Chaves SSH — ajuda", HELP)
         end,
         "ajuda",
       },

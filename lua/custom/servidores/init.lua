@@ -69,28 +69,28 @@ M.sections = {
     "preparar",
     "Preparar servidor novo (segurança + Docker)",
     function()
-      require("custom.deploy").prepare()
+      require("custom.servidores.publicar.preparar").prepare()
     end,
   },
   {
     "deploy",
     "Publicar / deploy do projeto atual",
     function()
-      require("custom.deploy").project()
+      require("custom.servidores.publicar").project()
     end,
   },
   {
     "stack",
     "Stack de containers de um servidor",
     function()
-      require("custom.deploy").stack_menu()
+      require("custom.servidores.publicar.stack").stack_menu()
     end,
   },
   {
     "vps",
     "Criar VPS na Oracle Cloud (Free Tier)",
     function()
-      require("custom.deploy").oci_create()
+      require("custom.servidores.publicar.oracle").oci_create()
     end,
   },
   { "monitor", "Ligar/desligar monitor", Monitor.monitor_toggle },

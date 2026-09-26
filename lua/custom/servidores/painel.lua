@@ -205,7 +205,7 @@ local function draw(st)
   for _, d in ipairs(st.deploys) do
     local server = Dados.server_by_name(d.server)
     local mode = (d.publish or {}).mode or "privado"
-    local url = require("custom.deploy").url(d, server)
+    local url = require("custom.servidores.publicar.stack").url(d, server)
     if mode == "privado" then
       url = ("localhost:%d via túnel (t)"):format(d.port)
     end
@@ -418,7 +418,7 @@ local function collect(st, redraw)
   for _, d in ipairs(st.deploys) do
     local mode = (d.publish or {}).mode
     local server = Dados.server_by_name(d.server)
-    local url = require("custom.deploy").url(d, server)
+    local url = require("custom.servidores.publicar.stack").url(d, server)
     if server and mode ~= "privado" and url:match("^https?://") then
       Monitor.check(url, function(ok, detail)
         -- 4xx = a app respondeu (ex: API sem página em "/" dá 404): está no ar.
@@ -530,12 +530,15 @@ local HELP = {
 
 --- libera uma porta deste PC só para a rede local (ufw · Firewall do Windows · macOS explica)
 local function allow_lan(e)
-  local D = require("custom.deploy")
+  local Exec = require("custom.servidores.executar")
+  local Oracle = require("custom.servidores.publicar.oracle")
+  local Publicar = require("custom.servidores.publicar")
+  local Stack = require("custom.servidores.publicar.stack")
   local script, admin, note = O.firewall_allow_lan(e.port)
   if not script then
-    return D.explain("Firewall do " .. O.name, { "# Porta " .. e.port .. " na rede local", "", note })
+    return Exec.explain("Firewall do " .. O.name, { "# Porta " .. e.port .. " na rede local", "", note })
   end
-  D.confirm_run(
+  Exec.confirm_run(
     nil,
     "Liberar porta " .. e.port .. " na rede local",
     script,
@@ -549,7 +552,10 @@ end
 -- Tela
 ---------------------------------------------------------------
 function M.open()
-  local D = require("custom.deploy")
+  local Exec = require("custom.servidores.executar")
+  local Oracle = require("custom.servidores.publicar.oracle")
+  local Publicar = require("custom.servidores.publicar")
+  local Stack = require("custom.servidores.publicar.stack")
   require("custom.servidores.seguranca.registro") -- resumo "SEGURANÇA" do painel
   local view, gen = nil, 0
   view = Lista.view({
@@ -579,13 +585,13 @@ function M.open()
           if it.kind == "server" then
             Remotos.server_menu(it.server)
           elseif it.kind == "app" then
-            D.deploy_menu(it.deploy)
+            Publicar.deploy_menu(it.deploy)
           elseif it.kind == "port" then
             if it.url then
               vim.fn.setreg("+", it.url)
               notify("Copiado: " .. it.url .. " — abra no celular (mesma rede Wi-Fi)")
             else
-              D.explain("Rede local", HELP)
+              Exec.explain("Rede local", HELP)
             end
           elseif it.kind == "tunnel" then
             local on = Tuneis.active[("%s:%d"):format(it.tunnel.server, it.tunnel["local"])]
@@ -640,7 +646,7 @@ function M.open()
           if it and it.kind == "server" then
             Remotos.remove_server(it.server, v.refresh)
           elseif it and it.kind == "app" then
-            D.remove(it.deploy, v.refresh)
+            Publicar.remove(it.deploy, v.refresh)
           else
             notify("Selecione um servidor ou uma app para remover")
           end
@@ -657,21 +663,21 @@ function M.open()
       {
         "v",
         function()
-          D.oci_create()
+          Oracle.oci_create()
         end,
         "VPS",
       },
       {
         "w",
         function()
-          D.project()
+          Publicar.project()
         end,
         "publicar",
       },
       {
         "x",
         function(it)
-          D.stack_menu(it and it.server)
+          Stack.stack_menu(it and it.server)
         end,
         "containers",
       },
@@ -706,7 +712,7 @@ function M.open()
       {
         "?",
         function()
-          D.explain("Painel — ajuda", HELP)
+          Exec.explain("Painel — ajuda", HELP)
         end,
         "ajuda",
       },

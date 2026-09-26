@@ -25,20 +25,20 @@ local function keys()
   servers("tuneis", "Servidor: Túneis SSH", "<leader>kt")
   servers("servicos", "Este PC: Serviços systemd", "<leader>kS")
   servers("firewall", "Este PC: Firewall (ufw)", "<leader>kf")
-  -- preparar servidor, stack de containers, deploy e Oracle (lua/custom/deploy.lua)
-  local function deploy(fn, desc, key)
+  -- preparar servidor, containers, publicar e Oracle (lua/custom/servidores/publicar/)
+  local function publish(mod, fn, desc, key)
     keys[#keys + 1] = {
       key,
       function()
-        require("custom.deploy")[fn]()
+        require(mod)[fn]()
       end,
       desc = desc,
     }
   end
-  deploy("prepare", "Servidor: Preparar novo", "<leader>kb")
-  deploy("project", "Publicar: projeto atual", "<leader>kw")
-  deploy("stack_menu", "Servidor: Containers", "<leader>kx")
-  deploy("oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
+  publish("custom.servidores.publicar.preparar", "prepare", "Servidor: Preparar novo", "<leader>kb")
+  publish("custom.servidores.publicar", "project", "Publicar: projeto atual", "<leader>kw")
+  publish("custom.servidores.publicar.stack", "stack_menu", "Servidor: Containers", "<leader>kx")
+  publish("custom.servidores.publicar.oracle", "oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
   keys[#keys + 1] = {
     "<leader>ko",
     function()

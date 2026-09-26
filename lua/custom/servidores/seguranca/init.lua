@@ -348,7 +348,7 @@ function M.open()
       {
         "?",
         function()
-          require("custom.deploy").explain("Segurança — ajuda", HELP)
+          require("custom.servidores.executar").explain("Segurança — ajuda", HELP)
         end,
         "ajuda",
       },

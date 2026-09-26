@@ -188,8 +188,8 @@ function M.receive_key(cb, where)
       close_win()
     end
     if fw_rule then
-      local D = require("custom.deploy")
-      D.run_script(nil, "sudo ufw delete " .. fw_rule, "Fechar porta temporária " .. port)
+      local Exec = require("custom.servidores.executar")
+      Exec.run_script(nil, "sudo ufw delete " .. fw_rule, "Fechar porta temporária " .. port)
     end
     if msg then
       notify(msg, level)
@@ -290,13 +290,13 @@ function M.receive_key(cb, where)
     local net = ip:match("^(%d+%.%d+%.%d+)%.%d+$")
     if net then
       local rule = ("allow from %s.0/24 to any port %d proto tcp"):format(net, port)
-      require("custom.deploy").confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. rule, function(c)
+      require("custom.servidores.executar").confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. rule, function(c)
         if c ~= 0 then
           return
         end
         if done then
           -- a chave chegou (ou o prazo acabou) antes da senha do sudo: fecha já
-          require("custom.deploy").run_script(nil, "sudo ufw delete " .. rule, "Fechar porta temporária " .. port)
+          require("custom.servidores.executar").run_script(nil, "sudo ufw delete " .. rule, "Fechar porta temporária " .. port)
         else
           fw_rule = rule
         end

@@ -20,7 +20,7 @@ section("Referências entre arquivos (nada aponta para módulo/função que não
 -- Pega nome antigo esquecido depois de mover/dividir arquivos:
 --   require("custom.x")            o arquivo existe?
 --   require("custom.x").f          f existe em custom.x?
---   call("custom.x", "f")          idem (atalhos e comandos)
+--   call("custom.x", "f")          idem (atalhos e comandos: qualquer f("custom.x", "nome"))
 --   local X = require("custom.x") … X.f   idem
 -- Campos que só existem enquanto algo roda (ex.: porta do Live Server) ficam em `runtime`.
 local runtime = { ["custom.web.liveserver"] = { port = true, root = true, server = true } }
@@ -47,7 +47,7 @@ for _, f in ipairs(files) do
       broken[#broken + 1] = rel .. ": " .. mod .. "." .. name
     end
   end
-  for mod, name in src:gmatch('call%("(custom[%w_.]*)", "([%w_]+)"') do
+  for mod, name in src:gmatch('[%w_]+%("(custom[%w_.]*)", "([%w_]+)"') do
     if not field_ok(mod, name) then
       broken[#broken + 1] = rel .. ": " .. mod .. "." .. name
     end

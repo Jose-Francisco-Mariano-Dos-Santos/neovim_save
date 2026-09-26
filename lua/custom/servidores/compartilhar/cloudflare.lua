@@ -90,7 +90,7 @@ function M.ensure(cb)
     ),
   }, function(c)
     if c and c:find("^Sim") then
-      require("custom.deploy").confirm_run(nil, "Instalar cloudflared", install_script(), function(code)
+      require("custom.servidores.executar").confirm_run(nil, "Instalar cloudflared", install_script(), function(code)
         if code == 0 and M.bin() then
           cb()
         end
