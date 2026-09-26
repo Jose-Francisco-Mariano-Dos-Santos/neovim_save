@@ -572,14 +572,12 @@ function M.local_firewall_other()
           end
           return false, "Programa não encontrado: " .. p .. " (use o caminho completo; descubra com: which node)"
         end, function(p)
-          do
-            Ssh.term(
-              nil,
-              ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)),
-              "firewall"
-            )
-          end
-        end)
+          Ssh.term(
+            nil,
+            ("sudo %s --add %s && sudo %s --unblockapp %s"):format(fw, O.quote(p), fw, O.quote(p)),
+            "firewall"
+          )
+        end, { completion = "file" })
       end,
     },
   }, "Firewall do macOS (por aplicativo)")

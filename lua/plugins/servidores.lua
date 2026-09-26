@@ -49,7 +49,7 @@ local function keys()
   keys[#keys + 1] = {
     "<leader>ke",
     function()
-      require("custom.compartilhar").open()
+      require("custom.servidores.compartilhar").open()
     end,
     desc = "Compartilhar: pasta/app",
   }

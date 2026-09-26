@@ -3,7 +3,7 @@ local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
 ---------------------------------------------------------------
 section("Compartilhar pasta: só leitura e sem escapar da pasta")
-local C = require("custom.compartilhar")
+local Pasta = require("custom.servidores.compartilhar.servidor_pasta")
 local base = tmp .. "/share"
 vim.fn.mkdir(base .. "/pub/sub", "p")
 vim.fn.mkdir(base .. "/fora", "p")
@@ -17,7 +17,7 @@ local links = pcall(uv.fs_symlink, base .. "/fora", base .. "/pub/link_fora", { 
 -- link com nome comum apontando para um oculto DENTRO da pasta
 local link_oculto = pcall(uv.fs_symlink, base .. "/pub/.env", base .. "/pub/leia.txt")
 local real = uv.fs_realpath(base .. "/pub")
-local s = C._serve_dir(real, "127.0.0.1", "abc123", "pub")
+local s = Pasta.serve(real, "127.0.0.1", "abc123", "pub")
 local url = "http://127.0.0.1:" .. s.port
 local cases = {
   { "/abc123/a.txt", "200" },
@@ -58,7 +58,7 @@ for _, c in ipairs(cases) do
   ok(c.got == c[2], ("GET %s → %s"):format(c[1], c[2]), "obtido " .. tostring(c.got))
 end
 s.close()
-ok(C._inside("/a/b", "/a/b/c") and not C._inside("/a/b", "/a/bc"), "contido na pasta (prefixo parecido não passa)")
+ok(Pasta.inside("/a/b", "/a/b/c") and not Pasta.inside("/a/b", "/a/bc"), "contido na pasta (prefixo parecido não passa)")
 if not O.is_win then
   -- cloudflared falso: primeiro a mensagem de erro (com api.trycloudflare.com), depois o link
   local fake = tmp .. "/fakebin"
@@ -75,7 +75,7 @@ if not O.is_win then
   local old_path = vim.env.PATH
   vim.env.PATH = fake .. ":" .. old_path
   local got_url
-  local proc = C._quick_tunnel(4321, function(u)
+  local proc = require("custom.servidores.compartilhar.cloudflare").quick_tunnel(4321, function(u)
     got_url = u or false
   end, "localhost")
   wait(function()
@@ -88,5 +88,62 @@ if not O.is_win then
     got_url == "https://abc-def-ghi.trycloudflare.com" and args:find("http://localhost:4321", 1, true),
     "link da internet: ignora api.trycloudflare.com das mensagens de erro",
     tostring(got_url) .. " · " .. args
+  )
+end
+
+---------------------------------------------------------------
+section("Cenários: compartilhar (erros simples)")
+do
+  local user, ESC = H.user, H.ESC
+  local Share = require("custom.servidores.compartilhar")
+  local Registro = require("custom.servidores.seguranca.registro")
+  -- pasta que não existe → explica e pergunta de novo; home inteira → recusa e pergunta de novo
+  local r = user({ tmp .. "/nao-existe", "~", ESC }, function()
+    Share.folder()
+  end)
+  ok(
+    r.said("Pasta não encontrada") and r.said("não compartilho") and r.prompts[3]:find("✗"),
+    "pasta errada ou home: explica e pergunta de novo",
+    r.all()
+  )
+  -- pasta boa, rede local, 15 min → no ar com código no link e registrada na Segurança
+  r = user({ base .. "/pub", "Rede local", "15 minutos" }, function()
+    Share.folder()
+  end)
+  local e
+  for _, it in pairs(Registro.items) do
+    e = it.id:find("^pasta:") and it or e
+  end
+  ok(
+    e and e.url:match("^http://.+:%d+/%x+/$") and e.ttl == 900 and e.audience == "rede local",
+    "pasta na rede local: link com código, prazo de 15 min, aparece na Segurança",
+    e and e.url
+  )
+  if e then
+    user({}, function()
+      Registro.close(e.id)
+    end)
+  end
+  -- app: porta digitada com texto → pergunta de novo; porta sem nada → avisa antes
+  local probe = vim.uv.new_tcp()
+  probe:bind("127.0.0.1", 0)
+  local free = probe:getsockname().port
+  probe:close()
+  r = user({ "Outra porta", "abc", tostring(free), "Não" }, function(rr)
+    H.with(require("custom.base.os"), {
+      listening_ports = function(cb)
+        cb({})
+      end,
+    }, function()
+      Share.app()
+      wait(function()
+        return #rr.prompts >= 4
+      end, 5000)
+    end)
+  end)
+  ok(
+    r.said("Porta inválida") and r.prompts[4] and r.prompts[4]:find("Nada responde na porta " .. free),
+    "app: porta com texto pergunta de novo; porta sem app avisa (link daria erro 502)",
+    r.all() .. " · " .. vim.inspect(r.prompts)
   )
 end

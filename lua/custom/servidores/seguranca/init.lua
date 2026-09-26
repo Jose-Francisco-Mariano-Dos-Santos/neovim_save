@@ -334,7 +334,7 @@ function M.open()
       {
         "e",
         function()
-          require("custom.compartilhar").open()
+          require("custom.servidores.compartilhar").open()
         end,
         "compartilhar",
       },

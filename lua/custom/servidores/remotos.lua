@@ -89,7 +89,7 @@ function M.add_server(cb)
               if cb then
                 cb(Dados.server_by_name(name))
               end
-            end)
+            end, { completion = "file" })
           end, { why = "a porta do SSH costuma ser 22" })
         end)
       end

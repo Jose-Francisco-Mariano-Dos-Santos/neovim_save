@@ -24,8 +24,9 @@ function M.notifier(title, extra)
 end
 
 --- pede um texto; cb(texto sem espaços nas pontas). Esc não chama cb.
-function M.input(prompt, default, cb)
-  vim.ui.input({ prompt = prompt, default = default }, function(v)
+---@param completion? string "file", "dir"... (Tab completa)
+function M.input(prompt, default, cb, completion)
+  vim.ui.input({ prompt = prompt, default = default, completion = completion }, function(v)
     if v ~= nil then
       cb(vim.trim(v))
     end
@@ -62,7 +63,8 @@ end
 --- passar, avisa o motivo completo e pergunta de novo, com o que foi digitado
 --- e o motivo curto no título ("✗ Porta inválida · Porta SSH:"), que continua
 --- visível mesmo quando o aviso some ou fica atrás da caixa. Esc cancela.
-function M.input_valid(prompt, default, check, cb, _retry)
+---@param opts? {completion?:string}
+function M.input_valid(prompt, default, check, cb, opts, _retry)
   M.input(_retry or prompt, default, function(v)
     local good, why = check(v)
     if good then
@@ -71,8 +73,8 @@ function M.input_valid(prompt, default, check, cb, _retry)
     why = why or ("Valor inválido: “" .. v .. "”")
     vim.notify(why, vim.log.levels.WARN, { title = "Valor inválido" })
     local short = why:match("^([^:—]+)") or "inválido"
-    M.input_valid(prompt, v, check, cb, "✗ " .. vim.trim(short) .. " · " .. prompt)
-  end)
+    M.input_valid(prompt, v, check, cb, opts, "✗ " .. vim.trim(short) .. " · " .. prompt)
+  end, opts and opts.completion)
 end
 
 --- escolhe um item; cb(item). Esc não chama cb.

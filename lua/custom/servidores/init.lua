@@ -112,7 +112,7 @@ M.sections = {
     "compartilhar",
     "Compartilhar pasta ou app (rede local / internet, com prazo)",
     function()
-      require("custom.compartilhar").open()
+      require("custom.servidores.compartilhar").open()
     end,
   },
   {
