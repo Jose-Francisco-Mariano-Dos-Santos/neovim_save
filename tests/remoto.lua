@@ -83,7 +83,7 @@ ok(r.said("systemd"), "servidor sem systemd: explica (não mostra só o erro do 
 r = said_after(function()
   Servicos.docker(srv)
 end)
-ok(r.said("Docker não está instalado") and r.said("Preparar servidor"), "servidor sem Docker: explica e diz como instalar", r.all())
+ok(r.said("Nenhum container"), "Docker sem containers: diz isso", r.all())
 
 -- túnel de verdade: porta 22 do servidor → porta local livre
 local probe = vim.uv.new_tcp()
@@ -123,3 +123,68 @@ H.with_data({ servers = { srv } }, function()
   end)
   ok(not Tuneis.active["teste:" .. lp], "túnel fechado")
 end)
+
+-- deploy de verdade: site estático → IP:porta, pelo mesmo caminho do <leader>kw
+section("Deploy de ponta a ponta (site estático por IP:porta)")
+local web = tonumber(vim.env.NVIM_TESTE_WEB or "")
+if web then
+  local Publicar = require("custom.servidores.publicar")
+  local proj = H.tmp .. "/site-e2e"
+  vim.fn.mkdir(proj, "p")
+  vim.fn.writefile({ "<h1>ola do teste</h1>" }, proj .. "/index.html")
+  H.with_data({ servers = { srv } }, function(Dd)
+    local d = {
+      name = "site",
+      server = "teste",
+      dir = proj,
+      mode = "docker",
+      port = 8080,
+      kind = "static",
+      publish = { mode = "ip", public_port = web },
+    }
+    Dd.save({ servers = { srv }, deploys = { d } })
+    local r = user({ "Sim" }, function(rr) -- "Criar Dockerfile?" → Sim
+      Publicar.deploy(d)
+      -- a prévia do script abre; <CR> executa (como a pessoa faria)
+      wait(function()
+        return vim.bo.filetype == "sh" and vim.fn.maparg("<CR>", "n", false, true).buffer == 1
+      end, 20000)
+      vim.fn.maparg("<CR>", "n", false, true).callback()
+      wait(function()
+        return rr.said("No ar") or rr.said("não respondeu") or rr.said("terminou com erro") or rr.said("Falha")
+      end, 240000)
+    end)
+    ok(vim.uv.fs_stat(proj .. "/Dockerfile") ~= nil, "Dockerfile criado para o site estático")
+    local term = {}
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.bo[b].buftype == "terminal" then
+        local ls = vim.tbl_filter(function(l)
+          return l ~= ""
+        end, vim.api.nvim_buf_get_lines(b, 0, -1, false))
+        vim.list_extend(term, vim.list_slice(ls, math.max(1, #ls - 25)))
+      end
+    end
+    ok(r.said("No ar"), "deploy: código enviado, container no ar e conferido deste PC", r.all() .. "\n      terminal:\n      " .. table.concat(term, "\n      "))
+    local page = vim.system({ "curl", "-s", "http://127.0.0.1:" .. web }, { text = true }):wait().stdout or ""
+    ok(page:find("ola do teste", 1, true), "a página publicada é a do projeto", page)
+    pcall(vim.cmd, "silent! tabonly!")
+    -- desligar pelo menu de remover (mantém os arquivos)
+    local r2 = user({ "Desligar no servidor" }, function(rr)
+      Publicar.remove(Dd.load().deploys[1])
+      wait(function()
+        return vim.fn.maparg("<CR>", "n", false, true).buffer == 1
+      end, 10000)
+      vim.fn.maparg("<CR>", "n", false, true).callback()
+      wait(function()
+        return rr.said("removida da lista") or rr.said("terminou com erro")
+      end, 60000)
+    end)
+    local gone = vim.system({ "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:" .. web }, { text = true }):wait().stdout
+    ok(r2.said("removida da lista") and #Dd.load().deploys == 0 and gone == "000", "desligar: container parado e app fora da lista", r2.all() .. " · HTTP " .. tostring(gone))
+    local _, files = run(srv, "ls ~/apps/site")
+    ok(files:find("index.html"), "desligar sem apagar: os arquivos continuam no servidor", files)
+    pcall(vim.cmd, "silent! tabonly!")
+  end)
+else
+  io.stdout:write("  (pulado: sem NVIM_TESTE_WEB)\n")
+end

@@ -14,7 +14,7 @@ PORT=${VPS_PORT:-2299}
 DIR=${TMPDIR:-/tmp}/nvim-teste-vps
 
 if [[ ${1:-} == parar ]]; then
-  docker rm -f "$NAME" >/dev/null 2>&1 && echo "container $NAME apagado"
+  docker rm -f -v "$NAME" >/dev/null 2>&1 && echo "container $NAME apagado"
   rm -rf "$DIR"
   exit 0
 fi
@@ -25,9 +25,10 @@ mkdir -p "$DIR"
 rm -f "$DIR/known_hosts" # o container novo tem outra chave de servidor
 
 docker build -q -t "$NAME" tests/vps >/dev/null
-docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" -p "127.0.0.1:$PORT:22" "$NAME" >/dev/null
+docker rm -f -v "$NAME" >/dev/null 2>&1 || true
+WEB=${VPS_WEB:-18081} # porta publicada pelo teste de deploy (IP:porta)
+docker run -d --privileged -v /var/lib/docker --name "$NAME" -p "127.0.0.1:$PORT:22" -p "127.0.0.1:$WEB:$WEB" "$NAME" >/dev/null
 docker exec -i "$NAME" sh -c "cat > /home/deploy/.ssh/authorized_keys && chown -R deploy:deploy /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys" < "$DIR/chave.pub"
 for _ in $(seq 30); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.3; done
 
-NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" nvim --headless -u NONE -l tests/run.lua remoto
+NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" NVIM_TESTE_WEB=$WEB nvim --headless -u NONE -l tests/run.lua remoto
