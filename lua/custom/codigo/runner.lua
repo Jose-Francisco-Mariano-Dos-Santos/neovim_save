@@ -374,9 +374,10 @@ M.single = {
 ---------------------------------------------------------------
 M.last = nil ---@type {cmd:string, cwd:string}?
 
+--- `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado
 function M.exec(cmd, cwd)
   if not cmd or cmd == "" then
-    vim.notify("Nada para executar aqui", vim.log.levels.WARN)
+    vim.notify(cwd or "Nada para executar aqui", vim.log.levels.WARN, { title = "Runner" })
     return
   end
   M.last = { cmd = cmd, cwd = cwd }
@@ -406,14 +407,48 @@ function M.detect(buf)
   return best, best_root
 end
 
+--- programa que roda cada linguagem (para avisar quando não está instalado)
+local needs = {
+  cpp = function()
+    return M.compilers.cpp[1]
+  end,
+  c = function()
+    return M.compilers.c[1]
+  end,
+  java = "java",
+  python = function()
+    return O.python()
+  end,
+  javascript = "node",
+  typescript = "npx",
+  go = "go",
+  php = "php",
+}
+
+--- comando para o arquivo atual → cmd, pasta  |  nil, motivo (em português)
 local function file_cmd()
   local file = vim.api.nvim_buf_get_name(0)
-  local fn = M.single[vim.bo.filetype]
-  if file == "" or not fn then
-    return nil
+  local ft = vim.bo.filetype
+  local fn = M.single[ft]
+  if file == "" then
+    return nil, "Salve o arquivo com um nome primeiro (:w nome.ext): sem nome não dá para saber a linguagem"
+  elseif not fn then
+    local langs = vim.tbl_keys(M.single)
+    table.sort(langs)
+    return nil,
+      ("Não sei executar arquivos “%s” sozinhos (fora de um projeto). Linguagens: %s. Comando próprio: <leader>rc"):format(
+        ft ~= "" and ft or vim.fn.fnamemodify(file, ":e"),
+        table.concat(langs, ", ")
+      )
+  end
+  local prog = needs[ft]
+  prog = type(prog) == "function" and prog() or prog
+  if prog and vim.fn.executable(prog) == 0 then
+    return nil, ("%s não está instalado (ou não está no PATH): :DevCheck mostra como instalar"):format(prog)
   end
   return fn(file), vim.fs.dirname(file)
 end
+M._file_cmd = file_cmd -- para testes
 
 ---@param action "run"|"build"|"test"
 function M.action(action)
@@ -471,8 +506,12 @@ end
 function M.run_file_sanitize(thread)
   local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
   if not M.compilers[ft] or file == "" then
-    vim.notify("Sanitizers: só para arquivos C/C++", vim.log.levels.WARN, { title = "Runner" })
+    vim.notify("Sanitizers: só para arquivos C/C++ salvos", vim.log.levels.WARN, { title = "Runner" })
     return
+  end
+  local _, why = file_cmd()
+  if why then
+    return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
   end
   -- cada compilador tem o seu suporte: gcc/clang têm ASan, UBSan e TSan;
   -- o MinGW (gcc do Windows) não tem nenhum dos três
@@ -520,6 +559,10 @@ function M.debug_file()
   if not M.compilers[ft] or file == "" then
     vim.notify("Debug do arquivo: só C/C++ (outras linguagens: <leader>dc)", vim.log.levels.WARN, { title = "Runner" })
     return
+  end
+  local _, why = file_cmd()
+  if why then
+    return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
   end
   pcall(vim.cmd, "silent! wall")
   vim.fn.mkdir(tmpbin, "p")

@@ -419,8 +419,17 @@ local function with_root(fn)
   return function(...)
     local root = M.root()
     if not root then
-      notify("Nenhum CMakeLists.txt acima deste arquivo", vim.log.levels.WARN)
+      notify(
+        "Nenhum CMakeLists.txt acima deste arquivo (abra um arquivo do projeto; projeto novo: <leader>Tn → cpp/projeto-cmake)",
+        vim.log.levels.WARN
+      )
       return
+    end
+    if vim.fn.executable("cmake") == 0 then
+      return notify(
+        "cmake não está instalado (ou não está no PATH): :DevCheck mostra como instalar",
+        vim.log.levels.ERROR
+      )
     end
     return fn(root, ...)
   end

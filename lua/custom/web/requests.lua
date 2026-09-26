@@ -37,6 +37,21 @@ function M.root()
   return vim.fs.root(0, root_markers) or vim.fn.getcwd()
 end
 
+--- raiz utilizável → root | nil (avisa): a home inteira seria varrida (lento) e
+--- ganharia uma pasta ~/http
+local function project_root()
+  local root = M.root()
+  if vim.fs.normalize(root) == vim.fs.normalize(vim.fn.expand("~")) then
+    vim.notify(
+      "Nenhum projeto aberto (a pasta seria a sua home inteira): abra um arquivo do projeto e tente de novo",
+      vim.log.levels.WARN,
+      { title = "Requisições" }
+    )
+    return nil
+  end
+  return root
+end
+
 local function read(path)
   local f = io.open(path, "r")
   if not f then
@@ -259,11 +274,16 @@ end
 
 --- Gera/atualiza http/api.http com as rotas do projeto
 function M.generate()
-  local root = M.root()
+  local root = project_root()
+  if not root then
+    return
+  end
   local routes = M.scan(root)
   if #routes == 0 then
     vim.notify(
-      "Nenhuma rota encontrada em " .. vim.fn.fnamemodify(root, ":~"),
+      "Nenhuma rota encontrada em "
+        .. vim.fn.fnamemodify(root, ":~")
+        .. " (reconheço Spring, NestJS, Express/Fastify/Hono, Laravel e Go). Crie à mão: <leader>Ro → Novo arquivo",
       vim.log.levels.WARN,
       { title = "Requisições" }
     )
@@ -310,7 +330,10 @@ end
 
 --- Abre um arquivo da coleção (ou cria um novo)
 function M.open()
-  local root = M.root()
+  local root = project_root()
+  if not root then
+    return
+  end
   local dir = root .. "/http"
   local items = {}
   if vim.uv.fs_stat(dir) then

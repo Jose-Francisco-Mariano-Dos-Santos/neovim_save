@@ -168,30 +168,41 @@ end
 ---------------------------------------------------------------
 --- @param selection? string[] linhas selecionadas (modo visual)
 function M.new(selection)
+  local ui = require("custom.base.ui")
   local ft = vim.bo.filetype ~= "" and vim.bo.filetype or "all"
-  Snacks.input({ prompt = "Filetype do snippet (all = todos)", default = ft }, function(sft)
-    if not sft or sft == "" then
-      return
+  local known = {}
+  for _, x in ipairs(vim.fn.getcompletion("", "filetype")) do
+    known[x] = true
+  end
+  -- filetype digitado errado ("pyhton") criaria um pyhton.json que nunca é usado
+  local function check_ft(sft)
+    if sft == "all" or known[sft] or vim.uv.fs_stat(M.dir .. "/" .. sft .. ".json") then
+      return true
     end
-    Snacks.input({ prompt = "Prefixo (o que você digita)" }, function(prefix)
-      if not prefix or prefix == "" then
-        return
+    return false,
+      ("Tipo de arquivo desconhecido: “%s” — ex: python, lua, cpp, javascript (all = todos)"):format(sft)
+  end
+  ui.input_valid("Filetype do snippet (all = todos): ", ft, check_ft, function(sft)
+    ui.input_valid("Prefixo (o que você digita): ", "", function(prefix)
+      if prefix == "" then
+        return false, "Prefixo vazio: é o que você digita para o snippet aparecer (ex: fori)"
+      elseif prefix:find("%s") then
+        return false, "Prefixo sem espaços (ex: fori, cl-main)"
       end
-      Snacks.input({ prompt = "Descrição", default = prefix }, function(desc)
-        if desc == nil then
-          return
-        end
+      return true
+    end, function(prefix)
+      ui.input("Descrição: ", prefix, function(desc)
         local body = selection and escape_body(dedent(selection)) or { "$0" }
         edit_body({
           ft = sft,
           name = desc ~= "" and desc or prefix,
           prefix = prefix,
-          description = desc or "",
+          description = desc,
           body = body,
         })
       end)
     end)
-  end)
+  end, { completion = "filetype" })
 end
 
 --- Usado no modo visual
