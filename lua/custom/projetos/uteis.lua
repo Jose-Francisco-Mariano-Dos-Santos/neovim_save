@@ -3,7 +3,7 @@
 -- Execução de comandos, verificação de dependências e
 -- empacotamento (zip/tar/scp). Templates ficam em custom/projetos/templates.lua.
 --
--- Carregado sob demanda pelos atalhos <leader>U (lua/plugins/interactive_templates.lua).
+-- Carregado sob demanda pelos atalhos <leader>U (lua/plugins/projetos.lua).
 --
 -- Config opcional: um módulo `uteis` no seu runtimepath
 -- (ex: lua/uteis.lua ou lua/uteis/init.lua) retornando:
@@ -13,6 +13,7 @@
 local M = {}
 
 local unpack = unpack or table.unpack
+local ui = require("custom.base.ui")
 
 -- Trim de passada única (evita 2 gsubs completos por chamada)
 local function trim(s)
@@ -76,12 +77,12 @@ local function run_async(cmd, cwd, label)
 end
 
 local function prompt_run_command()
-  local cmd = vim.fn.input("Comando: ")
-  if cmd == "" then
-    return
-  end
-  local cwd = vim.fn.expand("%:p:h")
-  run_async(cmd, cwd, cmd)
+  ui.input("Comando (roda na pasta do arquivo atual): ", "", function(cmd)
+    if cmd == "" then
+      return
+    end
+    run_async(cmd, vim.fn.expand("%:p:h"), cmd)
+  end, "shellcmd")
 end
 
 ---------------------------------------------------------------
@@ -135,6 +136,9 @@ local function check_dependency(spec, cb)
   cb = cb or function(ok, msg)
     vim.notify(msg, ok and vim.log.levels.INFO or vim.log.levels.WARN)
   end
+  if not spec:find(":") then
+    spec = "bin:" .. spec -- "git" = programa no PATH (o caso mais comum)
+  end
   local kind, name = spec:match("^([%w_]+):(.+)$")
   if not kind or not dependency_checkers[kind] then
     return cb(
@@ -146,11 +150,11 @@ local function check_dependency(spec, cb)
 end
 
 local function prompt_check_dependency()
-  local spec = vim.fn.input("Verificar dependência (tipo:nome, ex: bin:git): ")
-  if spec == "" then
-    return
-  end
-  check_dependency(spec)
+  ui.input("Verificar dependência (ex: git, npm:axios, pip:requests): ", "", function(spec)
+    if spec ~= "" then
+      check_dependency(spec)
+    end
+  end)
 end
 
 ---------------------------------------------------------------
@@ -164,76 +168,147 @@ local function current_target()
   return path
 end
 
-local function compress_zip()
+--- o arquivo/pasta atual existe no disco? (buffer novo ainda não foi salvo)
+local function saved_target()
   local src = current_target()
-  local out = vim.fn.input("Salvar .zip como: ", vim.fn.fnamemodify(src, ":r") .. ".zip")
-  if out == "" then
+  if not vim.uv.fs_stat(src) then
+    vim.notify("O arquivo atual ainda não foi salvo (:w) — não há o que compactar/enviar", vim.log.levels.WARN)
+    return nil
+  end
+  return src
+end
+
+--- pergunta onde salvar; se já existe, confirma antes de trocar → cb(caminho absoluto)
+local function ask_output(prompt, default, dir, cb)
+  ui.input(prompt, default, function(out)
+    if out == "" then
+      return
+    end
+    local abs = vim.fs.normalize(vim.fn.fnamemodify(vim.fs.joinpath(dir, vim.fn.expand(out)), ":p"))
+    if out:match("^[/~]") or out:match("^%a:[/\\]") then
+      abs = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(out), ":p"))
+    end
+    if not vim.uv.fs_stat(abs) then
+      return cb(abs)
+    end
+    ui.ask_yes(("%s já existe. Substituir?"):format(vim.fn.fnamemodify(abs, ":~")), function()
+      vim.fn.delete(abs) -- o zip ACRESCENTARIA ao arquivo antigo em vez de trocar
+      cb(abs)
+    end, true)
+  end, "file")
+end
+
+local function compress_zip()
+  local src = saved_target()
+  if not src then
     return
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  local O = require("custom.base.os")
-  if vim.fn.executable("zip") == 1 then
-    run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
-  elseif not O.is_linux then
-    -- Windows/macOS: o tar (bsdtar) cria .zip pela extensão (-a)
-    run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base)
-  elseif vim.fn.executable(O.python()) == 1 then
-    -- Linux sem zip: o tar do GNU não faz .zip (sairia um .tar com nome .zip)
-    run_async({ O.python(), "-m", "zipfile", "-c", out, base }, dir, "Compactar (zip): " .. base)
-  else
-    vim.notify("Para .zip instale o zip (sudo apt install zip) ou use .tar.gz (<leader>Ucg)", vim.log.levels.WARN)
-  end
+  ask_output("Salvar .zip como: ", vim.fn.fnamemodify(src, ":t:r") .. ".zip", dir, function(out)
+    local O = require("custom.base.os")
+    if vim.fn.executable("zip") == 1 then
+      run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
+    elseif not O.is_linux then
+      -- Windows/macOS: o tar (bsdtar) cria .zip pela extensão (-a)
+      run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base)
+    elseif vim.fn.executable(O.python()) == 1 then
+      -- Linux sem zip: o tar do GNU não faz .zip (sairia um .tar com nome .zip)
+      run_async({ O.python(), "-m", "zipfile", "-c", out, base }, dir, "Compactar (zip): " .. base)
+    else
+      vim.notify("Para .zip instale o zip (sudo apt install zip) ou use .tar.gz (<leader>Ucg)", vim.log.levels.WARN)
+    end
+  end)
 end
 
 local function compress_targz()
-  local src = current_target()
-  local out = vim.fn.input("Salvar .tar.gz como: ", vim.fn.fnamemodify(src, ":r") .. ".tar.gz")
-  if out == "" then
+  local src = saved_target()
+  if not src then
     return
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  run_async({ "tar", "-czf", out, base }, dir, "Compactar (tar.gz): " .. base)
+  ask_output("Salvar .tar.gz como: ", vim.fn.fnamemodify(src, ":t:r") .. ".tar.gz", dir, function(out)
+    run_async({ "tar", "-czf", out, base }, dir, "Compactar (tar.gz): " .. base)
+  end)
 end
 
+--- Descompacta numa PASTA NOVA com o nome do arquivo (foto.zip → foto/), para
+--- não misturar nem sobrescrever o que já está na pasta do arquivo.
 local function decompress()
-  local src = vim.fn.input("Arquivo para descompactar: ", current_target())
-  if src == "" then
-    return
-  end
-  local dir = vim.fn.fnamemodify(src, ":h")
-  local base = vim.fn.fnamemodify(src, ":t")
-
-  if base:match("%.zip$") then
-    local O = require("custom.base.os")
-    if vim.fn.executable("unzip") == 1 then
-      run_async({ "unzip", "-o", base }, dir, "Descompactar: " .. base)
-    elseif O.is_linux then
-      run_async({ O.python(), "-m", "zipfile", "-e", base, "." }, dir, "Descompactar: " .. base) -- tar do GNU não abre .zip
-    else
-      run_async({ "tar", "-xf", base }, dir, "Descompactar: " .. base) -- bsdtar (Windows/macOS) abre .zip
+  ui.input("Arquivo para descompactar: ", current_target(), function(src)
+    if src == "" then
+      return
     end
-  elseif base:match("%.tar%.gz$") or base:match("%.tgz$") then
-    run_async({ "tar", "-xzf", base }, dir, "Descompactar: " .. base)
-  elseif base:match("%.tar$") then
-    run_async({ "tar", "-xf", base }, dir, "Descompactar: " .. base)
-  else
-    vim.notify("Formato não reconhecido (use .zip, .tar ou .tar.gz)", vim.log.levels.WARN)
-  end
+    src = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(src), ":p"))
+    local base = vim.fn.fnamemodify(src, ":t")
+    local stem = base:match("^(.-)%.tar%.gz$")
+      or base:match("^(.-)%.tgz$")
+      or base:match("^(.-)%.tar$")
+      or base:match("^(.-)%.zip$")
+    if not vim.uv.fs_stat(src) then
+      return vim.notify("Arquivo não encontrado: " .. src, vim.log.levels.ERROR)
+    elseif not stem then
+      return vim.notify("Formato não reconhecido: " .. base .. " (use .zip, .tar ou .tar.gz)", vim.log.levels.WARN)
+    end
+    local dest = vim.fs.joinpath(vim.fn.fnamemodify(src, ":h"), stem)
+    local function go()
+      vim.fn.mkdir(dest, "p")
+      local O = require("custom.base.os")
+      local label = ("Descompactar: %s → %s/"):format(base, vim.fn.fnamemodify(dest, ":~:."))
+      if base:match("%.zip$") then
+        if vim.fn.executable("unzip") == 1 then
+          run_async({ "unzip", "-o", src }, dest, label)
+        elseif O.is_linux then
+          run_async({ O.python(), "-m", "zipfile", "-e", src, "." }, dest, label) -- tar do GNU não abre .zip
+        else
+          run_async({ "tar", "-xf", src }, dest, label) -- bsdtar (Windows/macOS) abre .zip
+        end
+      elseif base:match("%.tar$") then
+        run_async({ "tar", "-xf", src }, dest, label)
+      else
+        run_async({ "tar", "-xzf", src }, dest, label)
+      end
+    end
+    if vim.uv.fs_stat(dest) then
+      return ui.ask_yes(
+        ("A pasta %s já existe: descompactar dentro dela (arquivos com o mesmo nome são trocados)?"):format(
+          vim.fn.fnamemodify(dest, ":~")
+        ),
+        go,
+        true
+      )
+    end
+    go()
+  end, "file")
 end
 
 local function send_file()
-  local src = current_target()
-  local dest = vim.fn.input("Destino (usuario@host:/caminho/ ou /caminho/local): ")
-  if dest == "" then
+  local src = saved_target()
+  if not src then
     return
   end
-  if dest:match("^[%w_.%-]+@[%w_.%-]+:") then
-    run_async({ "scp", "-r", src, dest }, nil, "Enviar via scp: " .. src .. " → " .. dest)
-  else
-    run_async({ "cp", "-r", src, dest }, nil, "Copiar: " .. src .. " → " .. dest)
-  end
+  ui.input("Destino (usuario@host:/caminho/ ou /caminho/local): ", "", function(dest)
+    if dest == "" then
+      return
+    end
+    if dest:match("^[%w_.%-]+@[%w_.%-]+:") then
+      run_async({ "scp", "-r", src, dest }, nil, "Enviar via scp: " .. src .. " → " .. dest)
+    elseif require("custom.base.os").is_win then
+      -- Windows não tem cp: Copy-Item faz o mesmo (arquivo ou pasta)
+      local q = function(p)
+        return "'" .. p:gsub("'", "''") .. "'"
+      end
+      run_async({
+        "powershell.exe",
+        "-NoProfile",
+        "-Command",
+        ("Copy-Item -Recurse -Force -LiteralPath %s -Destination %s"):format(q(src), q(dest)),
+      }, nil, "Copiar: " .. src .. " → " .. dest)
+    else
+      run_async({ "cp", "-r", src, dest }, nil, "Copiar: " .. src .. " → " .. dest)
+    end
+  end, "file")
 end
 
 M.trim = trim

@@ -16,3 +16,111 @@ ok(
   "template de projeto (.tree)",
   created and #created
 )
+
+---------------------------------------------------------------
+section("Cenários: templates (erros simples)")
+do
+  local user = H.user
+  local tree = io.open(root .. "/templates/cpp/projeto-cmake.tree"):read("*a")
+  local function answers(list)
+    local i = 0
+    vim.fn.input = function(o)
+      i = i + 1
+      local a = list[i]
+      if a == "ESC" then
+        return type(o) == "table" and o.cancelreturn or ""
+      end
+      return a or "demo"
+    end
+    return function()
+      return i
+    end
+  end
+  -- Esc na pergunta do nome: nada é criado
+  answers({ "ESC" })
+  local r = user({}, function()
+    ok(T.process_structure(tree, tmp .. "/tpl-esc") == nil, "Esc na pergunta: cancela")
+  end)
+  ok(not uv.fs_stat(tmp .. "/tpl-esc") and r.said("cancelada"), "cancelado: nenhuma pasta criada e avisa", r.all())
+  -- vazio e com espaço: pergunta de novo
+  local asked = answers({ "", "meu projeto", "meu-projeto" })
+  T.process_structure(tree, tmp .. "/tpl-ok")
+  ok(asked() == 3 and uv.fs_stat(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt"), "nome vazio ou com espaço: pergunta de novo", asked())
+  -- projeto com o mesmo nome já existe: pergunta antes de sobrescrever
+  vim.fn.writefile({ "# MEU CMAKE" }, tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")
+  answers({ "meu-projeto" })
+  local done
+  r = user({ "Manter" }, function()
+    T.create_tree(tree, tmp .. "/tpl-ok", function(c)
+      done = c
+    end)
+  end)
+  ok(
+    done and vim.fn.readfile(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")[1] == "# MEU CMAKE" and r.prompts[1]:find("já existem"),
+    "arquivos que já existem: pergunta e mantém os seus",
+    vim.inspect(r.prompts)
+  )
+  answers({ "meu-projeto" })
+  r = user({ "Cancelar" }, function()
+    T.create_tree(tree, tmp .. "/tpl-ok", function()
+      error("não devia criar")
+    end)
+  end)
+  ok(vim.fn.readfile(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")[1] == "# MEU CMAKE", "cancelar: nada muda")
+  vim.fn.input = function()
+    return "demo"
+  end
+end
+
+section("Cenários: úteis (compactar, descompactar, dependência)")
+do
+  local user = H.user
+  local U = require("custom.projetos.uteis")
+  local dir = tmp .. "/uteis"
+  vim.fn.mkdir(dir, "p")
+  vim.fn.writefile({ "conteudo" }, dir .. "/a.txt")
+  vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.txt"))
+  local function wait_msg(rr, text)
+    return wait(function()
+      return rr.said(text)
+    end, 10000)
+  end
+  local r = user({ "a.tar.gz" }, function(rr)
+    U.compress_targz()
+    wait_msg(rr, "Compactar")
+  end)
+  ok(uv.fs_stat(dir .. "/a.tar.gz") and r.said("✔"), "compactar .tar.gz", r.all())
+  local before = uv.fs_stat(dir .. "/a.tar.gz").mtime.sec
+  r = user({ "a.tar.gz", "Não" }, function()
+    U.compress_targz()
+  end)
+  ok(r.prompts[2] and r.prompts[2]:find("já existe"), "arquivo de saída já existe: pergunta antes", vim.inspect(r.prompts))
+  ok(uv.fs_stat(dir .. "/a.tar.gz").mtime.sec == before, "respondeu Não: o arquivo antigo fica")
+  vim.fn.writefile({ "NÃO PODE SUMIR" }, dir .. "/a.txt")
+  r = user({ dir .. "/a.tar.gz" }, function(rr)
+    U.decompress()
+    wait_msg(rr, "Descompactar")
+  end)
+  ok(
+    vim.fn.readfile(dir .. "/a/a.txt")[1] == "conteudo" and vim.fn.readfile(dir .. "/a.txt")[1] == "NÃO PODE SUMIR",
+    "descompactar vai para a pasta a/ e não sobrescreve o a.txt ao lado",
+    r.all()
+  )
+  r = user({ dir .. "/nao-existe.zip" }, function()
+    U.decompress()
+  end)
+  ok(r.said("não encontrado"), "descompactar arquivo que não existe: diz isso", r.all())
+  vim.cmd("bwipeout!")
+  vim.cmd.enew()
+  r = user({}, function()
+    vim.api.nvim_buf_set_name(0, dir .. "/novo-nao-salvo.txt")
+    U.compress_zip()
+  end)
+  ok(r.said("ainda não foi salvo"), "buffer novo sem salvar: explica em vez de erro do zip", r.all())
+  vim.cmd("bwipeout!")
+  local res
+  U.check_dependency("nvim", function(good, msg)
+    res = { good, msg }
+  end)
+  ok(res and res[1] and res[2]:find("binário 'nvim'"), "dependência sem tipo (só o nome) = programa no PATH", res and res[2])
+end

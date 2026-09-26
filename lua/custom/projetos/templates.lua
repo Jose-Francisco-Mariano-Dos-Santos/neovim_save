@@ -61,19 +61,47 @@ end
 
 -- {{_ask:Nome_}} -> pergunta UMA vez por nome distinto
 -- (o nome pode ter espaços/acentos/dicas: {{_ask:Módulo (ex: github.com/voce/api)_}})
+-- Todos são nomes (pasta, projeto, classe, pacote...): vazio ou com espaço
+-- pergunta de novo explicando; Esc cancela a criação → nil.
+local CANCEL = "\27cancelado"
+local function ask_value(var_name)
+  local prompt = "Valor para '" .. var_name .. "': "
+  while true do
+    local ok_input, answer = pcall(vim.fn.input, { prompt = prompt, cancelreturn = CANCEL })
+    if not ok_input or answer == CANCEL then
+      return nil
+    end
+    answer = vim.trim(answer)
+    if answer ~= "" and not answer:find("%s") then
+      return answer
+    end
+    prompt = ("✗ %s · Valor para '%s' (Esc cancela): "):format(
+      answer == "" and "vazio" or "sem espaços (use - ou _)",
+      var_name
+    )
+  end
+end
+
 local function expand_asks(content)
-  return (
-    content:gsub("{{_ask:([^\n{}]-)_}}", function(var_name)
-      if named_var_cache[var_name] == nil then
-        local ok_input, answer = pcall(vim.fn.input, "Valor para '" .. var_name .. "' (Enter = não definido): ")
-        if not ok_input or answer == "" then
-          answer = "não definido"
-        end
-        named_var_cache[var_name] = answer
+  local cancelled = false
+  local out = content:gsub("{{_ask:([^\n{}]-)_}}", function(var_name)
+    if cancelled then
+      return ""
+    end
+    if named_var_cache[var_name] == nil then
+      local answer = ask_value(var_name)
+      if not answer then
+        cancelled = true
+        return ""
       end
-      return named_var_cache[var_name]
-    end)
-  )
+      named_var_cache[var_name] = answer
+    end
+    return named_var_cache[var_name]
+  end)
+  if cancelled then
+    return nil
+  end
+  return out
 end
 
 local function expand_template_vars(content, file_name)
@@ -103,10 +131,13 @@ local function expand_template_vars(content, file_name)
 
   -- {{_variable_}} -> pergunta TODA vez
   content = content:gsub("{{_variable_}}", function()
-    return vim.fn.input("Variable name: ", "")
+    return vim.fn.input("Nome da variável: ", "")
   end)
 
   content = expand_asks(content)
+  if not content then
+    return nil -- Esc numa pergunta
+  end
 
   -- {{_lua:expressão_}} com ambiente isolado
   content = content:gsub("{{_lua:(.-)_}}", function(expr)
@@ -187,13 +218,29 @@ end
 -- 3) Parser do manifesto (.tree)
 ---------------------------------------------------------------
 --- @return string[]? created arquivos criados (nil em erro)
-local function process_structure(input, base_path)
+--- opts.dry: só lista os caminhos (não cria nada, não roda comandos)
+--- opts.keep: caminhos que já existem e devem ficar como estão
+--- opts.reuse: usa as respostas das perguntas {{_ask}} da rodada anterior
+---@param opts? {dry?:boolean, keep?:table<string, boolean>, reuse?:boolean}
+local function process_structure(input, base_path, opts)
+  opts = opts or {}
+  if not opts.reuse then
+    named_var_cache = {}
+  end
   local created = {}
   local with_header = not input:find("@no-header", 1, true)
 
   local function create_file(dir, name, raw_body)
     local path = dir .. "/" .. name
-    local body = expand_template_vars(raw_body or "", name):gsub(CURSOR, "")
+    local body = expand_template_vars(raw_body or "", name)
+    if not body then
+      error("cancelado", 0)
+    end
+    if opts.dry or (opts.keep or {})[path] then
+      created[#created + 1] = opts.dry and path or nil
+      return
+    end
+    body = body:gsub(CURSOR, "")
     if write_file(path, (with_header and make_header(name) or "") .. body .. "\n") then
       created[#created + 1] = path
     end
@@ -201,6 +248,10 @@ local function process_structure(input, base_path)
 
   -- {{_ask:...}} vale também em nomes de pastas/arquivos
   input = expand_asks(input)
+  if not input then
+    vim.notify("Criação cancelada", vim.log.levels.INFO, { title = "Template" })
+    return nil
+  end
 
   -- Protege blocos <<<TAG ... TAG antes de normalizar espaços
   local content_store = {}
@@ -278,7 +329,7 @@ local function process_structure(input, base_path)
     if sigil == "!" then
       i = i + 1
       local cmd = parse_until_delim()
-      if cmd ~= "" then
+      if cmd ~= "" and not opts.dry then
         uteis.run_async(cmd, current_path, cmd)
       end
       return
@@ -287,7 +338,7 @@ local function process_structure(input, base_path)
     if sigil == "?" then
       i = i + 1
       local spec = parse_until_delim()
-      if spec ~= "" then
+      if spec ~= "" and not opts.dry then
         uteis.check_dependency(spec) -- em segundo plano; avisa numa notificação
       end
       return
@@ -303,7 +354,9 @@ local function process_structure(input, base_path)
     if i <= len and input:sub(i, i) == "(" then
       i = i + 1
       local new_path = current_path .. "/" .. name
-      vim.fn.mkdir(new_path, "p")
+      if not opts.dry then
+        vim.fn.mkdir(new_path, "p")
+      end
 
       while true do
         skip_whitespace()
@@ -367,7 +420,11 @@ local function process_structure(input, base_path)
   end)
 
   if not ok then
-    vim.notify("Erro no parsing da estrutura: " .. tostring(err), vim.log.levels.ERROR)
+    if err == "cancelado" then
+      vim.notify("Criação cancelada", vim.log.levels.INFO, { title = "Template" })
+    else
+      vim.notify("Erro no parsing da estrutura: " .. tostring(err), vim.log.levels.ERROR)
+    end
     return nil
   end
   return created
@@ -503,7 +560,11 @@ function M.apply_to_buffer(item, buf)
   local name = vim.api.nvim_buf_get_name(buf)
   local content = read(item.file) or ""
   named_var_cache = {}
-  set_buffer(buf, expand_template_vars(content, name ~= "" and name or item.name))
+  local text = expand_template_vars(content, name ~= "" and name or item.name)
+  if not text then
+    return vim.notify("Template cancelado", vim.log.levels.INFO)
+  end
+  set_buffer(buf, text)
   vim.notify("Template '" .. item.name .. "' aplicado", vim.log.levels.INFO)
 end
 
@@ -523,6 +584,9 @@ local function create_from_file_template(item)
     end
     named_var_cache = {}
     local text = expand_template_vars(read(item.file) or "", path)
+    if not text then
+      return vim.notify("Template cancelado", vim.log.levels.INFO)
+    end
     local lines = vim.split(text, "\n")
     local cursor = take_cursor(lines)
     if write_file(path, table.concat(lines, "\n")) then
@@ -542,10 +606,8 @@ local function create_from_tree(item)
       return
     end
     dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("/$", "")
-    vim.fn.mkdir(dir, "p")
     named_var_cache = {}
-    local created = process_structure(read(item.file) or "", dir)
-    if created then
+    M.create_tree(read(item.file) or "", dir, function(created)
       vim.notify(
         ("%d arquivo(s) criado(s) em %s"):format(#created, vim.fn.fnamemodify(dir, ":~")),
         vim.log.levels.INFO,
@@ -554,6 +616,60 @@ local function create_from_tree(item)
       if created[1] then
         vim.cmd.edit(vim.fn.fnameescape(created[1]))
       end
+    end)
+  end)
+end
+
+--- Cria a estrutura em `dir`. Se algum arquivo já existe (ex: projeto com o
+--- mesmo nome), pergunta: manter os existentes, sobrescrever ou cancelar.
+--- As perguntas {{_ask}} são feitas uma vez só. → cb(criados)
+function M.create_tree(text, dir, cb)
+  local planned = process_structure(text, dir, { dry = true })
+  if not planned then
+    return
+  end
+  local existing = vim.tbl_filter(function(p)
+    return vim.uv.fs_stat(p) ~= nil
+  end, planned)
+  local function go(keep)
+    vim.fn.mkdir(dir, "p")
+    local created = process_structure(text, dir, { keep = keep, reuse = true })
+    if created then
+      if keep and next(keep) then
+        vim.notify(
+          ("%d arquivo(s) que já existiam foram mantidos"):format(vim.tbl_count(keep)),
+          vim.log.levels.INFO,
+          { title = "Template" }
+        )
+      end
+      cb(created)
+    end
+  end
+  if #existing == 0 then
+    return go(nil)
+  end
+  local shown = vim.tbl_map(function(p)
+    return vim.fn.fnamemodify(p, ":~:.")
+  end, vim.list_slice(existing, 1, 3))
+  vim.ui.select({
+    "Manter os que já existem (criar só os que faltam)",
+    ("Sobrescrever %d arquivo(s)"):format(#existing),
+    "Cancelar",
+  }, {
+    prompt = ("%d arquivo(s) já existem: %s%s"):format(
+      #existing,
+      table.concat(shown, ", "),
+      #existing > 3 and ", …" or ""
+    ),
+  }, function(choice, idx)
+    if idx == 1 then
+      local keep = {}
+      for _, p in ipairs(existing) do
+        keep[p] = true
+      end
+      go(keep)
+    elseif idx == 2 then
+      go(nil)
     end
   end)
 end
