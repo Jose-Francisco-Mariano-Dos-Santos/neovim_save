@@ -19,7 +19,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | CMake (`<leader>m`) | `lua/custom/codigo/cmake.lua` |
 | Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
 | Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
-| Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` |
+| Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose) |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
 | Live Server (também na rede local) / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
@@ -88,6 +88,9 @@ nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 bash tests/vps.sh                                     # remoto de verdade: container com sshd + Docker
 bash tests/vps.sh preparar                            # VPS zerada com systemd: "Preparar servidor" + SSH deste PC
 bash tests/vps.sh escola                              # este PC numa rede de escola (só 80/443 saem)
+bash tests/graficos.sh                                # templates raylib/OpenGL/Vulkan: compila e roda (container)
+bash tests/servidores-prontos.sh                      # templates/servidor/: compose up + /health + banco
+bash tests/dockerfiles.sh                             # templates/docker/Dockerfile.*: build + healthy + sem root
 bash tests/vps.sh parar                               # apaga os containers
 NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar   # link real da Cloudflare
 ```

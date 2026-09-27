@@ -582,7 +582,10 @@ Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categori
 |---|---|---|
 | C++ | `projeto-cmake` | CMake + GoogleTest + compile_commands |
 | C++ | `projeto-biblioteca` | biblioteca (lógica) + executável + testes + **CMakePresets** (debug/release/asan) |
-| C++ | `jogo-raylib` | jogo 2D com raylib (baixada pelo CMake; usa o GLFW do sistema) |
+| C++ | `jogo-raylib` | jogo 2D com raylib 6.0 (baixada pelo CMake; usa o GLFW do sistema) |
+| C++ | `jogo-raylib-raygui` | raylib + raygui: menu com botões, slider e caixa de seleção |
+| C++ | `opengl-glfw` | OpenGL 3.3 core: GLFW + glad (vem com o GLFW, sem Python) + glm; shaders em arquivos |
+| C++ | `vulkan-triangulo` | Vulkan 1.3 com *dynamic rendering*, validação em Debug, shaders pelo `glslc` (`:DevCheck` instala) |
 | Java | `projeto-maven` / `projeto-gradle` | Java 21 + JUnit 5 |
 | Java | `projeto-spring-boot` | Spring Boot 3 + JPA + H2 + testes |
 | Java | `projeto-spring-postgres` | Spring completo: Postgres + Flyway + DTOs + erros RFC 9457 + Actuator + Compose + Testcontainers |
@@ -599,7 +602,23 @@ Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categori
 | HTML | `site-basico` | HTML/CSS/JS para o Live Server |
 | Terraform | `modulo` | módulo com variables/main/outputs/versions + exemplo |
 | K8s | `app.yaml`, `ingress.yaml` | Deployment+Service, Ingress |
-| Docker | `compose.yaml`, `Dockerfile.node`, `Dockerfile.spring` | arquivos soltos |
+| Docker | `Dockerfile.{node,spring,go,python,cpp,estatico,vite,laravel}`, `dockerignore`, `compose.yaml` | arquivos soltos: multi-stage, sem root e com `HEALTHCHECK` |
+
+**Servidores prontos (`servidor/`):** cada um sobe inteiro com `docker compose up --build`. Todos trazem:
+- Dockerfile, `compose.yaml` com o banco (healthcheck e volume) e `/health`;
+- um **`.env` com senha aleatória** (fora do git e da imagem);
+- porta aberta **só neste PC** (`127.0.0.1`).
+
+Para publicar num servidor, use `<leader>kw`.
+
+| Template | O que cria |
+|---|---|
+| `python-api-postgres` | FastAPI + psycopg 3 (pool assíncrono) + Postgres 18; documentação em `/docs` |
+| `go-api-postgres` | Go `net/http` (sem framework) + pgx + Postgres 18, desligamento limpo |
+| `node-api-postgres-redis` | Express 5 + TypeScript + Postgres 18 + Redis 8 |
+| `spring-api-postgres` | Spring Boot 4.1 (Java 25) + JPA + Actuator (`/health`) + Postgres 18 |
+| `laravel-mysql` | Laravel (PHP 8.4-FPM + Caddy) + MySQL 8.4. Cria o Laravel com o Composer do PC ou, sem PHP, com o do Docker |
+| `site-estatico-caddy` | HTML/CSS/JS pelo Caddy: compressão, cache, cabeçalhos de segurança e página 404 |
 
 Há também **templates de arquivo**:
 - Java: Classe, Controller, Entity, Repository, Service;
@@ -667,9 +686,16 @@ No corpo, use:
 | Linguagem | Prefixo — descrição |
 |---|---|
 | C++ | `cpmain` esqueleto de competição · `fastio` E/S rápida · `forr` for por range · `cpvec` lê n e um vector · `cpbfs` BFS · `cpdfs` DFS com lambda · `cpgraph` lê grafo |
+| raylib (C++) | `rlmain` janela e laço · `rlmove` mover com setas/WASD · `rltex` textura · `rlcam` câmera 2D · `rlsom` som |
+| OpenGL/Vulkan (C++) | `glwin` janela GLFW 3.3 · `glshader` compilar shader com erro · `glvao` VAO/VBO · `glmmvp` matrizes · `vkcheck` VK_CHECK · `vkbarrier` barreira de imagem |
+| GLSL (`.vert`/`.frag`) | `glvert` · `glfrag` (OpenGL 3.3) · `vkvert` · `vkfrag` (Vulkan) |
+| Dockerfile | `dkmulti` multi-stage · `dkuser` sem root · `dkhealth` HEALTHCHECK · `dkcache` cache do BuildKit · `dkpy` Python · `dkgo` Go |
+| compose (YAML) | `dcpg` Postgres · `dcmysql` MySQL · `dcredis` Redis · `dcapp` app que espera o banco · `dccaddy` Caddy com HTTPS |
+| Python | `fapi` app FastAPI · `fget` rota GET · `fpost` POST com validação |
+| TypeScript | `exapp` app Express 5 · `exroute` rota |
 | Java | `restcontroller` · `dto` (record com validação) · `test` · `testclass` · `webmvctest` |
 | Go | `handler` (responde JSON) · `writejson` · `ttest` (table-driven) · `errw` (`fmt.Errorf(...: %w)`) |
-| React (JSX/TSX) | `rcomp` componente · `ust` useState · `uef` useEffect · `ufetch` hook de fetch |
+| React (JSX/TSX) | `rcomp` componente · `ust` useState (o nome do setter é o 2º campo) · `uef` useEffect · `ufetch` hook de fetch |
 
 ---
 
@@ -1419,6 +1445,11 @@ Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar`
 **VPS zerada (Docker com systemd):** `bash tests/vps.sh preparar` simula uma VPS nova (Ubuntu, entrando como root) e roda `tests/preparar.lua`. Precisa de internet (instala fail2ban e Docker dentro do container).
 - **Preparar servidor (`<leader>kb`), pelo menu, passo a passo:** usuário com sudo, SSH endurecido, ufw, fail2ban e Docker. Depois confere tudo por uma conexão nova.
 - **SSH deste PC (`<leader>kh`):** roda os scripts de desligar e ligar dentro do container. Confere a porta 22, a chave do "celular" entrando e o ufw só para a rede local. O seu PC não é tocado.
+
+**Templates (Docker, nada instalado no PC):**
+- `bash tests/graficos.sh` cria os templates gráficos de C/C++ (raylib, raygui, OpenGL e Vulkan). Depois compila sem avisos e roda cada um 4 s numa tela virtual, com mesa/lavapipe.
+- `bash tests/servidores-prontos.sh` sobe cada servidor pronto com `docker compose`. Depois testa `/health` e uma gravação no banco, e apaga tudo.
+- `bash tests/dockerfiles.sh` monta cada Dockerfile avulso com um app mínimo e espera o `HEALTHCHECK` ficar `healthy`, rodando sem root.
 
 **Rede de escola (Docker):** `bash tests/vps.sh escola` roda o Neovim num container que só deixa sair DNS e as portas 80/443, como em escolas, empresas e Wi-Fi público. Confere que o SSH e o túnel funcionam pela porta 443. Confere também que, quando algo é bloqueado, a mensagem diz que o problema é a **rede**, e não o servidor. `ESCOLA_BLOQUEIO=reject` testa o outro tipo de bloqueio.
 

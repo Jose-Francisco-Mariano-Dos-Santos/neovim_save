@@ -170,6 +170,24 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
+2026-09-27 (templates, servidores prontos e snippets)
+  Ponto de retorno: tag antes-templates-2026-09-27.
+  [x] tests/graficos.sh (container, tela virtual): jogo-raylib (6.0),
+      jogo-raylib-raygui, opengl-glfw, vulkan-triangulo: criam, compilam
+      sem avisos e rodam 4 s; Vulkan sem erro da camada de validação.
+  [x] tests/servidores-prontos.sh: python, go, node(+redis), spring (Boot
+      4.1/Java 25), laravel (MySQL), site estático — compose up --wait,
+      /health 200, POST/GET no banco.
+  [x] tests/dockerfiles.sh: go, python, node, estático, vite (healthy e sem
+      root) e cpp (roda).
+  [x] Achados e corrigidos: Spring sem curl/wget (healthcheck via
+      /dev/tcp); Laravel compilando PHP >20 min (agora pacotes do Alpine);
+      gcc:14 com 1,4 GB (agora Debian slim); Postgres 18 mudou a pasta do
+      volume; snippet useState nunca expandia (transformação não suportada
+      pelo motor do Neovim).
+  [ ] Não testado aqui: templates gráficos no macOS/Windows (CI só roda
+      tests/run.lua); Vulkan numa GPU real (testado no lavapipe).
+
 2026-09-27 (caminhos com espaço e acento)
   [i] A falha vista no Actions (run 36085964314, macOS) era uma
       REEXECUÇÃO de um commit antigo (ca86c9c, 25/09), anterior à correção
