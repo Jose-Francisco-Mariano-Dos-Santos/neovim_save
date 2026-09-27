@@ -129,9 +129,20 @@ for p in "${SITES[@]}"; do
   elif [ "$cod" = 000 ]; then
     if [ -n "$LOGIN" ]; then
       dentro=$("${SSH[@]}" "curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:$p/" 2>/dev/null)
-      if [ "$dentro" = 200 ]; then
-        falhou "http://$IP:$p não abre daqui, mas funciona dentro do servidor" \
-          "firewall bloqueando: no PC, sudo ufw allow $p/tcp (ou publique de novo pelo Neovim)"
+      # em qual endereço a porta escuta: 127.0.0.1/::1 = só o próprio PC entra
+      ends=$("${SSH[@]}" "ss -tlnH 2>/dev/null | awk '{print \$4}' | grep -E ':$p\$'" 2>/dev/null)
+      fw=$("${SSH[@]}" "grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf && echo ufw; systemctl is-active --quiet firewalld 2>/dev/null && echo firewalld" 2>/dev/null)
+      if [ "$dentro" = 200 ] || [ "${dentro:0:1}" = 3 ]; then
+        if [ -n "$ends" ] && ! echo "$ends" | grep -qvE '^(127\.|\[::1\]|\[::ffff:127\.)'; then
+          falhou "http://$IP:$p não abre daqui: a app só aceita conexões do próprio PC ($(echo $ends | tr '\n' ' '))" \
+            "não é firewall. Use o túnel (abaixo) ou faça a app escutar em 0.0.0.0 (Live Server/servidores de dev: opção host)"
+        elif [ -n "$fw" ]; then
+          falhou "http://$IP:$p não abre daqui, mas funciona dentro do servidor (escuta em $(echo $ends | tr '\n' ' '))" \
+            "firewall ($fw) bloqueando: no PC, sudo ufw allow $p/tcp (ou publique de novo pelo Neovim)"
+        else
+          falhou "http://$IP:$p não abre daqui; a app escuta na rede e não há firewall ligado no PC" \
+            "o roteador pode estar isolando aparelhos (\"isolamento de clientes\"/rede de convidados) ou há outro firewall"
+        fi
       else
         falhou "http://$IP:$p não responde nem dentro do servidor" \
           "a app não está rodando: Neovim → <leader>kw → Logs ao vivo (ou Deploy agora)"

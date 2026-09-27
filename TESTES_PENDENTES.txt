@@ -129,6 +129,11 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
   Falta   : parte de sites (IP:porta) e túnel SSH: rodar de novo informando
             a porta de um site no ar no PC (ex.: 8080 do Live Server ou de
             um app publicado).
+  Acesso da IA ao celular: Termux com sshd (porta 8022) autorizando a
+            chave ~/.ssh/nvim_teste_termux (criada só para isso; comentário
+            "claude-teste-termux"). No celular: pkill sshd para cortar;
+            apagar a linha claude-teste-termux do ~/.ssh/authorized_keys
+            do Termux para revogar.
   Nota    : a "escadinha" de recuos ao colar a saída vem da cópia no
             Termux, não do script.
 
@@ -162,6 +167,12 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 ================================================================================
 
 2026-09-27
+  [x] Termux com porta 5500 (Live Server): o script culpava o firewall,
+      mas o ufw está DESLIGADO e o Live Server escuta só em 127.0.0.1
+      (de propósito). Script corrigido: olha o endereço de escuta (ss) e se
+      há firewall ligado antes de sugerir "ufw allow".
+  [ ] Decidir: Live Server com opção "mostrar na rede local" (0.0.0.0,
+      com prazo e registro na Segurança) para testar no celular sem túnel.
   [x] Item 1: CI verde nos três sistemas (run 36286180058):
       Linux 193 ok · macOS 193 ok · Windows 185 ok (alguns testes só
       existem fora do Windows) · DevCheck --list ok.
