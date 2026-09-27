@@ -200,7 +200,7 @@ M.projects = {
     end,
     test_file = function(root, file)
       local rel = vim.fs.relpath(root, vim.fs.dirname(file)) or "."
-      return "go test ./" .. rel
+      return "go test " .. O.quote("./" .. rel) -- pasta com espaço
     end,
     tasks = function()
       return { "go mod tidy", "go vet ./...", "go test -race ./...", "go test -cover ./...", "go generate ./..." }

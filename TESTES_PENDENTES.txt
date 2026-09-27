@@ -170,6 +170,19 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
+2026-09-27 (caminhos com espaço e acento)
+  [i] A falha vista no Actions (run 36085964314, macOS) era uma
+      REEXECUÇÃO de um commit antigo (ca86c9c, 25/09), anterior à correção
+      dos testes (/var vs /private/var). Reexecutar um run antigo roda o
+      código daquele commit: para conferir o estado atual, veja o run mais
+      recente (gh run list -R josemariano12/neovim_save -L 3).
+  [x] Deploy real (tests/vps.sh) com projeto em "Área de trabalho/Meu Site"
+      e chave SSH em "minhas chaves ssh/chave de teste": rsync e tar|ssh
+      enviam arquivo "arquivo com espaço ção.txt" — 18 ok.
+  [x] Compartilhar pasta e Live Server: nomes com espaço e acento (%20,
+      %C3%A7) → 200; Live Server numa pasta com espaço e acento.
+  [x] Corrigido: "testar pacote" do Go (go test ./<pasta>) sem aspas.
+
 2026-09-27 (decisões da pessoa, implementadas e testadas)
   [x] Live Server na rede local (<leader>Wl / :LiveServerRede): escuta
       também no IP do Wi-Fi, com prazo e em <leader>kz; outros aparelhos não

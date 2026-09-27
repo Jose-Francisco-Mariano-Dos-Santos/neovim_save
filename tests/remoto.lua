@@ -129,9 +129,17 @@ section("Deploy de ponta a ponta (site estático por IP:porta)")
 local web = tonumber(vim.env.NVIM_TESTE_WEB or "")
 if web then
   local Publicar = require("custom.servidores.publicar")
-  local proj = H.tmp .. "/site-e2e"
+  -- caminhos com espaço e acento, como "~/Área de trabalho/Web" e chaves em
+  -- "C:\Users\José Silva\.ssh" (o rsync -e e o tar|ssh precisam das aspas)
+  local proj = H.tmp .. "/Área de trabalho/Meu Site"
   vim.fn.mkdir(proj, "p")
   vim.fn.writefile({ "<h1>ola do teste</h1>" }, proj .. "/index.html")
+  vim.fn.writefile({ "espaço ok" }, proj .. "/arquivo com espaço ção.txt")
+  local keydir = H.tmp .. "/minhas chaves ssh"
+  vim.fn.mkdir(keydir, "p")
+  vim.uv.fs_copyfile(key, keydir .. "/chave de teste")
+  vim.fn.setfperm(keydir .. "/chave de teste", "rw-------")
+  srv = vim.tbl_extend("force", srv, { key = keydir .. "/chave de teste" })
   H.with_data({ servers = { srv } }, function(Dd)
     local d = {
       name = "site",
@@ -170,7 +178,34 @@ if web then
       r.all() .. "\n      terminal:\n      " .. table.concat(term, "\n      ")
     )
     local page = vim.system({ "curl", "-s", "http://127.0.0.1:" .. web }, { text = true }):wait().stdout or ""
-    ok(page:find("ola do teste", 1, true), "a página publicada é a do projeto", page)
+    ok(
+      page:find("ola do teste", 1, true),
+      "a página publicada é a do projeto (pasta e chave com espaço/acento)",
+      page
+    )
+    local _, sp = run(srv, "cat ~/apps/site/'arquivo com espaço ção.txt'")
+    ok(sp:find("espaço ok", 1, true), "rsync: arquivo com espaço e acento chegou ao servidor", sp)
+    -- o outro jeito de enviar (Windows, ou sem rsync): tar | ssh
+    run(srv, "rm -f ~/apps/site/'arquivo com espaço ção.txt'")
+    local up
+    H.with(H.O, {
+      has = function(b)
+        return b ~= "rsync" and vim.fn.executable(b) == 1
+      end,
+    }, function()
+      Publicar.upload(d, srv, function(okk, e)
+        up = { okk, e }
+      end)
+      wait(function()
+        return up ~= nil
+      end, 60000)
+    end)
+    local _, sp2 = run(srv, "cat ~/apps/site/'arquivo com espaço ção.txt'")
+    ok(
+      up and up[1] and sp2:find("espaço ok", 1, true),
+      "tar | ssh: também envia com pasta e chave com espaço/acento",
+      vim.inspect(up) .. " " .. sp2
+    )
     -- visto do celular (com NVIM_TESTE_CELULAR e VPS_WEB_HOST=0.0.0.0)
     local lan = vim.env.VPS_WEB_HOST and vim.env.VPS_WEB_HOST ~= "127.0.0.1" and H.O.lan_ip()
     if vim.env.NVIM_TESTE_CELULAR and lan then

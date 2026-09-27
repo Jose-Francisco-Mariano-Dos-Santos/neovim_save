@@ -4,16 +4,17 @@ local ok, section, wait, tmp, user = H.ok, H.section, H.wait, H.tmp, H.user
 section("Cenários: Live Server")
 do
   local L = require("custom.web.liveserver")
-  local site = tmp .. "/ls/site"
+  local site = tmp .. "/ls/Área de trabalho/meu site" -- pasta com espaço e acento
   vim.fn.mkdir(site, "p")
+  vim.fn.writefile({ "espaco" }, site .. "/pagina ção.txt")
   vim.fn.writefile({ "<html><body>oi</body></html>" }, site .. "/index.html")
-  vim.fn.writefile({ "SEGREDO" }, tmp .. "/ls/fora.txt")
+  vim.fn.writefile({ "SEGREDO" }, site .. "/../../fora.txt")
   user({}, function()
     L.start(site, true)
   end)
   local got = {}
   local pending = 0
-  for _, p in ipairs({ "/", "/../fora.txt", "/%2e%2e/fora.txt" }) do
+  for _, p in ipairs({ "/", "/../fora.txt", "/%2e%2e/fora.txt", "/pagina%20%C3%A7%C3%A3o.txt" }) do
     pending = pending + 1
     vim.system({
       "curl",
@@ -33,6 +34,11 @@ do
     return pending == 0
   end)
   ok(got["/"] == "200", "serve o index.html", got["/"])
+  ok(
+    got["/pagina%20%C3%A7%C3%A3o.txt"] == "200",
+    "pasta e arquivo com espaço e acento",
+    got["/pagina%20%C3%A7%C3%A3o.txt"]
+  )
   ok(
     got["/../fora.txt"] == "403" and got["/%2e%2e/fora.txt"] == "403",
     "não sai da pasta (../ → 403)",
@@ -134,20 +140,16 @@ do
   vim.fn.mkdir(S.dir, "p")
   local opened
   r = user({ "pyhton", "python", "for i", "fori", "loop" }, function()
-    H.with(
-      _G,
-      {
-        Snacks = {
-          win = function(o)
-            opened = o
-            return { close = function() end }
-          end,
-        },
+    H.with(_G, {
+      Snacks = {
+        win = function(o)
+          opened = o
+          return { close = function() end }
+        end,
       },
-      function()
-        S.new()
-      end
-    )
+    }, function()
+      S.new()
+    end)
   end)
   S.dir = saved_dir
   ok(

@@ -121,3 +121,18 @@ do
     vim.cmd("silent! %bwipeout!")
   end
 end
+
+section("Go: testar o pacote do arquivo atual numa pasta com espaço")
+do
+  local R = require("custom.codigo.runner")
+  local root = H.tmp .. "/go proj"
+  vim.fn.mkdir(root .. "/meu pacote", "p")
+  vim.fn.writefile({ "module x" }, root .. "/go.mod")
+  local cmd
+  for _, p in ipairs(R.projects) do
+    if p.name == "go" then
+      cmd = p.test_file(root, root .. "/meu pacote/a_test.go")
+    end
+  end
+  H.ok(cmd and cmd:find("['\"]%./meu pacote['\"]"), "go test do pacote vai entre aspas", cmd)
+end

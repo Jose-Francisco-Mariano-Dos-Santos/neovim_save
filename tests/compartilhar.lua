@@ -9,6 +9,7 @@ vim.fn.mkdir(base .. "/pub/sub", "p")
 vim.fn.mkdir(base .. "/fora", "p")
 vim.fn.mkdir(base .. "/pub/.git", "p")
 vim.fn.writefile({ "publico" }, base .. "/pub/a.txt")
+vim.fn.writefile({ "espaco" }, base .. "/pub/meu arquivo ção.txt")
 vim.fn.writefile({ "sub" }, base .. "/pub/sub/b.txt")
 vim.fn.writefile({ "SEGREDO" }, base .. "/pub/.env")
 vim.fn.writefile({ "x" }, base .. "/pub/.git/config")
@@ -21,6 +22,7 @@ local s = Pasta.serve(real, "127.0.0.1", "abc123", "pub")
 local url = "http://127.0.0.1:" .. s.port
 local cases = {
   { "/abc123/a.txt", "200" },
+  { "/abc123/meu%20arquivo%20%C3%A7%C3%A3o.txt", "200" }, -- nome com espaço e acento
   { "/abc123/", "200" },
   { "/abc123/sub/b.txt", "200" },
   { "/abc123", "301" },
