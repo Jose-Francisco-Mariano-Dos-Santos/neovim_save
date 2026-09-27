@@ -218,7 +218,7 @@ function M.ssh_enable_script(pubkey, user, ip)
     vim.list_extend(lines, {
       "# 1) servidor SSH (se ainda não estiver instalado)",
       "command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] || {",
-      "if command -v apt-get >/dev/null; then sudo apt-get update && sudo apt-get install -y openssh-server",
+      "if command -v apt-get >/dev/null; then sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server",
       "elif command -v dnf >/dev/null; then sudo dnf install -y openssh-server",
       "elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm openssh",
       "elif command -v zypper >/dev/null; then sudo zypper install -y openssh-server; fi",

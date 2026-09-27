@@ -15,9 +15,6 @@ local float = ui.float
 local Ssh = require("custom.servidores.ssh")
 local Comum = require("custom.servidores.publicar.comum")
 local where = Comum.where
-local function where(server)
-  return server and (" · " .. server.name) or ""
-end
 local notify = require("custom.base.ui").notifier("Deploy")
 
 --- Mostra `script` antes de rodar. O texto pode ser editado; <CR> executa o

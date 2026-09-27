@@ -16,15 +16,14 @@ M.config = {
   ask_timeout = 120, -- segundos para responder antes de fechar sozinho
   watch_every = 15 * 60, -- varredura em segundo plano (segundos)
   long_running = 2 * 3600, -- avisa sobre algo aberto na rede há mais que isso
+  state_file = vim.fn.stdpath("state") .. "/seguranca.json", -- o que sobrevive a sair do Neovim
 }
 
 M.icons = { alto = HIGH, medio = MED, baixo = LOW }
 local HL = { alto = "DiagnosticError", medio = "DiagnosticWarn", baixo = "DiagnosticInfo" }
 
-local state_file = vim.fn.stdpath("state") .. "/seguranca.json"
-
 function M.read_state()
-  local f = io.open(state_file, "r")
+  local f = io.open(M.config.state_file, "r")
   if not f then
     return {}
   end
@@ -34,8 +33,8 @@ function M.read_state()
 end
 
 function M.write_state(data)
-  vim.fn.mkdir(vim.fs.dirname(state_file), "p")
-  local f = io.open(state_file, "w")
+  vim.fn.mkdir(vim.fs.dirname(M.config.state_file), "p")
+  local f = io.open(M.config.state_file, "w")
   if f then
     f:write(vim.json.encode(data))
     f:close()

@@ -62,9 +62,16 @@ function M.ssh_port(server)
   return tonumber(server.port) or 22
 end
 
+-- portas em que o sshd escuta de verdade. Com redirecionamento (NAT, Docker,
+-- roteador) a porta "de fora" salva no servidor não é a de dentro: liberar só
+-- ela no firewall trancaria a pessoa para fora.
+-- (/run/sshd: sem ele o "sshd -T" falha no Ubuntu que sobe o SSH sob demanda)
+local SSHD_PORTS = [[sudo install -d -m 0755 /run/sshd
+SSHD_PORTS=$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2}' | sort -u)]]
+
 --- Script de firewall conforme o sistema (ufw, firewalld ou iptables da Oracle)
 local function firewall_script(f, ports)
-  local lines = { "set -e" }
+  local lines = { "set -e", "# portas do SSH lidas do próprio sshd (além da porta usada para entrar)", SSHD_PORTS }
   if f.firewall == "firewalld" then
     vim.list_extend(lines, {
       "# Oracle Linux / RHEL: firewalld",
@@ -73,6 +80,7 @@ local function firewall_script(f, ports)
     for _, p in ipairs(ports) do
       lines[#lines + 1] = ("sudo firewall-cmd --permanent --add-port=%d/tcp"):format(p)
     end
+    lines[#lines + 1] = 'for p in $SSHD_PORTS; do sudo firewall-cmd --permanent --add-port="$p"/tcp; done'
     lines[#lines + 1] = "sudo firewall-cmd --reload && sudo firewall-cmd --list-ports"
   elseif f.firewall == "iptables" then
     vim.list_extend(lines, {
@@ -85,17 +93,20 @@ local function firewall_script(f, ports)
         p
       )
     end
+    lines[#lines + 1] =
+      'for p in $SSHD_PORTS; do sudo iptables -C INPUT -p tcp --dport "$p" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport "$p" -m conntrack --ctstate NEW -j ACCEPT; done'
     vim.list_extend(lines, { "sudo netfilter-persistent save", "sudo iptables -S INPUT" })
   else
     vim.list_extend(lines, {
       "# ufw: bloqueia entrada por padrão e libera só as portas escolhidas",
-      "command -v ufw >/dev/null || { sudo apt-get update && sudo apt-get install -y ufw; }",
+      "command -v ufw >/dev/null || { sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ufw; }",
       "sudo ufw default deny incoming",
       "sudo ufw default allow outgoing",
     })
     for _, p in ipairs(ports) do
       lines[#lines + 1] = ("sudo ufw allow %d/tcp"):format(p)
     end
+    lines[#lines + 1] = 'for p in $SSHD_PORTS; do sudo ufw allow "$p"/tcp; done'
     vim.list_extend(lines, { "sudo ufw --force enable", "sudo ufw status verbose" })
   end
   return table.concat(lines, "\n")
@@ -151,12 +162,15 @@ echo "SSH: só chave, sem root e sem senha"
 local function fail2ban_script(f, port)
   local install = f.pm == "dnf"
       and 'sudo dnf install -y "oracle-epel-release-el$(rpm -E %rhel)" 2>/dev/null || sudo dnf install -y epel-release\nsudo dnf install -y fail2ban'
-    or "sudo apt-get update && sudo apt-get install -y fail2ban"
+    or "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y fail2ban"
   return table.concat({
     "set -e",
     install,
     "# bloqueia por 1h quem errar o login SSH 5 vezes em 10 minutos",
-    "sudo tee /etc/fail2ban/jail.local >/dev/null <<'EOF'",
+    "# (nas portas em que o sshd escuta de verdade; " .. port .. " se não der para ler)",
+    SSHD_PORTS,
+    ('P=$(echo $SSHD_PORTS | tr " " ","); P=${P:-%d}'):format(port),
+    "sudo tee /etc/fail2ban/jail.local >/dev/null <<EOF",
     "[DEFAULT]",
     "bantime = 1h",
     "findtime = 10m",
@@ -165,10 +179,12 @@ local function fail2ban_script(f, port)
     "",
     "[sshd]",
     "enabled = true",
-    "port = " .. port,
+    "port = $P",
     "EOF",
     "sudo systemctl enable --now fail2ban",
     "sudo systemctl restart fail2ban",
+    "# logo após reiniciar o socket ainda não existe: espera ficar pronto (até 15 s)",
+    "for _ in $(seq 30); do sudo fail2ban-client ping >/dev/null 2>&1 && break; sleep 0.5; done",
     "sudo fail2ban-client status sshd",
   }, "\n")
 end
@@ -183,7 +199,7 @@ local function docker_script(f)
     }, "\n")
   else
     install = table.concat({
-      "sudo apt-get update && sudo apt-get install -y ca-certificates curl rsync",
+      "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl rsync",
       "# script oficial do Docker (Ubuntu/Debian, x86 e ARM)",
       "curl -fsSL https://get.docker.com | sudo sh",
     }, "\n")
