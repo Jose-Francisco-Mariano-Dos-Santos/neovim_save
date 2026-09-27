@@ -118,3 +118,21 @@ do
   end)
   ok(none and none.close, "sem ufw ligado: não pede nada")
 end
+
+section('ufw em outro idioma (pt_BR: "Estado: ativo")')
+do
+  -- toda checagem de "ufw ligado" força a saída em inglês (LC_ALL=C)
+  local bad = {}
+  for _, f in ipairs(vim.fn.globpath(H.root .. "/lua", "**/*.lua", false, true)) do
+    for n, l in ipairs(vim.fn.readfile(f)) do
+      if l:find("Status: active", 1, true) and not l:find("LC_ALL=C ufw status", 1, true) then
+        bad[#bad + 1] = vim.fn.fnamemodify(f, ":t") .. ":" .. n
+      end
+    end
+  end
+  ok(#bad == 0, "checagens do ufw funcionam com o sistema em português", table.concat(bad, ", "))
+  local script = require("custom.servidores.este_pc.sistema").ssh_enable_script("", "u", "1.2.3.4")
+  if not H.O.is_win and not H.O.is_mac then
+    ok(script:find("LC_ALL=C ufw status", 1, true), "ligar SSH deste PC: libera a 22 para a rede local mesmo em pt_BR")
+  end
+end

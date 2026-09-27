@@ -184,8 +184,17 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       NVIM_TESTE_CELULAR=... bash tests/vps.sh → 17 ok.
   [x] Aviso "redes de escola/convidados isolam aparelhos" nos links da
       rede local (pasta e Live Server).
-  [ ] ufw LIGADO de verdade no PC: só a pessoa pode ligar (sudo); aí rodar
-      tests/celular.lua de novo para ver a porta temporária funcionando.
+  [x] ufw LIGADO de verdade no PC (pessoa ligou): Live Server na rede
+      local abriu no celular pela porta temporária (200; .env 404; 8080
+      continua bloqueada).
+  [x] BUG: com o sistema em português, "ufw status" diz "Estado: ativo" e
+      TODAS as checagens de "ufw ligado" falhavam (grep 'Status: active'):
+      ligar o SSH deste PC não liberava a 22 para a rede local (celular não
+      entrava), e o mesmo no preparar/stack/remover app. Corrigido com
+      LC_ALL=C + teste que barra qualquer checagem nova sem isso.
+  [x] Testes não dependem mais do ufw real (helpers: ufw_on = false).
+  [ ] Pessoa rodar <leader>kh → Endurecer (script corrigido) e conferir que
+      a 22 abre para o celular com o ufw ligado.
 
 2026-09-27 (celular e redes)
   [x] Celular (container isolado "testes" no Termux, confirmado: Debian,

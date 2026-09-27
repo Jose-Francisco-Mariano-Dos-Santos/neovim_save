@@ -193,5 +193,10 @@ H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
 require("custom.servidores.seguranca.registro").config.state_file = H.tmp .. "/seguranca.json"
+-- nem o firewall real: com o ufw ligado, abrir porta pediria sudo no meio do teste
+-- (o teste da porta temporária liga o ufw de mentira quando precisa)
+require("custom.servidores.seguranca.porta_temporaria").ufw_on = function()
+  return false
+end
 
 return H

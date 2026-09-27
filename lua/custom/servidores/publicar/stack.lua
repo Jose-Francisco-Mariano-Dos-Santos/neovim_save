@@ -295,7 +295,7 @@ function M.stack_script(st, apps, opts)
       "",
       "# libera as portas públicas no firewall do servidor (ufw, firewalld ou iptables da Oracle)",
       "abrir() {",
-      "  if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then sudo ufw allow \"$1/tcp\"",
+      "  if command -v ufw >/dev/null && sudo LC_ALL=C ufw status | grep -q 'Status: active'; then sudo ufw allow \"$1/tcp\"",
       '  elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --add-port="$1/tcp" && sudo firewall-cmd -q --reload',
       "  elif [ -f /etc/iptables/rules.v4 ]; then",
       '    sudo iptables -C INPUT -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || { sudo iptables -I INPUT 1 -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT; sudo netfilter-persistent save; }',

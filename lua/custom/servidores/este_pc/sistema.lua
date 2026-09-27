@@ -258,7 +258,7 @@ function M.ssh_enable_script(pubkey, user, ip)
     vim.list_extend(lines, {
       "",
       "# 4) firewall: se o ufw estiver ativo, libera o SSH só para a rede local",
-      "if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then",
+      "if command -v ufw >/dev/null && sudo LC_ALL=C ufw status | grep -q 'Status: active'; then",
       "  sudo ufw allow from 192.168.0.0/16 to any port 22 proto tcp",
       "  sudo ufw allow from 10.0.0.0/8 to any port 22 proto tcp",
       "  sudo ufw allow from 172.16.0.0/12 to any port 22 proto tcp",
