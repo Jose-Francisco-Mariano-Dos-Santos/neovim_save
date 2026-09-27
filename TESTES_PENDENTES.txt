@@ -24,20 +24,23 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 
 
 --------------------------------------------------------------------------------
- 1. CI em Windows e macOS                                            [~]
+ 1. CI em Windows e macOS                                            [x]
 --------------------------------------------------------------------------------
   O quê   : .github/workflows/portabilidade.yml roda tests/run.lua e o
             DevCheck --list em ubuntu, macos e windows a cada push.
-  Como    : git push  →  aba Actions do GitHub.
-            O repositório é PRIVADO e o gh não está instalado: a IA não
-            consegue ler o resultado. Opções: a pessoa olha a aba Actions e
-            cola o erro, ou instala o gh (sudo apt install gh; gh auth login)
-            para a IA usar gh run list / gh run view <id> --log-failed.
-  QUEM    : resultado do CI (print/cópia) ou gh autenticado.
-  Se falhar: corrigir no módulo de lua/custom/base/os.lua (diferenças de
-            sistema) ou no teste; nunca "pular" o teste só no sistema que falha
-            sem explicar o motivo no próprio teste.
-
+  Como    : git push, depois:
+              gh run list -R josemariano12/neovim_save -L 3
+              gh run view <id> -R josemariano12/neovim_save --log-failed
+            (o remote se chama "main", não "origin": use sempre -R).
+            O gh usa um token fine-grained com acesso a este repositório
+            (Actions/Contents/Metadata: Read). "gh run watch" falha porque o
+            token não lê anotações (Checks): acompanhe com gh run view.
+  Se falhar: corrigir em lua/custom/base/os.lua (diferenças de sistema) ou
+            no teste; nunca "pular" o teste só no sistema que falha sem
+            explicar o motivo no próprio teste.
+  Cuidado : pasta temporária do macOS é /var → /private/var (use realpath);
+            no Windows fica em AppData; ambas são protegidas pelo
+            compartilhar/servidor_pasta.lua (forbidden) de propósito.
 
 --------------------------------------------------------------------------------
  2. Link temporário da Cloudflare (compartilhar pela internet, <leader>ke)  [x]
@@ -152,6 +155,15 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
+2026-09-27
+  [x] Item 1: CI verde nos três sistemas (run 36286180058):
+      Linux 193 ok · macOS 193 ok · Windows 185 ok (alguns testes só
+      existem fora do Windows) · DevCheck --list ok.
+      As falhas anteriores (runs 36085964314 e 36284582596) eram premissas
+      de Linux nos testes: aspas simples, /var vs /private/var, pasta
+      temporária protegida. A config estava certa.
+  [ ] Item 4 (PC real) e item 8 (Termux): aguardando a pessoa.
+
 2026-09-26
   [x] Item 2: link real da Cloudflare criado, aberto pela internet (a.txt
       200, .env 404) e derrubado ao fechar na Segurança.
@@ -174,7 +186,6 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       03:28" (vencido) e o sshd está ativo. Verificar se deve continuar
       ligado (<leader>kh → Desligar ou Manter).
   [x] Item 9: mudanças de comportamento aceitas.
-  [ ] Item 1: push feito; resultado do CI depende da pessoa (repo privado).
   [ ] Item 8: aguardando a saída do Termux.
   Suítes: tests/run.lua 193 ok · vps.sh 16 ok · vps.sh preparar 22 ok ·
           internet 26 ok (área compartilhar).
