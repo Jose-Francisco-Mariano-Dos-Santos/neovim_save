@@ -1,4 +1,4 @@
-# Jogo 2D em C++20 com raylib 5.0 (baixada pelo CMake na 1ª configuração)
+# Jogo 2D em C++20 com raylib 6.0 (baixada pelo CMake na 1ª configuração)
 # Usa o GLFW do sistema (libglfw3-dev, o 3.3 do Ubuntu serve); sem ele compila o
 # embutido, que precisa de: libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
 # <leader>mb compila · <leader>mr executa · setas movem · espaço reinicia
@@ -16,7 +16,7 @@ include(FetchContent)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(USE_EXTERNAL_GLFW IF_POSSIBLE CACHE STRING "" FORCE)
 FetchContent_Declare(raylib
-  URL https://github.com/raysan5/raylib/archive/refs/tags/5.0.tar.gz
+  URL https://github.com/raysan5/raylib/archive/refs/tags/6.0.tar.gz
   DOWNLOAD_EXTRACT_TIMESTAMP ON)
 FetchContent_MakeAvailable(raylib)
 

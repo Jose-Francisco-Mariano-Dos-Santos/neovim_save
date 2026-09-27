@@ -1,0 +1,130 @@
+# Jogo em C++20 com raylib 6.0 + raygui 5.0 (menu com botões, slider e caixa de seleção)
+# raylib e raygui são baixados pelo CMake na 1ª configuração.
+# Usa o GLFW do sistema (libglfw3-dev); sem ele compila o embutido, que precisa de:
+# libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+# <leader>mb compila · <leader>mr executa · no jogo: Esc volta ao menu
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.20)
+project({{_ask:Projeto_}} LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(FetchContent)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(USE_EXTERNAL_GLFW IF_POSSIBLE CACHE STRING "" FORCE)
+FetchContent_Declare(raylib
+  URL https://github.com/raysan5/raylib/archive/refs/tags/6.0.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON)
+# raygui é só um cabeçalho (src/raygui.h): baixa e usa a pasta como include
+FetchContent_Declare(raygui
+  URL https://github.com/raysan5/raygui/archive/refs/tags/5.0.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON)
+# sem CMakeLists.txt na raiz: MakeAvailable só baixa (vale para CMake 3.20 a 4.x)
+FetchContent_MakeAvailable(raylib raygui)
+
+add_executable(${PROJECT_NAME} src/main.cpp src/raygui_impl.c)
+target_include_directories(${PROJECT_NAME} PRIVATE ${raygui_SOURCE_DIR}/src)
+target_link_libraries(${PROJECT_NAME} PRIVATE raylib)
+target_compile_options(${PROJECT_NAME} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+EOF,
+  src(
+    raygui_impl.c: <<<EOF
+// A implementação do raygui fica num .c separado: compila uma vez só e
+// o main.cpp inclui só as declarações.
+#define RAYGUI_IMPLEMENTATION
+#include <raygui.h>
+EOF,
+    main.cpp: <<<EOF
+// Bolinhas: o menu (raygui) escolhe quantas bolinhas e a velocidade; Esc volta ao menu.
+#include <raylib.h>
+
+extern "C" {
+#include <raygui.h>
+}
+
+#include <vector>
+
+namespace {
+
+constexpr int kLargura = 800;
+constexpr int kAltura = 450;
+
+enum class Tela { Menu, Jogo };
+
+struct Bola {
+    Vector2 pos;
+    Vector2 vel;
+    Color cor;
+};
+
+std::vector<Bola> criar_bolas(int n, float velocidade) {
+    std::vector<Bola> bolas;
+    for (int i = 0; i < n; ++i) {
+        bolas.push_back({
+            {static_cast<float>(GetRandomValue(20, kLargura - 20)), static_cast<float>(GetRandomValue(20, kAltura - 20))},
+            {velocidade * (GetRandomValue(0, 1) ? 1.0f : -1.0f), velocidade * (GetRandomValue(0, 1) ? 1.0f : -1.0f)},
+            ColorFromHSV(static_cast<float>(GetRandomValue(0, 360)), 0.7f, 0.9f),
+        });
+    }
+    return bolas;
+}
+
+}  // namespace
+
+int main() {
+    InitWindow(kLargura, kAltura, "{{_ask:Projeto_}}");
+    SetExitKey(KEY_NULL);  // Esc volta ao menu em vez de fechar
+    SetTargetFPS(60);
+
+    Tela tela = Tela::Menu;
+    float quantidade = 10;
+    float velocidade = 200;
+    bool mostrar_fps = true;
+    std::vector<Bola> bolas;
+
+    while (!WindowShouldClose()) {
+        const float dt = GetFrameTime();
+        if (tela == Tela::Jogo) {
+            if (IsKeyPressed(KEY_ESCAPE)) tela = Tela::Menu;
+            for (auto& b : bolas) {
+                b.pos.x += b.vel.x * dt;
+                b.pos.y += b.vel.y * dt;
+                if (b.pos.x < 10 || b.pos.x > kLargura - 10) b.vel.x *= -1;
+                if (b.pos.y < 10 || b.pos.y > kAltura - 10) b.vel.y *= -1;
+            }
+        }
+
+        BeginDrawing();
+        ClearBackground(RAYWHITE);
+        if (tela == Tela::Menu) {
+            DrawText("{{_ask:Projeto_}}", 300, 60, 32, DARKGRAY);
+            GuiSlider({300, 140, 200, 20}, "Bolinhas", TextFormat("%d", static_cast<int>(quantidade)), &quantidade, 1, 200);
+            GuiSlider({300, 180, 200, 20}, "Velocidade", TextFormat("%d", static_cast<int>(velocidade)), &velocidade, 50, 600);
+            GuiCheckBox({300, 220, 20, 20}, "Mostrar FPS", &mostrar_fps);
+            if (GuiButton({300, 270, 200, 40}, "Jogar")) {
+                bolas = criar_bolas(static_cast<int>(quantidade), velocidade);
+                tela = Tela::Jogo;
+            }
+            if (GuiButton({300, 320, 200, 40}, "Sair")) break;
+        } else {
+            for (const auto& b : bolas) DrawCircleV(b.pos, 10, b.cor);
+            DrawText("Esc: menu", 10, kAltura - 30, 20, GRAY);
+        }
+        if (mostrar_fps) DrawFPS(kLargura - 90, 10);
+        EndDrawing();
+    }
+    CloseWindow();
+    return 0;
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+build/
+.cache/
+EOF,
+  ?bin:cmake
+)

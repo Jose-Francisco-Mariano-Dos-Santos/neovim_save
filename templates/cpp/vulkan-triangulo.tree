@@ -1,0 +1,633 @@
+# Vulkan 1.3 em C++20: triângulo colorido girando com *dynamic rendering*
+# (sem render pass/framebuffer), GLFW para a janela, shaders compilados pelo
+# CMake com o glslc. Em Debug liga a camada de validação (erros no terminal).
+# Precisa: libvulkan-dev + glslc (Ubuntu: sudo apt install libvulkan-dev glslc
+# vulkan-validationlayers) · macOS: brew install vulkan-headers vulkan-loader
+# molten-vk shaderc · Windows: Vulkan SDK (lunarg.com).
+# GLFW: o do sistema (libglfw3-dev) ou baixado pelo CMake.
+# <leader>mb compila · <leader>mr executa · Esc fecha
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.24)
+project({{_ask:Projeto_}} LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Vulkan REQUIRED)
+find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin")
+if(NOT GLSLC)
+  message(FATAL_ERROR "Falta o glslc (compila os shaders): Ubuntu: sudo apt install glslc · macOS: brew install shaderc · Windows: Vulkan SDK")
+endif()
+
+include(FetchContent)
+# GLFW do sistema se houver; senão baixa e compila
+FetchContent_Declare(glfw
+  URL https://github.com/glfw/glfw/archive/refs/tags/3.5.1.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  FIND_PACKAGE_ARGS 3.3 NAMES glfw3)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(glfw)
+
+add_executable(${PROJECT_NAME} src/main.cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan glfw)
+# "VkAlgo x{VK_STRUCTURE_TYPE_...}" zera o resto de propósito (estilo padrão do
+# Vulkan): sem -Wno-missing-field-initializers cada struct geraria avisos
+target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+
+# shaders/*.vert|frag → build/shaders/*.spv (recompila quando o .vert/.frag muda)
+set(SPV_DIR ${CMAKE_BINARY_DIR}/shaders)
+foreach(src triangulo.vert triangulo.frag)
+  set(out ${SPV_DIR}/${src}.spv)
+  add_custom_command(OUTPUT ${out}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${SPV_DIR}
+    COMMAND ${GLSLC} ${CMAKE_SOURCE_DIR}/shaders/${src} -o ${out}
+    DEPENDS ${CMAKE_SOURCE_DIR}/shaders/${src}
+    COMMENT "glslc ${src}")
+  list(APPEND SPV ${out})
+endforeach()
+add_custom_target(shaders DEPENDS ${SPV})
+add_dependencies(${PROJECT_NAME} shaders)
+target_compile_definitions(${PROJECT_NAME} PRIVATE SHADERS_DIR="${SPV_DIR}")
+EOF,
+  src(
+    main.cpp: <<<EOF
+// Triângulo com Vulkan 1.3 (dynamic rendering + synchronization2).
+// Ordem: instância → superfície → GPU → dispositivo → swapchain → pipeline →
+// laço (esperar → pegar imagem → gravar comandos → enviar → apresentar).
+#define GLFW_INCLUDE_VULKAN
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
+
+#define VK_CHECK(x)                                                                        \
+    do {                                                                                   \
+        VkResult r_ = (x);                                                                 \
+        if (r_ != VK_SUCCESS) {                                                            \
+            std::fprintf(stderr, "Erro Vulkan %d em %s:%d: %s\n", r_, __FILE__, __LINE__, #x); \
+            std::exit(1);                                                                  \
+        }                                                                                  \
+    } while (0)
+
+namespace {
+
+#ifdef NDEBUG
+constexpr bool kValidacao = false;
+#else
+constexpr bool kValidacao = true;  // Debug: camada de validação (se instalada)
+#endif
+constexpr int kQuadrosEmVoo = 2;
+
+struct Push {
+    float angulo;
+    float aspecto;
+};
+
+std::vector<char> ler_spv(const std::string& nome) {
+    std::ifstream f(std::string(SHADERS_DIR) + "/" + nome, std::ios::binary | std::ios::ate);
+    if (!f) {
+        std::fprintf(stderr, "Erro: não achei o shader %s (compile de novo: <leader>mb)\n", nome.c_str());
+        std::exit(1);
+    }
+    std::vector<char> dados(static_cast<size_t>(f.tellg()));
+    f.seekg(0);
+    f.read(dados.data(), static_cast<std::streamsize>(dados.size()));
+    return dados;
+}
+
+VKAPI_ATTR VkBool32 VKAPI_CALL ao_validar(VkDebugUtilsMessageSeverityFlagBitsEXT sev,
+                                          VkDebugUtilsMessageTypeFlagsEXT,
+                                          const VkDebugUtilsMessengerCallbackDataEXT* d, void*) {
+    if (sev >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) std::fprintf(stderr, "[validação] %s\n", d->pMessage);
+    return VK_FALSE;
+}
+
+bool tem_camada(const char* nome) {
+    uint32_t n = 0;
+    vkEnumerateInstanceLayerProperties(&n, nullptr);
+    std::vector<VkLayerProperties> ls(n);
+    vkEnumerateInstanceLayerProperties(&n, ls.data());
+    return std::any_of(ls.begin(), ls.end(), [&](const auto& l) { return std::strcmp(l.layerName, nome) == 0; });
+}
+
+bool tem_extensao_instancia(const char* nome) {
+    uint32_t n = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> es(n);
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, es.data());
+    return std::any_of(es.begin(), es.end(), [&](const auto& e) { return std::strcmp(e.extensionName, nome) == 0; });
+}
+
+struct App {
+    GLFWwindow* janela = nullptr;
+    VkInstance instancia = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT mensageiro = VK_NULL_HANDLE;
+    VkSurfaceKHR superficie = VK_NULL_HANDLE;
+    VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    VkDevice dev = VK_NULL_HANDLE;
+    uint32_t fila_idx = 0;
+    VkQueue fila = VK_NULL_HANDLE;
+
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    VkFormat formato = VK_FORMAT_UNDEFINED;
+    VkExtent2D extensao{};
+    std::vector<VkImage> imagens;
+    std::vector<VkImageView> vistas;
+    std::vector<VkSemaphore> render_pronto;  // um por imagem da swapchain
+
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    std::array<VkCommandBuffer, kQuadrosEmVoo> cmds{};
+    std::array<VkSemaphore, kQuadrosEmVoo> imagem_pronta{};
+    std::array<VkFence, kQuadrosEmVoo> em_voo{};
+    uint32_t quadro = 0;
+    bool redimensionou = false;
+
+    void iniciar() {
+        if (!glfwInit()) {
+            std::fprintf(stderr, "Erro: glfwInit falhou (sem tela?)\n");
+            std::exit(1);
+        }
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        janela = glfwCreateWindow(800, 600, "{{_ask:Projeto_}}", nullptr, nullptr);
+        glfwSetWindowUserPointer(janela, this);
+        glfwSetFramebufferSizeCallback(janela, [](GLFWwindow* w, int, int) {
+            static_cast<App*>(glfwGetWindowUserPointer(w))->redimensionou = true;
+        });
+        criar_instancia();
+        VK_CHECK(glfwCreateWindowSurface(instancia, janela, nullptr, &superficie));
+        escolher_gpu();
+        criar_dispositivo();
+        criar_swapchain();
+        criar_pipeline();
+        criar_comandos();
+    }
+
+    void criar_instancia() {
+        uint32_t n = 0;
+        const char** glfw_ext = glfwGetRequiredInstanceExtensions(&n);
+        std::vector<const char*> exts(glfw_ext, glfw_ext + n);
+        std::vector<const char*> camadas;
+        VkInstanceCreateFlags flags = 0;
+        // macOS (MoltenVK): precisa pedir os dispositivos "portability"
+        if (tem_extensao_instancia(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
+            exts.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+        }
+        const bool validar = kValidacao && tem_camada("VK_LAYER_KHRONOS_validation");
+        if (validar) {
+            camadas.push_back("VK_LAYER_KHRONOS_validation");
+            exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        } else if (kValidacao) {
+            std::printf("(camada de validação não instalada: sudo apt install vulkan-validationlayers)\n");
+        }
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.pApplicationName = "{{_ask:Projeto_}}";
+        app.apiVersion = VK_API_VERSION_1_3;
+        VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ci.flags = flags;
+        ci.pApplicationInfo = &app;
+        ci.enabledExtensionCount = static_cast<uint32_t>(exts.size());
+        ci.ppEnabledExtensionNames = exts.data();
+        ci.enabledLayerCount = static_cast<uint32_t>(camadas.size());
+        ci.ppEnabledLayerNames = camadas.data();
+        VK_CHECK(vkCreateInstance(&ci, nullptr, &instancia));
+        if (validar) {
+            VkDebugUtilsMessengerCreateInfoEXT di{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+            di.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+            di.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+            di.pfnUserCallback = ao_validar;
+            auto criar = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+                vkGetInstanceProcAddr(instancia, "vkCreateDebugUtilsMessengerEXT"));
+            if (criar) VK_CHECK(criar(instancia, &di, nullptr, &mensageiro));
+        }
+    }
+
+    // GPU com Vulkan 1.3, uma fila que desenha E apresenta, e swapchain
+    void escolher_gpu() {
+        uint32_t n = 0;
+        vkEnumeratePhysicalDevices(instancia, &n, nullptr);
+        std::vector<VkPhysicalDevice> gpus(n);
+        vkEnumeratePhysicalDevices(instancia, &n, gpus.data());
+        for (auto g : gpus) {
+            VkPhysicalDeviceProperties p;
+            vkGetPhysicalDeviceProperties(g, &p);
+            if (p.apiVersion < VK_API_VERSION_1_3) continue;
+            uint32_t nq = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(g, &nq, nullptr);
+            std::vector<VkQueueFamilyProperties> qs(nq);
+            vkGetPhysicalDeviceQueueFamilyProperties(g, &nq, qs.data());
+            for (uint32_t i = 0; i < nq; ++i) {
+                VkBool32 apresenta = VK_FALSE;
+                vkGetPhysicalDeviceSurfaceSupportKHR(g, i, superficie, &apresenta);
+                if ((qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && apresenta) {
+                    // prefere placa de vídeo de verdade a um renderizador por software
+                    if (gpu == VK_NULL_HANDLE || p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
+                        p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+                        gpu = g;
+                        fila_idx = i;
+                    }
+                    break;
+                }
+            }
+        }
+        if (gpu == VK_NULL_HANDLE) {
+            std::fprintf(stderr, "Erro: nenhuma GPU com Vulkan 1.3 (vulkaninfo --summary mostra o que há)\n");
+            std::exit(1);
+        }
+        VkPhysicalDeviceProperties p;
+        vkGetPhysicalDeviceProperties(gpu, &p);
+        std::printf("GPU: %s\n", p.deviceName);
+    }
+
+    void criar_dispositivo() {
+        const float prioridade = 1.0f;
+        VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        qi.queueFamilyIndex = fila_idx;
+        qi.queueCount = 1;
+        qi.pQueuePriorities = &prioridade;
+        VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        v13.dynamicRendering = VK_TRUE;
+        v13.synchronization2 = VK_TRUE;
+        std::vector<const char*> exts{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        uint32_t n = 0;
+        vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> disp(n);
+        vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, disp.data());
+        for (const auto& e : disp) {
+            if (std::strcmp(e.extensionName, "VK_KHR_portability_subset") == 0) exts.push_back("VK_KHR_portability_subset");
+        }
+        VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        ci.pNext = &v13;
+        ci.queueCreateInfoCount = 1;
+        ci.pQueueCreateInfos = &qi;
+        ci.enabledExtensionCount = static_cast<uint32_t>(exts.size());
+        ci.ppEnabledExtensionNames = exts.data();
+        VK_CHECK(vkCreateDevice(gpu, &ci, nullptr, &dev));
+        vkGetDeviceQueue(dev, fila_idx, 0, &fila);
+    }
+
+    void criar_swapchain() {
+        VkSurfaceCapabilitiesKHR cap;
+        VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, superficie, &cap));
+        uint32_t n = 0;
+        vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, superficie, &n, nullptr);
+        std::vector<VkSurfaceFormatKHR> fs(n);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, superficie, &n, fs.data());
+        VkSurfaceFormatKHR f = fs[0];
+        for (const auto& x : fs) {
+            if (x.format == VK_FORMAT_B8G8R8A8_SRGB && x.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) f = x;
+        }
+        formato = f.format;
+        if (cap.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
+            extensao = cap.currentExtent;
+        } else {
+            int w = 0, h = 0;
+            glfwGetFramebufferSize(janela, &w, &h);
+            extensao = {std::clamp(static_cast<uint32_t>(w), cap.minImageExtent.width, cap.maxImageExtent.width),
+                        std::clamp(static_cast<uint32_t>(h), cap.minImageExtent.height, cap.maxImageExtent.height)};
+        }
+        uint32_t qtd = cap.minImageCount + 1;
+        if (cap.maxImageCount > 0) qtd = std::min(qtd, cap.maxImageCount);
+        VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+        ci.surface = superficie;
+        ci.minImageCount = qtd;
+        ci.imageFormat = f.format;
+        ci.imageColorSpace = f.colorSpace;
+        ci.imageExtent = extensao;
+        ci.imageArrayLayers = 1;
+        ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        ci.preTransform = cap.currentTransform;
+        ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // vsync; sempre disponível
+        ci.clipped = VK_TRUE;
+        VK_CHECK(vkCreateSwapchainKHR(dev, &ci, nullptr, &swapchain));
+        vkGetSwapchainImagesKHR(dev, swapchain, &n, nullptr);
+        imagens.resize(n);
+        vkGetSwapchainImagesKHR(dev, swapchain, &n, imagens.data());
+        for (auto img : imagens) {
+            VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            vi.image = img;
+            vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            vi.format = formato;
+            vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            VkImageView v;
+            VK_CHECK(vkCreateImageView(dev, &vi, nullptr, &v));
+            vistas.push_back(v);
+            VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            VkSemaphore s;
+            VK_CHECK(vkCreateSemaphore(dev, &si, nullptr, &s));
+            render_pronto.push_back(s);
+        }
+    }
+
+    void destruir_swapchain() {
+        for (auto s : render_pronto) vkDestroySemaphore(dev, s, nullptr);
+        for (auto v : vistas) vkDestroyImageView(dev, v, nullptr);
+        render_pronto.clear();
+        vistas.clear();
+        vkDestroySwapchainKHR(dev, swapchain, nullptr);
+    }
+
+    void recriar_swapchain() {
+        int w = 0, h = 0;
+        glfwGetFramebufferSize(janela, &w, &h);
+        while (w == 0 || h == 0) {  // minimizada: espera voltar
+            glfwWaitEvents();
+            glfwGetFramebufferSize(janela, &w, &h);
+        }
+        vkDeviceWaitIdle(dev);
+        destruir_swapchain();
+        criar_swapchain();
+    }
+
+    VkShaderModule modulo(const std::string& nome) {
+        const auto codigo = ler_spv(nome);
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        ci.codeSize = codigo.size();
+        ci.pCode = reinterpret_cast<const uint32_t*>(codigo.data());
+        VkShaderModule m;
+        VK_CHECK(vkCreateShaderModule(dev, &ci, nullptr, &m));
+        return m;
+    }
+
+    void criar_pipeline() {
+        VkShaderModule vs = modulo("triangulo.vert.spv");
+        VkShaderModule fs = modulo("triangulo.frag.spv");
+        std::array<VkPipelineShaderStageCreateInfo, 2> estagios{};
+        estagios[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        estagios[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        estagios[0].module = vs;
+        estagios[0].pName = "main";
+        estagios[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        estagios[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        estagios[1].module = fs;
+        estagios[1].pName = "main";
+
+        // os vértices estão no próprio shader: sem vertex buffer
+        VkPipelineVertexInputStateCreateInfo entrada{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo montagem{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        montagem.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewport.viewportCount = 1;
+        viewport.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rast{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rast.polygonMode = VK_POLYGON_MODE_FILL;
+        rast.cullMode = VK_CULL_MODE_NONE;
+        rast.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState anexo{};
+        anexo.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                               VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo mistura{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        mistura.attachmentCount = 1;
+        mistura.pAttachments = &anexo;
+        std::array<VkDynamicState, 2> dinamicos{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dyn.dynamicStateCount = static_cast<uint32_t>(dinamicos.size());
+        dyn.pDynamicStates = dinamicos.data();
+
+        VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Push)};
+        VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        li.pushConstantRangeCount = 1;
+        li.pPushConstantRanges = &push;
+        VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &layout));
+
+        // dynamic rendering: só diz o formato da imagem em que vai desenhar
+        VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+        ri.colorAttachmentCount = 1;
+        ri.pColorAttachmentFormats = &formato;
+
+        VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        ci.pNext = &ri;
+        ci.stageCount = static_cast<uint32_t>(estagios.size());
+        ci.pStages = estagios.data();
+        ci.pVertexInputState = &entrada;
+        ci.pInputAssemblyState = &montagem;
+        ci.pViewportState = &viewport;
+        ci.pRasterizationState = &rast;
+        ci.pMultisampleState = &ms;
+        ci.pColorBlendState = &mistura;
+        ci.pDynamicState = &dyn;
+        ci.layout = layout;
+        VK_CHECK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline));
+        vkDestroyShaderModule(dev, vs, nullptr);
+        vkDestroyShaderModule(dev, fs, nullptr);
+    }
+
+    void criar_comandos() {
+        VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        pi.queueFamilyIndex = fila_idx;
+        VK_CHECK(vkCreateCommandPool(dev, &pi, nullptr, &pool));
+        VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        ai.commandPool = pool;
+        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        ai.commandBufferCount = kQuadrosEmVoo;
+        VK_CHECK(vkAllocateCommandBuffers(dev, &ai, cmds.data()));
+        VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;  // o 1º quadro não espera
+        for (int i = 0; i < kQuadrosEmVoo; ++i) {
+            VK_CHECK(vkCreateSemaphore(dev, &si, nullptr, &imagem_pronta[i]));
+            VK_CHECK(vkCreateFence(dev, &fi, nullptr, &em_voo[i]));
+        }
+    }
+
+    // muda o "layout" da imagem (ex: indefinida → para desenhar → para mostrar)
+    static void transicao(VkCommandBuffer c, VkImage img, VkImageLayout de, VkImageLayout para,
+                          VkPipelineStageFlags2 estagio_de, VkAccessFlags2 acesso_de,
+                          VkPipelineStageFlags2 estagio_para, VkAccessFlags2 acesso_para) {
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = estagio_de;
+        b.srcAccessMask = acesso_de;
+        b.dstStageMask = estagio_para;
+        b.dstAccessMask = acesso_para;
+        b.oldLayout = de;
+        b.newLayout = para;
+        b.image = img;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkDependencyInfo d{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        d.imageMemoryBarrierCount = 1;
+        d.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(c, &d);
+    }
+
+    void gravar(VkCommandBuffer c, uint32_t i) {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        VK_CHECK(vkBeginCommandBuffer(c, &bi));
+        transicao(c, imagens[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        VkRenderingAttachmentInfo cor{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        cor.imageView = vistas[i];
+        cor.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        cor.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        cor.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        cor.clearValue.color = {{0.1f, 0.1f, 0.12f, 1.0f}};
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, extensao};
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = 1;
+        ri.pColorAttachments = &cor;
+        vkCmdBeginRendering(c, &ri);
+
+        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        VkViewport vp{0, 0, static_cast<float>(extensao.width), static_cast<float>(extensao.height), 0, 1};
+        VkRect2D sc{{0, 0}, extensao};
+        vkCmdSetViewport(c, 0, 1, &vp);
+        vkCmdSetScissor(c, 0, 1, &sc);
+        Push p{static_cast<float>(glfwGetTime()), static_cast<float>(extensao.width) / static_cast<float>(extensao.height)};
+        vkCmdPushConstants(c, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof p, &p);
+        vkCmdDraw(c, 3, 1, 0, 0);
+
+        vkCmdEndRendering(c);
+        transicao(c, imagens[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_NONE, 0);
+        VK_CHECK(vkEndCommandBuffer(c));
+    }
+
+    void desenhar() {
+        VK_CHECK(vkWaitForFences(dev, 1, &em_voo[quadro], VK_TRUE, UINT64_MAX));
+        uint32_t i = 0;
+        VkResult r = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, imagem_pronta[quadro], VK_NULL_HANDLE, &i);
+        if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+            recriar_swapchain();
+            return;
+        }
+        VK_CHECK(vkResetFences(dev, 1, &em_voo[quadro]));
+        VkCommandBuffer c = cmds[quadro];
+        VK_CHECK(vkResetCommandBuffer(c, 0));
+        gravar(c, i);
+
+        VkSemaphoreSubmitInfo espera{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+        espera.semaphore = imagem_pronta[quadro];
+        espera.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        VkSemaphoreSubmitInfo sinal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+        sinal.semaphore = render_pronto[i];
+        sinal.stageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+        VkCommandBufferSubmitInfo ci{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+        ci.commandBuffer = c;
+        VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+        si.waitSemaphoreInfoCount = 1;
+        si.pWaitSemaphoreInfos = &espera;
+        si.commandBufferInfoCount = 1;
+        si.pCommandBufferInfos = &ci;
+        si.signalSemaphoreInfoCount = 1;
+        si.pSignalSemaphoreInfos = &sinal;
+        VK_CHECK(vkQueueSubmit2(fila, 1, &si, em_voo[quadro]));
+
+        VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        pi.waitSemaphoreCount = 1;
+        pi.pWaitSemaphores = &render_pronto[i];
+        pi.swapchainCount = 1;
+        pi.pSwapchains = &swapchain;
+        pi.pImageIndices = &i;
+        r = vkQueuePresentKHR(fila, &pi);
+        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || redimensionou) {
+            redimensionou = false;
+            recriar_swapchain();
+        } else {
+            VK_CHECK(r);
+        }
+        quadro = (quadro + 1) % kQuadrosEmVoo;
+    }
+
+    void rodar() {
+        while (!glfwWindowShouldClose(janela)) {
+            glfwPollEvents();
+            if (glfwGetKey(janela, GLFW_KEY_ESCAPE) == GLFW_PRESS) glfwSetWindowShouldClose(janela, GLFW_TRUE);
+            desenhar();
+        }
+        vkDeviceWaitIdle(dev);
+    }
+
+    void encerrar() {
+        for (int i = 0; i < kQuadrosEmVoo; ++i) {
+            vkDestroySemaphore(dev, imagem_pronta[i], nullptr);
+            vkDestroyFence(dev, em_voo[i], nullptr);
+        }
+        vkDestroyCommandPool(dev, pool, nullptr);
+        vkDestroyPipeline(dev, pipeline, nullptr);
+        vkDestroyPipelineLayout(dev, layout, nullptr);
+        destruir_swapchain();
+        vkDestroyDevice(dev, nullptr);
+        if (mensageiro) {
+            auto destruir = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+                vkGetInstanceProcAddr(instancia, "vkDestroyDebugUtilsMessengerEXT"));
+            if (destruir) destruir(instancia, mensageiro, nullptr);
+        }
+        vkDestroySurfaceKHR(instancia, superficie, nullptr);
+        vkDestroyInstance(instancia, nullptr);
+        glfwDestroyWindow(janela);
+        glfwTerminate();
+    }
+};
+
+}  // namespace
+
+int main() {
+    App app;
+    app.iniciar();
+    app.rodar();
+    app.encerrar();
+    return 0;
+}
+EOF
+  ),
+  shaders(
+    triangulo.vert: <<<EOF
+#version 450
+// vértices no próprio shader (sem vertex buffer); gira pelo ângulo do push constant
+layout(push_constant) uniform Push {
+    float angulo;
+    float aspecto;
+} pc;
+layout(location = 0) out vec3 v_cor;
+
+const vec2 POS[3] = vec2[](vec2(-0.5, 0.5), vec2(0.5, 0.5), vec2(0.0, -0.6));
+const vec3 COR[3] = vec3[](vec3(1.0, 0.2, 0.2), vec3(0.2, 1.0, 0.2), vec3(0.2, 0.4, 1.0));
+
+void main() {
+    float c = cos(pc.angulo), s = sin(pc.angulo);
+    vec2 p = mat2(c, -s, s, c) * POS[gl_VertexIndex];
+    gl_Position = vec4(p.x / pc.aspecto, p.y, 0.0, 1.0);
+    v_cor = COR[gl_VertexIndex];
+}
+EOF,
+    triangulo.frag: <<<EOF
+#version 450
+layout(location = 0) in vec3 v_cor;
+layout(location = 0) out vec4 cor;
+void main() {
+    cor = vec4(v_cor, 1.0);
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+build/
+.cache/
+EOF,
+  ?bin:cmake,
+  ?bin:glslc
+)

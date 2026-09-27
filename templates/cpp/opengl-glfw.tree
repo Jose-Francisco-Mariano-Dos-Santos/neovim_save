@@ -1,0 +1,216 @@
+# OpenGL 3.3 core em C++20: GLFW 3.5.1 + glad (vem junto com o GLFW) + glm 1.0.3
+# Tudo baixado pelo CMake na 1ª configuração. Usa o GLFW do sistema se houver
+# (libglfw3-dev); senão compila o baixado (Linux: libx11-dev libxrandr-dev
+# libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev).
+# Triângulo colorido girando; shaders em shaders/ (erro de compilação mostra a linha).
+# <leader>mb compila · <leader>mr executa · Esc fecha
+# @no-header
+{{_ask:Projeto_}}(
+  CMakeLists.txt: <<<EOF
+cmake_minimum_required(VERSION 3.20)
+project({{_ask:Projeto_}} LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(FetchContent)
+# código do GLFW: sempre baixado (traz o glad em deps/); SOURCE_SUBDIR inexistente
+# = só baixa, sem compilar. Compilado abaixo só se o sistema não tiver o GLFW.
+FetchContent_Declare(glfw_fonte
+  URL https://github.com/glfw/glfw/archive/refs/tags/3.5.1.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  SOURCE_SUBDIR so-baixar)
+FetchContent_Declare(glm
+  URL https://github.com/g-truc/glm/archive/refs/tags/1.0.3.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP ON)
+FetchContent_MakeAvailable(glfw_fonte glm)
+
+find_package(glfw3 3.3 QUIET)
+if(NOT glfw3_FOUND)
+  message(STATUS "GLFW do sistema não encontrado: compilando o baixado")
+  set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)  # X11 no Linux (menos dependências)
+  add_subdirectory(${glfw_fonte_SOURCE_DIR} ${CMAKE_BINARY_DIR}/glfw)
+endif()
+
+add_executable(${PROJECT_NAME} src/main.cpp src/glad.c)
+target_include_directories(${PROJECT_NAME} PRIVATE ${glfw_fonte_SOURCE_DIR}/deps)
+target_link_libraries(${PROJECT_NAME} PRIVATE glfw glm::glm)
+target_compile_options(${PROJECT_NAME} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+# shaders lidos em tempo de execução: editar e rodar de novo, sem recompilar
+target_compile_definitions(${PROJECT_NAME} PRIVATE SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
+EOF,
+  src(
+    glad.c: <<<EOF
+// Implementação do carregador de funções do OpenGL (glad, gerado pelo projeto GLFW).
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
+EOF,
+    main.cpp: <<<EOF
+// Triângulo colorido girando com OpenGL 3.3 core.
+#include <glad/gl.h>
+// glad antes do GLFW (o GLFW não inclui o OpenGL do sistema)
+#include <GLFW/glfw3.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+
+std::string ler_arquivo(const std::string& caminho) {
+    std::ifstream f(caminho);
+    if (!f) {
+        std::fprintf(stderr, "Não abri %s\n", caminho.c_str());
+        return {};
+    }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+// Compila um shader; em caso de erro mostra o log do driver (com a linha).
+GLuint compilar(GLenum tipo, const std::string& arquivo) {
+    const std::string fonte = ler_arquivo(std::string(SHADERS_DIR) + "/" + arquivo);
+    const char* src = fonte.c_str();
+    GLuint s = glCreateShader(tipo);
+    glShaderSource(s, 1, &src, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024];
+        glGetShaderInfoLog(s, sizeof log, nullptr, log);
+        std::fprintf(stderr, "Erro no shader %s:\n%s\n", arquivo.c_str(), log);
+    }
+    return s;
+}
+
+GLuint criar_programa() {
+    GLuint vs = compilar(GL_VERTEX_SHADER, "triangulo.vert");
+    GLuint fs = compilar(GL_FRAGMENT_SHADER, "triangulo.frag");
+    GLuint p = glCreateProgram();
+    glAttachShader(p, vs);
+    glAttachShader(p, fs);
+    glLinkProgram(p);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024];
+        glGetProgramInfoLog(p, sizeof log, nullptr, log);
+        std::fprintf(stderr, "Erro ao ligar os shaders:\n%s\n", log);
+    }
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return p;
+}
+
+}  // namespace
+
+int main() {
+    if (!glfwInit()) {
+        std::fprintf(stderr, "glfwInit falhou (sem tela/servidor gráfico?)\n");
+        return 1;
+    }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);  // obrigatório no macOS
+    GLFWwindow* janela = glfwCreateWindow(800, 600, "{{_ask:Projeto_}}", nullptr, nullptr);
+    if (!janela) {
+        std::fprintf(stderr, "Não criei a janela OpenGL 3.3 (driver antigo?)\n");
+        glfwTerminate();
+        return 1;
+    }
+    glfwMakeContextCurrent(janela);
+    glfwSwapInterval(1);  // vsync
+    if (!gladLoadGL(glfwGetProcAddress)) {
+        std::fprintf(stderr, "gladLoadGL falhou\n");
+        return 1;
+    }
+    std::printf("OpenGL %s · %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+    glfwSetFramebufferSizeCallback(janela, [](GLFWwindow*, int w, int h) { glViewport(0, 0, w, h); });
+
+    // posição (x, y) e cor (r, g, b) de cada vértice
+    const float vertices[] = {
+        -0.5f, -0.5f, 1.0f, 0.2f, 0.2f,
+         0.5f, -0.5f, 0.2f, 1.0f, 0.2f,
+         0.0f,  0.6f, 0.2f, 0.4f, 1.0f,
+    };
+    GLuint vao = 0, vbo = 0;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof vertices, vertices, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    const GLuint programa = criar_programa();
+    const GLint u_transform = glGetUniformLocation(programa, "u_transform");
+
+    while (!glfwWindowShouldClose(janela)) {
+        glfwPollEvents();
+        if (glfwGetKey(janela, GLFW_KEY_ESCAPE) == GLFW_PRESS) glfwSetWindowShouldClose(janela, GLFW_TRUE);
+
+        int w = 0, h = 0;
+        glfwGetFramebufferSize(janela, &w, &h);
+        const float aspecto = h > 0 ? static_cast<float>(w) / static_cast<float>(h) : 1.0f;
+        glm::mat4 t = glm::ortho(-aspecto, aspecto, -1.0f, 1.0f);
+        t = glm::rotate(t, static_cast<float>(glfwGetTime()), glm::vec3(0, 0, 1));
+
+        glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glUseProgram(programa);
+        glUniformMatrix4fv(u_transform, 1, GL_FALSE, glm::value_ptr(t));
+        glBindVertexArray(vao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glfwSwapBuffers(janela);
+    }
+
+    glDeleteProgram(programa);
+    glDeleteBuffers(1, &vbo);
+    glDeleteVertexArrays(1, &vao);
+    glfwDestroyWindow(janela);
+    glfwTerminate();
+    return 0;
+}
+EOF
+  ),
+  shaders(
+    triangulo.vert: <<<EOF
+#version 330 core
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec3 a_cor;
+uniform mat4 u_transform;
+out vec3 v_cor;
+void main() {
+    v_cor = a_cor;
+    gl_Position = u_transform * vec4(a_pos, 0.0, 1.0);
+}
+EOF,
+    triangulo.frag: <<<EOF
+#version 330 core
+in vec3 v_cor;
+out vec4 cor;
+void main() {
+    cor = vec4(v_cor, 1.0);
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+build/
+.cache/
+EOF,
+  ?bin:cmake
+)
