@@ -1,0 +1,90 @@
+{
+  "compose: Postgres": {
+    "prefix": "dcpg",
+    "description": "compose: Postgres 18 com healthcheck e volume",
+    "body": [
+      "  ${1:db}:",
+      "    image: postgres:18",
+      "    environment:",
+      "      POSTGRES_USER: ${2:app}",
+      "      POSTGRES_PASSWORD: \\${POSTGRES_PASSWORD:?defina no .env}",
+      "      POSTGRES_DB: ${3:app}",
+      "    volumes:",
+      "      - ${4:dados}:/var/lib/postgresql # Postgres 18+: não use .../data",
+      "    healthcheck:",
+      "      test: [\"CMD-SHELL\", \"pg_isready -U $2 -d $3\"]",
+      "      interval: 5s",
+      "      timeout: 3s",
+      "      retries: 10",
+      "    restart: unless-stopped$0"
+    ]
+  },
+  "compose: MySQL": {
+    "prefix": "dcmysql",
+    "description": "compose: MySQL 8.4 com healthcheck e volume",
+    "body": [
+      "  ${1:db}:",
+      "    image: mysql:8.4",
+      "    environment:",
+      "      MYSQL_DATABASE: ${2:app}",
+      "      MYSQL_USER: ${3:app}",
+      "      MYSQL_PASSWORD: \\${DB_PASSWORD:?defina no .env}",
+      "      MYSQL_ROOT_PASSWORD: \\${MYSQL_ROOT_PASSWORD:?defina no .env}",
+      "    volumes:",
+      "      - ${4:dados}:/var/lib/mysql",
+      "    healthcheck:",
+      "      test: [\"CMD-SHELL\", \"mysqladmin ping -h 127.0.0.1 -u $3 -p\\$\\$MYSQL_PASSWORD --silent\"]",
+      "      interval: 5s",
+      "      timeout: 3s",
+      "      retries: 20",
+      "    restart: unless-stopped$0"
+    ]
+  },
+  "compose: Redis": {
+    "prefix": "dcredis",
+    "description": "compose: Redis 8 com healthcheck",
+    "body": [
+      "  ${1:cache}:",
+      "    image: redis:8-alpine",
+      "    volumes:",
+      "      - ${2:cache}:/data",
+      "    healthcheck:",
+      "      test: [\"CMD\", \"redis-cli\", \"ping\"]",
+      "      interval: 5s",
+      "      timeout: 3s",
+      "      retries: 10",
+      "    restart: unless-stopped$0"
+    ]
+  },
+  "compose: app": {
+    "prefix": "dcapp",
+    "description": "compose: serviço da app (build, porta só local, espera o banco)",
+    "body": [
+      "  ${1:app}:",
+      "    build: .",
+      "    ports:",
+      "      - \"127.0.0.1:${2:8080}:$2\" # só este PC; para a rede: \"$2:$2\"",
+      "    env_file: .env",
+      "    depends_on:",
+      "      ${3:db}:",
+      "        condition: service_healthy",
+      "    restart: unless-stopped$0"
+    ]
+  },
+  "compose: Caddy (HTTPS)": {
+    "prefix": "dccaddy",
+    "description": "compose: Caddy na frente com HTTPS automático",
+    "body": [
+      "  caddy:",
+      "    image: caddy:2-alpine",
+      "    ports:",
+      "      - \"80:80\"",
+      "      - \"443:443\"",
+      "    volumes:",
+      "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
+      "      - caddy_data:/data",
+      "    restart: unless-stopped",
+      "# Caddyfile:  ${1:exemplo.com} {\\n  reverse_proxy ${2:app}:${3:8080}\\n}$0"
+    ]
+  }
+}

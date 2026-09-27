@@ -45,7 +45,11 @@ do
   -- vazio e com espaço: pergunta de novo
   local asked = answers({ "", "meu projeto", "meu-projeto" })
   T.process_structure(tree, tmp .. "/tpl-ok")
-  ok(asked() == 3 and uv.fs_stat(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt"), "nome vazio ou com espaço: pergunta de novo", asked())
+  ok(
+    asked() == 3 and uv.fs_stat(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt"),
+    "nome vazio ou com espaço: pergunta de novo",
+    asked()
+  )
   -- projeto com o mesmo nome já existe: pergunta antes de sobrescrever
   vim.fn.writefile({ "# MEU CMAKE" }, tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")
   answers({ "meu-projeto" })
@@ -56,7 +60,9 @@ do
     end)
   end)
   ok(
-    done and vim.fn.readfile(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")[1] == "# MEU CMAKE" and r.prompts[1]:find("já existem"),
+    done
+      and vim.fn.readfile(tmp .. "/tpl-ok/meu-projeto/CMakeLists.txt")[1] == "# MEU CMAKE"
+      and r.prompts[1]:find("já existem"),
     "arquivos que já existem: pergunta e mantém os seus",
     vim.inspect(r.prompts)
   )
@@ -94,7 +100,11 @@ do
   r = user({ "a.tar.gz", "Não" }, function()
     U.compress_targz()
   end)
-  ok(r.prompts[2] and r.prompts[2]:find("já existe"), "arquivo de saída já existe: pergunta antes", vim.inspect(r.prompts))
+  ok(
+    r.prompts[2] and r.prompts[2]:find("já existe"),
+    "arquivo de saída já existe: pergunta antes",
+    vim.inspect(r.prompts)
+  )
   ok(uv.fs_stat(dir .. "/a.tar.gz").mtime.sec == before, "respondeu Não: o arquivo antigo fica")
   vim.fn.writefile({ "NÃO PODE SUMIR" }, dir .. "/a.txt")
   r = user({ dir .. "/a.tar.gz" }, function(rr)
@@ -122,5 +132,38 @@ do
   U.check_dependency("nvim", function(good, msg)
     res = { good, msg }
   end)
-  ok(res and res[1] and res[2]:find("binário 'nvim'"), "dependência sem tipo (só o nome) = programa no PATH", res and res[2])
+  ok(
+    res and res[1] and res[2]:find("binário 'nvim'"),
+    "dependência sem tipo (só o nome) = programa no PATH",
+    res and res[2]
+  )
+end
+
+---------------------------------------------------------------
+section("Snippets: todos expandem no motor do Neovim (o do blink.cmp)")
+do
+  local bad = {}
+  local total = 0
+  for _, f in ipairs(vim.fn.globpath(root .. "/snippets", "*.json", false, true)) do
+    local okj, data = pcall(vim.json.decode, table.concat(vim.fn.readfile(f), "\n"))
+    if not okj then
+      bad[#bad + 1] = vim.fs.basename(f) .. ": JSON inválido"
+    else
+      for name, s in pairs(data) do
+        total = total + 1
+        local body = type(s.body) == "table" and table.concat(s.body, "\n") or s.body
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_set_current_buf(buf)
+        local okx, err = pcall(vim.snippet.expand, body)
+        local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+        pcall(vim.snippet.stop)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        -- (um "${" que sobra no texto é literal escapado de propósito, ex: `${url}` do JS)
+        if not okx or text == "" then
+          bad[#bad + 1] = ("%s · %s: %s"):format(vim.fs.basename(f), name, okx and "expandiu vazio" or tostring(err))
+        end
+      end
+    end
+  end
+  ok(#bad == 0 and total > 40, ("%d snippets expandem sem erro"):format(total), table.concat(bad, "\n      "))
 end

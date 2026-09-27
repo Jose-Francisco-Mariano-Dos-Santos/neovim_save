@@ -1,0 +1,58 @@
+{
+  "GLSL 330: vertex": {
+    "prefix": "glvert",
+    "description": "OpenGL 3.3: vertex shader com posição, cor e matriz",
+    "body": [
+      "#version 330 core",
+      "layout(location = 0) in vec3 a_pos;",
+      "layout(location = 1) in vec3 a_cor;",
+      "uniform mat4 u_mvp;",
+      "out vec3 v_cor;",
+      "void main() {",
+      "\tv_cor = a_cor;",
+      "\tgl_Position = u_mvp * vec4(a_pos, 1.0);",
+      "}$0"
+    ]
+  },
+  "GLSL 330: fragment": {
+    "prefix": "glfrag",
+    "description": "OpenGL 3.3: fragment shader com cor interpolada",
+    "body": [
+      "#version 330 core",
+      "in vec3 v_cor;",
+      "out vec4 cor;",
+      "void main() {",
+      "\tcor = vec4(v_cor, 1.0);$0",
+      "}"
+    ]
+  },
+  "GLSL 450: vertex Vulkan": {
+    "prefix": "vkvert",
+    "description": "Vulkan: vertex shader com push constants",
+    "body": [
+      "#version 450",
+      "layout(push_constant) uniform Push {",
+      "\tmat4 mvp;",
+      "} pc;",
+      "layout(location = 0) in vec3 a_pos;",
+      "layout(location = 1) in vec3 a_cor;",
+      "layout(location = 0) out vec3 v_cor;",
+      "void main() {",
+      "\tv_cor = a_cor;",
+      "\tgl_Position = pc.mvp * vec4(a_pos, 1.0);",
+      "}$0"
+    ]
+  },
+  "GLSL 450: fragment Vulkan": {
+    "prefix": "vkfrag",
+    "description": "Vulkan: fragment shader",
+    "body": [
+      "#version 450",
+      "layout(location = 0) in vec3 v_cor;",
+      "layout(location = 0) out vec4 cor;",
+      "void main() {",
+      "\tcor = vec4(v_cor, 1.0);$0",
+      "}"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "Express: app": {
+    "prefix": "exapp",
+    "description": "Express 5: app com JSON, /health e tratador de erros",
+    "body": [
+      "import express, { type ErrorRequestHandler } from \"express\";",
+      "",
+      "const app = express();",
+      "app.use(express.json());",
+      "",
+      "app.get(\"/health\", (_req, res) => {",
+      "\tres.json({ status: \"ok\" });",
+      "});",
+      "$0",
+      "const erros: ErrorRequestHandler = (err, _req, res, _next) => {",
+      "\tconsole.error(err);",
+      "\tres.status(500).json({ erro: \"erro interno\" });",
+      "};",
+      "app.use(erros);",
+      "",
+      "app.listen(Number(process.env.PORT ?? ${1:3000}));"
+    ]
+  },
+  "Express: rota": {
+    "prefix": "exroute",
+    "description": "Express 5: rota async (erro vai para o tratador sozinho)",
+    "body": [
+      "app.${1|get,post,put,delete|}(\"/${2:api/itens}\", async (req, res) => {",
+      "\t$0",
+      "\tres.json({});",
+      "});"
+    ]
+  }
+}

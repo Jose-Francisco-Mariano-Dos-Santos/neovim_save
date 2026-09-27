@@ -1,0 +1,38 @@
+{
+  "FastAPI: app": {
+    "prefix": "fapi",
+    "description": "FastAPI: app com /health",
+    "body": [
+      "from fastapi import FastAPI",
+      "",
+      "app = FastAPI(title=\"${1:API}\")",
+      "",
+      "",
+      "@app.get(\"/health\")",
+      "async def health():",
+      "    return {\"status\": \"ok\"}$0"
+    ]
+  },
+  "FastAPI: GET": {
+    "prefix": "fget",
+    "description": "FastAPI: rota GET com parâmetro",
+    "body": [
+      "@app.get(\"/${1:itens}/{${2:item_id}}\")",
+      "async def ${3:obter}($2: int):",
+      "    return \\{\"id\": $2\\}$0"
+    ]
+  },
+  "FastAPI: POST com validação": {
+    "prefix": "fpost",
+    "description": "FastAPI: POST com modelo pydantic (201)",
+    "body": [
+      "class ${1:Novo}(BaseModel):",
+      "    ${2:nome}: str = Field(min_length=1)",
+      "",
+      "",
+      "@app.post(\"/${3:itens}\", status_code=201)",
+      "async def ${4:criar}(dados: $1):",
+      "    ${0:return dados}"
+    ]
+  }
+}

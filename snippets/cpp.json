@@ -104,5 +104,164 @@
       "}",
       "$0"
     ]
+  },
+  "raylib: janela e laço": {
+    "prefix": "rlmain",
+    "description": "raylib: InitWindow, laço do jogo e CloseWindow",
+    "body": [
+      "#include <raylib.h>",
+      "",
+      "int main() {",
+      "\tInitWindow(${1:800}, ${2:450}, \"${3:Jogo}\");",
+      "\tSetTargetFPS(60);",
+      "",
+      "\twhile (!WindowShouldClose()) {",
+      "\t\tconst float dt = GetFrameTime();",
+      "\t\t$0",
+      "",
+      "\t\tBeginDrawing();",
+      "\t\tClearBackground(RAYWHITE);",
+      "\t\tDrawFPS(10, 10);",
+      "\t\tEndDrawing();",
+      "\t}",
+      "\tCloseWindow();",
+      "\treturn 0;",
+      "}"
+    ]
+  },
+  "raylib: mover com teclado": {
+    "prefix": "rlmove",
+    "description": "raylib: move um Vector2 com setas/WASD (normalizado, por segundo)",
+    "body": [
+      "Vector2 dir{0, 0};",
+      "if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) dir.x += 1;",
+      "if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) dir.x -= 1;",
+      "if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) dir.y += 1;",
+      "if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) dir.y -= 1;",
+      "if (dir.x != 0 || dir.y != 0) {",
+      "\tconst float len = sqrtf(dir.x * dir.x + dir.y * dir.y);",
+      "\t${1:pos}.x += dir.x / len * ${2:velocidade} * dt;",
+      "\t$1.y += dir.y / len * $2 * dt;",
+      "}$0"
+    ]
+  },
+  "raylib: textura": {
+    "prefix": "rltex",
+    "description": "raylib: carrega uma textura de assets/ e desenha (descarregar no fim)",
+    "body": [
+      "Texture2D ${1:tex} = LoadTexture(ASSETS_DIR \"/${2:imagem.png}\");",
+      "// no laço: DrawTexture($1, x, y, WHITE);",
+      "// no fim:  UnloadTexture($1);$0"
+    ]
+  },
+  "raylib: câmera 2D": {
+    "prefix": "rlcam",
+    "description": "raylib: Camera2D seguindo o jogador",
+    "body": [
+      "Camera2D ${1:cam}{};",
+      "$1.offset = {GetScreenWidth() / 2.0f, GetScreenHeight() / 2.0f};",
+      "$1.zoom = 1.0f;",
+      "// no laço: $1.target = jogador;  BeginMode2D($1); ... EndMode2D();$0"
+    ]
+  },
+  "raylib: som": {
+    "prefix": "rlsom",
+    "description": "raylib: dispositivo de áudio + som",
+    "body": [
+      "InitAudioDevice();",
+      "Sound ${1:som} = LoadSound(ASSETS_DIR \"/${2:efeito.wav}\");",
+      "// PlaySound($1);  no fim: UnloadSound($1); CloseAudioDevice();$0"
+    ]
+  },
+  "OpenGL: compilar shader": {
+    "prefix": "glshader",
+    "description": "OpenGL: compila um shader e mostra o erro (com a linha)",
+    "body": [
+      "GLuint ${1:compilar}(GLenum tipo, const char* src) {",
+      "\tGLuint s = glCreateShader(tipo);",
+      "\tglShaderSource(s, 1, &src, nullptr);",
+      "\tglCompileShader(s);",
+      "\tGLint ok = 0;",
+      "\tglGetShaderiv(s, GL_COMPILE_STATUS, &ok);",
+      "\tif (!ok) {",
+      "\t\tchar log[1024];",
+      "\t\tglGetShaderInfoLog(s, sizeof log, nullptr, log);",
+      "\t\tstd::fprintf(stderr, \"Erro no shader:\\n%s\\n\", log);",
+      "\t}",
+      "\treturn s;",
+      "}$0"
+    ]
+  },
+  "OpenGL: VAO + VBO": {
+    "prefix": "glvao",
+    "description": "OpenGL: VAO/VBO com posição (vec3) e cor (vec3)",
+    "body": [
+      "GLuint ${1:vao} = 0, ${2:vbo} = 0;",
+      "glGenVertexArrays(1, &$1);",
+      "glGenBuffers(1, &$2);",
+      "glBindVertexArray($1);",
+      "glBindBuffer(GL_ARRAY_BUFFER, $2);",
+      "glBufferData(GL_ARRAY_BUFFER, sizeof(${3:vertices}), $3, GL_STATIC_DRAW);",
+      "glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);",
+      "glEnableVertexAttribArray(0);",
+      "glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));",
+      "glEnableVertexAttribArray(1);$0"
+    ]
+  },
+  "OpenGL: janela GLFW 3.3 core": {
+    "prefix": "glwin",
+    "description": "GLFW + glad: janela com contexto OpenGL 3.3 core",
+    "body": [
+      "glfwInit();",
+      "glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);",
+      "glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);",
+      "glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);",
+      "glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE); // macOS",
+      "GLFWwindow* ${1:janela} = glfwCreateWindow(${2:800}, ${3:600}, \"${4:Janela}\", nullptr, nullptr);",
+      "glfwMakeContextCurrent($1);",
+      "gladLoadGL(glfwGetProcAddress);$0"
+    ]
+  },
+  "glm: matrizes MVP": {
+    "prefix": "glmmvp",
+    "description": "glm: modelo, visão e projeção em perspectiva",
+    "body": [
+      "glm::mat4 ${1:modelo} = glm::rotate(glm::mat4(1.0f), ${2:angulo}, glm::vec3(0, 1, 0));",
+      "glm::mat4 ${3:visao} = glm::lookAt(glm::vec3(0, 0, 3), glm::vec3(0), glm::vec3(0, 1, 0));",
+      "glm::mat4 ${4:proj} = glm::perspective(glm::radians(45.0f), ${5:aspecto}, 0.1f, 100.0f);",
+      "glm::mat4 mvp = $4 * $3 * $1;$0"
+    ]
+  },
+  "Vulkan: VK_CHECK": {
+    "prefix": "vkcheck",
+    "description": "Vulkan: macro que para com arquivo/linha quando um vk* falha",
+    "body": [
+      "#define VK_CHECK(x) \\\\",
+      "\tdo { \\\\",
+      "\t\tVkResult r_ = (x); \\\\",
+      "\t\tif (r_ != VK_SUCCESS) { \\\\",
+      "\t\t\tstd::fprintf(stderr, \"Erro Vulkan %d em %s:%d: %s\\n\", r_, __FILE__, __LINE__, #x); \\\\",
+      "\t\t\tstd::exit(1); \\\\",
+      "\t\t} \\\\",
+      "\t} while (0)$0"
+    ]
+  },
+  "Vulkan: barreira de imagem": {
+    "prefix": "vkbarrier",
+    "description": "Vulkan (synchronization2): muda o layout de uma imagem",
+    "body": [
+      "VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};",
+      "b.srcStageMask = ${1:VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};",
+      "b.dstStageMask = ${2:VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};",
+      "b.dstAccessMask = ${3:VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};",
+      "b.oldLayout = ${4:VK_IMAGE_LAYOUT_UNDEFINED};",
+      "b.newLayout = ${5:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};",
+      "b.image = ${6:imagem};",
+      "b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};",
+      "VkDependencyInfo d{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};",
+      "d.imageMemoryBarrierCount = 1;",
+      "d.pImageMemoryBarriers = &b;",
+      "vkCmdPipelineBarrier2(${7:cmd}, &d);$0"
+    ]
   }
 }

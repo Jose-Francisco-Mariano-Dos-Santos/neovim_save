@@ -394,6 +394,26 @@ M.groups = {
     },
   },
   {
+    -- raylib, GLFW, glad e glm o CMake dos templates baixa sozinho
+    name = "Gráficos (raylib, OpenGL, Vulkan)",
+    tools = {
+      {
+        bin = "glslc",
+        why = "compilar shaders do Vulkan (template vulkan-triangulo)",
+        pkg = { apt = "glslc", dnf = "glslc", pacman = "shaderc", zypper = "shaderc" },
+        brew = "shaderc",
+        winget = "KhronosGroup.VulkanSDK",
+      },
+      {
+        bin = "vulkaninfo",
+        why = "ver se a GPU tem Vulkan 1.3 (vulkaninfo --summary)",
+        pkg = "vulkan-tools",
+        brew = "vulkan-tools",
+        manual = { windows = "vem com o Vulkan SDK (winget KhronosGroup.VulkanSDK)" },
+      },
+    },
+  },
+  {
     name = "Java / Spring Boot",
     tools = {
       {
