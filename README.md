@@ -454,12 +454,17 @@ O **Spring Boot tools** completa e valida o `application.yml`/`.properties`. Rod
 |---|---|
 | `<leader>Ws` | **Live Server** liga/desliga (`:LiveServer`) |
 | `<leader>Wo` | Abrir no navegador (`:LiveServerOpen`) |
+| `<leader>Wl` | Live Server **na rede local**, para abrir no celular/notebook do mesmo Wi-Fi (`:LiveServerRede`; de novo tira da rede) |
 | `<leader>Wn` | Scripts npm / tarefas |
 | `<leader>Wi` | `npm install` na raiz do projeto |
 
 **Live Server** (`lua/custom/web/liveserver.lua`): um clone do Live Server do VS Code, escrito em Lua, **sem npm**.
 - Serve a pasta do projeto em `http://localhost:5500` (ou a próxima porta livre até 5520).
 - Ao **salvar**: arquivos `.css` trocam só o estilo, sem recarregar; qualquer outro arquivo recarrega a página.
+- **Rede local (`<leader>Wl`):** por padrão só este PC abre o site. Com `<leader>Wl`, o site também abre em `http://<IP do Wi-Fi>:5500`:
+  - fica aberto pelo prazo que você escolher e aparece em `<leader>kz`;
+  - os outros aparelhos **não veem arquivos ocultos** (`.env`, `.git`) nem saem da pasta, nem por link simbólico;
+  - com o ufw ligado, a porta é liberada só para a rede local, depois de pedir o sudo, e fechada ao terminar.
 
 **Debug no navegador:** num arquivo JS/TS/HTML/Svelte/Vue, `F5` ou `<leader>dc` oferece:
 - **Chrome/Chromium**, com o site aberto e parando nos breakpoints;
@@ -991,6 +996,10 @@ Escolha o servidor. O Neovim inspeciona o servidor (sistema, usuário, sudo, fir
    - No Ubuntu da Oracle, que já vem com iptables, só adiciona as regras.
 4. **fail2ban:** bloqueia por 1h quem errar o login SSH 5 vezes.
 5. **Docker + Compose:** instala e limita os logs dos containers (10MB × 3).
+6. **SSH também na porta 443**, para entrar de redes que só liberam sites, como escolas, empresas e Wi-Fi público.
+   - A porta atual continua funcionando e o firewall libera a 443.
+   - No fim, testa a entrada pela 443.
+   - Se a 443 já tiver um site (HTTPS), o passo explica e não faz nada.
 
 ### 19.2 Stack de containers (`<leader>kx`)
 Tudo fica em `~/stack` no servidor, com um `compose.yaml` gerado pelo Neovim.

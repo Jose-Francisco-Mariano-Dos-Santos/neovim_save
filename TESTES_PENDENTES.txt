@@ -170,6 +170,23 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
+2026-09-27 (decisões da pessoa, implementadas e testadas)
+  [x] Live Server na rede local (<leader>Wl / :LiveServerRede): escuta
+      também no IP do Wi-Fi, com prazo e em <leader>kz; outros aparelhos não
+      veem ocultos nem saem da raiz. Celular abriu o site (com reload) e
+      não viu o .env; parado, some da rede.
+  [x] Preparar servidor, passo 6 "SSH também na porta 443": VPS zerada
+      24 ok (entra pela 443, a 22 continua, ufw libera a 443).
+  [x] Porta temporária no ufw (seguranca/porta_temporaria.lua) usada por
+      receber chave, compartilhar pasta na rede local e Live Server.
+      Testado com o ufw simulado (o ufw do PC real está desligado).
+  [x] Publicar por IP:porta visto do celular: VPS_WEB_HOST=0.0.0.0
+      NVIM_TESTE_CELULAR=... bash tests/vps.sh → 17 ok.
+  [x] Aviso "redes de escola/convidados isolam aparelhos" nos links da
+      rede local (pasta e Live Server).
+  [ ] ufw LIGADO de verdade no PC: só a pessoa pode ligar (sudo); aí rodar
+      tests/celular.lua de novo para ver a porta temporária funcionando.
+
 2026-09-27 (celular e redes)
   [x] Celular (container isolado "testes" no Termux, confirmado: Debian,
       sem /sdcard, sem home do Termux, túneis recusados): tests/celular.lua
@@ -189,8 +206,6 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       mas o ufw está DESLIGADO e o Live Server escuta só em 127.0.0.1
       (de propósito). Script corrigido: olha o endereço de escuta (ss) e se
       há firewall ligado antes de sugerir "ufw allow".
-  [ ] Decidir: Live Server com opção "mostrar na rede local" (0.0.0.0,
-      com prazo e registro na Segurança) para testar no celular sem túnel.
   [x] Item 1: CI verde nos três sistemas (run 36286180058):
       Linux 193 ok · macOS 193 ok · Windows 185 ok (alguns testes só
       existem fora do Windows) · DevCheck --list ok.

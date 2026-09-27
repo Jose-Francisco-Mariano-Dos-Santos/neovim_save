@@ -15,6 +15,7 @@ return {
     keys = {
       { "<leader>Ws", live("toggle"), desc = "Live Server (liga/desliga)" },
       { "<leader>Wo", live("open"), desc = "Abrir no Navegador" },
+      { "<leader>Wl", live("lan_toggle"), desc = "Live Server na rede local (celular)" },
       {
         "<leader>Wn",
         function()
@@ -51,7 +52,8 @@ return {
           return require("custom.servidores.monitor").status()
         end,
         cond = function()
-          return package.loaded["custom.servidores.monitor"] ~= nil and require("custom.servidores.monitor").status() ~= ""
+          return package.loaded["custom.servidores.monitor"] ~= nil
+            and require("custom.servidores.monitor").status() ~= ""
         end,
         color = function()
           return { fg = Snacks.util.color("DiagnosticError") }

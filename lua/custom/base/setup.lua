@@ -160,6 +160,7 @@ cmd("RequestsFromRoutes", call("custom.web.requests", "generate"), { desc = "Ger
 
 cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("LiveServerOpen", call("custom.web.liveserver", "open"), { desc = "Abrir no navegador" })
+cmd("LiveServerRede", call("custom.web.liveserver", "lan_toggle"), { desc = "Live Server na rede local" })
 
 -- Vigia de segurança: 1 minuto depois de abrir, e a cada 15 min, avisa sobre
 -- coisas abertas na rede há muito tempo e prazos vencidos (lua/custom/seguranca.lua)

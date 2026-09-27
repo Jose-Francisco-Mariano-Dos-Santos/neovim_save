@@ -29,7 +29,11 @@ ok(
   "manter mais 30 min: continua aberto e o prazo cresce",
   Registro.remaining(e)
 )
-ok(r.prompts[1]:find("pasta a") and r.prompts[1]:find("Fechar"), "pergunta diz o que é e há quanto tempo", r.prompts[1])
+ok(
+  r.prompts[1]:find("pasta a") and r.prompts[1]:find("Fechar"),
+  "pergunta diz o que é e há quanto tempo",
+  r.prompts[1]
+)
 
 -- ninguém responde: fecha sozinho no tempo
 local saved = Registro.config.ask_timeout
@@ -63,3 +67,54 @@ ok(closed.c and not Registro.items.c, "Esc na pergunta: fecha (o seguro é fecha
 
 Registro.unregister("a")
 ok(vim.tbl_isempty(Registro.items), "registro vazio no fim")
+
+section("Porta temporária no ufw (pasta, Live Server, receber chave)")
+do
+  local PT = require("custom.servidores.seguranca.porta_temporaria")
+  local Exec = require("custom.servidores.executar")
+  local shown, deleted = {}, {}
+  local pending_cb
+  H.with(PT, {
+    ufw_on = function()
+      return true
+    end,
+  }, function()
+    H.with(Exec, {
+      confirm_run = function(_, _, script, cb)
+        shown[#shown + 1] = script
+        pending_cb = cb
+      end,
+      run_script = function(_, script)
+        deleted[#deleted + 1] = script
+      end,
+    }, function()
+      local h = PT.open(5500, "192.168.15.10", "teste")
+      pending_cb(0) -- a pessoa confirmou e digitou a senha
+      h.close()
+      h.close() -- fechar de novo não repete
+      local h2 = PT.open(5501, "192.168.15.10")
+      h2.close() -- fechou antes da senha do sudo
+      pending_cb(0)
+    end)
+  end)
+  ok(
+    shown[1] == "sudo ufw allow from 192.168.15.0/24 to any port 5500 proto tcp",
+    "libera só para a rede /24 deste PC",
+    shown[1]
+  )
+  ok(
+    #deleted == 2
+      and deleted[1]:find("delete allow from 192.168.15.0/24 to any port 5500")
+      and deleted[2]:find("port 5501"),
+    "fecha ao terminar, uma vez só, mesmo se fechou antes do sudo",
+    vim.inspect(deleted)
+  )
+  local none = H.with(PT, {
+    ufw_on = function()
+      return false
+    end,
+  }, function()
+    return PT.open(80, "192.168.15.10")
+  end)
+  ok(none and none.close, "sem ufw ligado: não pede nada")
+end

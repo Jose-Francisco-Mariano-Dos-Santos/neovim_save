@@ -164,9 +164,19 @@ if web then
         vim.list_extend(term, vim.list_slice(ls, math.max(1, #ls - 25)))
       end
     end
-    ok(r.said("No ar"), "deploy: código enviado, container no ar e conferido deste PC", r.all() .. "\n      terminal:\n      " .. table.concat(term, "\n      "))
+    ok(
+      r.said("No ar"),
+      "deploy: código enviado, container no ar e conferido deste PC",
+      r.all() .. "\n      terminal:\n      " .. table.concat(term, "\n      ")
+    )
     local page = vim.system({ "curl", "-s", "http://127.0.0.1:" .. web }, { text = true }):wait().stdout or ""
     ok(page:find("ola do teste", 1, true), "a página publicada é a do projeto", page)
+    -- visto do celular (com NVIM_TESTE_CELULAR e VPS_WEB_HOST=0.0.0.0)
+    local lan = vim.env.VPS_WEB_HOST and vim.env.VPS_WEB_HOST ~= "127.0.0.1" and H.O.lan_ip()
+    if vim.env.NVIM_TESTE_CELULAR and lan then
+      local _, out = H.phone(("curl -s -m 10 http://%s:%d/"):format(lan, web))
+      ok(out and out:find("ola do teste", 1, true), "o celular abre o site publicado por IP:porta", out)
+    end
     pcall(vim.cmd, "silent! tabonly!")
     -- desligar pelo menu de remover (mantém os arquivos)
     local r2 = user({ "Desligar no servidor" }, function(rr)
@@ -179,8 +189,14 @@ if web then
         return rr.said("removida da lista") or rr.said("terminou com erro")
       end, 60000)
     end)
-    local gone = vim.system({ "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:" .. web }, { text = true }):wait().stdout
-    ok(r2.said("removida da lista") and #Dd.load().deploys == 0 and gone == "000", "desligar: container parado e app fora da lista", r2.all() .. " · HTTP " .. tostring(gone))
+    local gone = vim
+      .system({ "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:" .. web }, { text = true })
+      :wait().stdout
+    ok(
+      r2.said("removida da lista") and #Dd.load().deploys == 0 and gone == "000",
+      "desligar: container parado e app fora da lista",
+      r2.all() .. " · HTTP " .. tostring(gone)
+    )
     local _, files = run(srv, "ls ~/apps/site")
     ok(files:find("index.html"), "desligar sem apagar: os arquivos continuam no servidor", files)
     pcall(vim.cmd, "silent! tabonly!")

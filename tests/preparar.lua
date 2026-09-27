@@ -60,15 +60,16 @@ H.with_data({ servers = { root } }, function(Dd)
     "Sim", -- "Login como neo funcionou. Usar neo daqui para frente?"
     "2. Endurecer",
     "3. Firewall",
-    "SSH + 80/443",
+    "Só SSH", -- a 443 fica fechada: o passo 6 precisa liberá-la
     "4. fail2ban",
     "5. Docker",
+    "6. SSH também na porta 443",
     ESC, -- fecha o menu no fim
   }
   local titles = {}
   local r = user(answers, function(rr)
     Preparar.prepare(root)
-    for _ = 1, 5 do
+    for _ = 1, 6 do
       -- a prévia do script abre; <CR> executa (como a pessoa faria)
       local shown = wait(function()
         return vim.bo.filetype == "sh" and vim.fn.maparg("<CR>", "n", false, true).buffer == 1
@@ -83,8 +84,8 @@ H.with_data({ servers = { root } }, function(Dd)
       return #rr.prompts >= #answers
     end, 900000)
   end)
-  ok(#titles == 5, "os 5 passos mostraram a prévia e rodaram", table.concat(titles, " | "))
-  for _, step in ipairs({ "Criar usuário", "Endurecer SSH", "Firewall", "fail2ban", "Docker" }) do
+  ok(#titles == 6, "os 6 passos mostraram a prévia e rodaram", table.concat(titles, " | "))
+  for _, step in ipairs({ "Criar usuário", "Endurecer SSH", "Firewall", "fail2ban", "Docker", "SSH na porta 443" }) do
     ok(
       r.said(step .. ": concluído") or (step == "Criar usuário" and r.said("agora entra como neo")),
       "passo concluído: " .. step,
@@ -107,8 +108,12 @@ H.with_data({ servers = { root } }, function(Dd)
   ok(err ~= "" and err:find("PermitRootLogin"), "root não entra mais (e a mensagem explica)", err)
   local _, fw = run(neo, "sudo ufw status")
   ok(
-    fw:find("Status: active") and fw:find("\n22/tcp") and fw:find(port .. "/tcp") and fw:find("443/tcp"),
-    "ufw ativo com a porta real do sshd (22), a de fora (" .. port .. ") e 80/443",
+    fw:find("Status: active")
+      and fw:find("\n22/tcp")
+      and fw:find(port .. "/tcp")
+      and fw:find("443/tcp")
+      and not fw:find("\n80/tcp"),
+    "ufw ativo com a porta real do sshd (22), a de fora (" .. port .. ") e a 443 do passo 6",
     fw
   )
   local _, f2b = run(
@@ -119,6 +124,17 @@ H.with_data({ servers = { root } }, function(Dd)
   local _, dk = run(neo, "docker compose version && docker run --rm hello-world 2>&1 | grep -m1 Hello")
   ok(dk:find("Docker Compose") and dk:find("Hello from Docker"), "Docker + Compose funcionando para neo (sem sudo)", dk)
 
+  -- SSH pela 443 (publicada pelo container em NVIM_TESTE_ZERADA_443)
+  local p443 = tonumber(vim.env.NVIM_TESTE_ZERADA_443 or "")
+  if p443 then
+    local g443, who443 = run(vim.tbl_extend("force", neo, { port = p443 }), "whoami; ss -tlnH | awk '{print $4}'")
+    ok(
+      g443 and who443:find("neo") and who443:find(":22\n") and who443:find(":443"),
+      "passo 6: entra pela 443 e a 22 continua",
+      who443
+    )
+  end
+
   -- o menu reconhece o que já foi feito (✓ em todos os passos)
   local facts
   Preparar.facts(neo, function(f)
@@ -128,7 +144,13 @@ H.with_data({ servers = { root } }, function(Dd)
     return facts ~= nil
   end, 30000)
   ok(
-    facts and facts.ssh_hardened and facts.ufw_active and facts.f2b_active and facts.compose and facts.sudo == "ok",
+    facts
+      and facts.ssh_hardened
+      and facts.ufw_active
+      and facts.f2b_active
+      and facts.compose
+      and facts.ssh443
+      and facts.sudo == "ok",
     "menu mostra ✓ em todos os passos",
     vim.inspect(facts)
   )

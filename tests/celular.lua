@@ -11,39 +11,7 @@ if not env then
   io.stdout:write("  (pulado: veja o começo de tests/celular.lua)\n")
   return
 end
-local login, port, key, known = env:match("^([^:]+):(%d+):([^:]+):(.+)$")
-
---- roda no container do celular (assíncrono: os servidores testados rodam
---- neste mesmo Neovim e precisam do loop livre) → código, saída
-local function phone(cmd, ms)
-  local res
-  vim.system({
-    "ssh",
-    "-i",
-    key,
-    "-o",
-    "IdentitiesOnly=yes",
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "ConnectTimeout=8",
-    "-o",
-    "UserKnownHostsFile=" .. known,
-    "-p",
-    port,
-    login,
-    cmd,
-  }, { text = true }, function(o)
-    res = o
-  end)
-  wait(function()
-    return res ~= nil
-  end, ms or 60000)
-  if not res then
-    return -1, "sem resposta do celular"
-  end
-  return res.code, vim.trim((res.stdout or "") .. (res.stderr or ""))
-end
+local phone = H.phone
 
 local c0, who = phone("id -un; . /etc/os-release; echo $ID; ls /sdcard >/dev/null 2>&1 && echo SDCARD-VISIVEL || true")
 ok(c0 == 0 and who:find("debian") and not who:find("SDCARD"), "entra só no container isolado do celular", who)
@@ -180,4 +148,35 @@ else
     end
     ok(closed ~= "200", "fechado: o link para de abrir no celular", closed)
   end
+end
+
+---------------------------------------------------------------
+section("Live Server na rede local, aberto pelo celular")
+do
+  local L = require("custom.web.liveserver")
+  local site = tmp .. "/cel-site"
+  vim.fn.mkdir(site, "p")
+  vim.fn.writefile({ "<html><body>site do live server</body></html>" }, site .. "/index.html")
+  vim.fn.writefile({ "SEGREDO" }, site .. "/.env")
+  user({}, function()
+    L.start(site, true)
+  end)
+  local c_before = get(("http://%s:%d/"):format(H.O.lan_ip(), L.port))
+  ok(c_before == "000", "sem ativar: o celular não alcança (só este PC)", c_before)
+  user({ "15 minutos" }, function()
+    L.lan_toggle()
+  end)
+  local code, body = get(L.lan and L.lan.url or "http://x")
+  ok(
+    code == "200" and body:find("site do live server") and body:find("EventSource"),
+    "na rede: o celular abre o site (com o recarregar automático)",
+    code
+  )
+  local c_env = get((L.lan and L.lan.url or "http://x/") .. ".env")
+  ok(c_env == "404", "na rede: o celular não vê o .env", c_env)
+  local url = L.lan and L.lan.url
+  user({}, function()
+    L.stop()
+  end)
+  ok(get(url or "http://x") == "000", "Live Server parado: some da rede")
 end

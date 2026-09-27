@@ -110,7 +110,7 @@ local function escape_html(s)
   return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
-local function listing(dir, url)
+local function listing(dir, url, remote)
   local items = {}
   local req = uv.fs_scandir(dir)
   while req do
@@ -118,7 +118,9 @@ local function listing(dir, url)
     if not name then
       break
     end
-    items[#items + 1] = { name = name, dir = t == "directory" }
+    if not (remote and name:sub(1, 1) == ".") then
+      items[#items + 1] = { name = name, dir = t == "directory" }
+    end
   end
   table.sort(items, function(a, b)
     if a.dir ~= b.dir then
@@ -146,7 +148,19 @@ local function inject(html)
   return html .. reload_script
 end
 
-local function handle(client, request)
+--- pedido de outro aparelho (Live Server na rede local): nada oculto
+--- (.env, .git) e nada fora da raiz, nem por link simbólico
+local function remote_blocked(path, full)
+  for seg in path:gmatch("[^/]+") do
+    if seg:sub(1, 1) == "." then
+      return true
+    end
+  end
+  local real, root = uv.fs_realpath(full), uv.fs_realpath(M.root)
+  return real ~= nil and root ~= nil and not require("custom.servidores.compartilhar.servidor_pasta").inside(root, real)
+end
+
+local function handle(client, request, remote)
   local method, target = request:match("^(%u+) (%S+) HTTP/")
   if not method then
     return respond(client, "400 Bad Request", "text/plain", "Bad Request")
@@ -167,13 +181,16 @@ local function handle(client, request)
   end
 
   local full = M.root .. path
+  if remote and remote_blocked(path, full) then
+    return respond(client, "404 Not Found", "text/plain", "Not Found")
+  end
   local stat = uv.fs_stat(full)
   if stat and stat.type == "directory" then
     local index = full:gsub("/$", "") .. "/index.html"
     if uv.fs_stat(index) then
       full, stat = index, uv.fs_stat(index)
     else
-      return respond(client, "200 OK", mime.html, inject(listing(full, path)))
+      return respond(client, "200 OK", mime.html, inject(listing(full, path, remote)))
     end
   end
   if not stat then
@@ -189,12 +206,20 @@ local function handle(client, request)
   respond(client, "200 OK", ctype, method == "HEAD" and "" or body)
 end
 
-local function on_connection(err)
-  if err or not M.server then
-    return
+--- aceita conexões de `get_server()`; remote = vindas da rede local
+local function acceptor(get_server, remote)
+  return function(err)
+    local server = get_server()
+    if err or not server then
+      return
+    end
+    local client = uv.new_tcp()
+    server:accept(client)
+    M.serve_client(client, remote)
   end
-  local client = uv.new_tcp()
-  M.server:accept(client)
+end
+
+function M.serve_client(client, remote)
   local buffer = ""
   client:read_start(function(read_err, chunk)
     if read_err or not chunk then
@@ -208,7 +233,7 @@ local function on_connection(err)
     if buffer:find("\r\n\r\n", 1, true) then
       client:read_stop()
       -- SSE: continua lendo só para detectar quando a aba fecha
-      local ok = pcall(handle, client, buffer)
+      local ok = pcall(handle, client, buffer, remote)
       if not ok and not client:is_closing() then
         client:close()
       end
@@ -277,6 +302,9 @@ function M.start(root, no_open)
   M.root = vim.fs.normalize(root or pick_root()):gsub("/$", "")
   for port = DEFAULT_PORT, DEFAULT_PORT + 20 do
     local server = uv.new_tcp()
+    local on_connection = acceptor(function()
+      return M.server
+    end, false)
     if server:bind("127.0.0.1", port) and server:listen(128, on_connection) then
       M.server, M.port = server, port
       break
@@ -311,6 +339,7 @@ function M.stop()
   if not M.server then
     return
   end
+  M.stop_lan()
   for c in pairs(M.clients) do
     if not c:is_closing() then
       c:close()
@@ -321,6 +350,120 @@ function M.stop()
   M.server, M.port = nil, nil
   pcall(vim.api.nvim_del_augroup_by_name, "liveserver")
   vim.notify("Live Server parado", vim.log.levels.INFO, { title = "Live Server" })
+end
+
+---------------------------------------------------------------
+-- Rede local (<leader>Wl): o mesmo site no celular/notebook do mesmo Wi-Fi.
+-- Escuta também no IP do Wi-Fi (o 127.0.0.1 continua), com prazo e registro
+-- na Segurança (<leader>kz). Outros aparelhos não veem ocultos nem saem da raiz.
+---------------------------------------------------------------
+local LAN_ID = "liveserver-lan"
+
+function M.stop_lan()
+  local lan = M.lan
+  if not lan then
+    return
+  end
+  M.lan = nil
+  if not lan.server:is_closing() then
+    lan.server:close()
+  end
+  lan.fw.close()
+  local Registro = require("custom.servidores.seguranca.registro")
+  if Registro.items[LAN_ID] then
+    Registro.close(LAN_ID)
+  end
+end
+
+--- liga o Live Server (se preciso) e o mostra na rede local por `ttl` segundos (nil = sem prazo)
+function M.start_lan(ttl)
+  local O = require("custom.base.os")
+  local ip = O.lan_ip()
+  if not ip then
+    return vim.notify(
+      "Sem IP de rede local: conecte este PC ao Wi-Fi/cabo",
+      vim.log.levels.WARN,
+      { title = "Live Server" }
+    )
+  end
+  if not M.server then
+    M.start(nil, true)
+  end
+  if not M.server then
+    return
+  end
+  if M.lan then
+    return vim.notify("Já está na rede local: " .. M.lan.url, vim.log.levels.INFO, { title = "Live Server" })
+  end
+  local server = uv.new_tcp()
+  local lan = { server = server }
+  if
+    not (
+      server:bind(ip, M.port)
+      and server:listen(
+        128,
+        acceptor(function()
+          return M.lan and M.lan.server
+        end, true)
+      )
+    )
+  then
+    server:close()
+    return vim.notify(("Não consegui abrir %s:%d"):format(ip, M.port), vim.log.levels.ERROR, { title = "Live Server" })
+  end
+  lan.url = ("http://%s:%d/"):format(ip, M.port)
+  lan.fw = require("custom.servidores.seguranca.porta_temporaria").open(M.port, ip, "o Live Server estiver na rede")
+  M.lan = lan
+  local Registro = require("custom.servidores.seguranca.registro")
+  Registro.register({
+    id = LAN_ID,
+    label = "Live Server " .. vim.fn.fnamemodify(M.root, ":~"),
+    audience = "rede local",
+    risk = "medio",
+    url = lan.url,
+    ttl = ttl,
+    close = function()
+      if M.lan == lan then
+        M.lan = nil
+        if not server:is_closing() then
+          server:close()
+        end
+        lan.fw.close()
+      end
+    end,
+  })
+  vim.fn.setreg("+", lan.url)
+  vim.notify(
+    ("No celular/notebook (mesmo Wi-Fi):\n%s\n\n(copiado · prazo: %s · controle em <leader>kz)%s"):format(
+      lan.url,
+      ttl and Registro.human(ttl) or "sem prazo",
+      require("custom.servidores.compartilhar").LAN_TIP
+    ),
+    vim.log.levels.INFO,
+    { title = "Live Server" }
+  )
+end
+
+--- <leader>Wl: pergunta o prazo e mostra na rede local (de novo: tira da rede)
+function M.lan_toggle()
+  if M.lan then
+    M.stop_lan()
+    return vim.notify(
+      "Live Server fora da rede local (continua neste PC)",
+      vim.log.levels.INFO,
+      { title = "Live Server" }
+    )
+  end
+  vim.ui.select({ { 15 * 60, "15 minutos" }, { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { false, "Sem prazo" } }, {
+    prompt = "Mostrar o Live Server na rede local por quanto tempo?",
+    format_item = function(x)
+      return x[2]
+    end,
+  }, function(x)
+    if x then
+      M.start_lan(x[1] or nil)
+    end
+  end)
 end
 
 function M.toggle()
@@ -340,7 +483,8 @@ end
 
 --- Componente para a lualine
 function M.status()
-  return M.port and ("󰖟 " .. M.port) or ""
+  -- " rede": também visível para os aparelhos do Wi-Fi
+  return M.port and ("󰖟 " .. M.port .. (M.lan and " rede" or "")) or ""
 end
 
 vim.api.nvim_create_autocmd("VimLeavePre", {

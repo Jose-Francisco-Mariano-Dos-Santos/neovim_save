@@ -22,7 +22,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
-| Live Server / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
+| Live Server (também na rede local) / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
 | Instalar dependências do sistema | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`) |
 
 ### Servidores e acesso remoto: `lua/custom/servidores/`
@@ -47,6 +47,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | ↳ o que o Neovim abriu, com prazo | `seguranca/registro.lua` |
 | ↳ o que está aberto por fora | `seguranca/varredura.lua` |
 | ↳ avisos em segundo plano | `seguranca/vigia.lua` |
+| ↳ porta temporária no ufw (só rede local, fecha ao terminar) | `seguranca/porta_temporaria.lua` |
 | **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
 | ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,cloudflare}.lua` |
 | **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |

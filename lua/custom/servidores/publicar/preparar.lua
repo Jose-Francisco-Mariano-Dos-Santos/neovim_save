@@ -27,8 +27,12 @@ systemctl is-active --quiet firewalld 2>/dev/null && echo "firewalld_active=1"
 systemctl is-active --quiet fail2ban 2>/dev/null && echo "f2b_active=1"
 [ -f /etc/ssh/sshd_config.d/00-endurecer.conf ] && echo "ssh_hardened=1"
 grep -q "^# endurecido pelo neovim" /etc/ssh/sshd_config 2>/dev/null && echo "ssh_hardened=1"
+sudo -n sshd -T 2>/dev/null | grep -qx "port 443" && echo "ssh443=1"
+sudo -n ss -tlnpH "sport = :443" 2>/dev/null | grep -v sshd | grep -q . && echo "p443_busy=1"
 docker compose version >/dev/null 2>&1 && echo "compose=1"
-sudo -n docker compose version >/dev/null 2>&1 && echo "compose=1"
+sudo -n sudo -n sshd -T 2>/dev/null | grep -qx "port 443" && echo "ssh443=1"
+sudo -n ss -tlnpH "sport = :443" 2>/dev/null | grep -v sshd | grep -q . && echo "p443_busy=1"
+docker compose version >/dev/null 2>&1 && echo "compose=1"
 curl -s -m 2 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ 2>/dev/null | grep -q 200 && echo "oci=1"
 getent passwd | awk -F: '$3>=1000 && $3<65000 {print "human="$1}'
 true
@@ -219,6 +223,41 @@ local function docker_script(f)
   }, "\n")
 end
 
+--- SSH também na 443: redes de escola/empresa/Wi-Fi público costumam deixar
+--- sair só 80/443. A porta atual continua; o firewall libera a 443.
+local function ssh443_script(f)
+  local fw = {
+    ufw = "sudo ufw status | grep -q 'Status: active' && sudo ufw allow 443/tcp || true",
+    firewalld = "sudo firewall-cmd --permanent --add-port=443/tcp && sudo firewall-cmd --reload",
+    iptables = "sudo iptables -C INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null"
+      .. " || sudo iptables -I INPUT 1 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT;"
+      .. " sudo netfilter-persistent save",
+  }
+  return table.concat({
+    "set -e",
+    "# as portas atuais continuam: sem nenhuma linha Port, o padrão (22) precisa ser escrito",
+    "# junto, senão o sshd passaria a escutar SÓ na 443",
+    "if sudo grep -qsE '^[[:space:]]*Port[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; then",
+    "  printf 'Port 443\n' | sudo tee /etc/ssh/sshd_config.d/01-porta-443.conf >/dev/null",
+    "else",
+    "  printf 'Port 22\nPort 443\n' | sudo tee /etc/ssh/sshd_config.d/01-porta-443.conf >/dev/null",
+    "fi",
+    "sudo install -d -m 0755 /run/sshd",
+    "sudo sshd -t",
+    "# Ubuntu recente: o ssh.socket escuta as portas (lidas do sshd_config no daemon-reload)",
+    "if systemctl is-active --quiet ssh.socket; then",
+    "  sudo systemctl daemon-reload && sudo systemctl restart ssh.socket",
+    "else",
+    "  sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd",
+    "fi",
+    "# firewall: libera a 443",
+    fw[f.firewall] or fw.ufw,
+    "for _ in $(seq 20); do ss -tlnH | grep -q ':443 ' && break; sleep 0.5; done",
+    "ss -tlnH | grep -q ':443 ' || { echo 'ERRO: o SSH não ficou escutando na 443'; exit 1; }",
+    "echo \"SSH escutando em: $(sudo sshd -T | awk '/^port /{print $2}' | tr '\\n' ' ')\"",
+  }, "\n")
+end
+
 --- Troca o usuário salvo do servidor (servers.json)
 local function set_server_user(server, user)
   if server.from_ssh_config then
@@ -349,6 +388,41 @@ function M.prepare(server)
             Exec.confirm_run(srv, "Docker", docker_script(f), Exec.finished("Docker", again))
           end,
         },
+      }
+      steps[#steps + 1] = {
+        mark(f.ssh443) .. "6. SSH também na porta 443 (entrar de redes de escola/empresa)",
+        function()
+          if f.ssh443 then
+            return notify("O SSH já escuta na 443: da escola, use a porta 443 (Corrigir IP/porta/usuário)")
+          elseif f.p443_busy then
+            return Exec.explain("Porta 443 ocupada", {
+              "# A 443 já é usada por um site (HTTPS)",
+              "",
+              "O SSH e o site não podem usar a mesma porta.",
+              "",
+              "- Se a rede bloqueia o SSH, use a **internet do celular** neste PC.",
+              "- Ou peça ao servidor outra porta que a rede libere (algumas liberam a 80).",
+            })
+          end
+          local note = { "A porta atual do SSH continua funcionando; a 443 é uma entrada a mais." }
+          if f.oci then
+            note[#note + 1] = "Oracle Cloud: libere a 443 também na Security List (passo abaixo)."
+          end
+          Exec.confirm_run(srv, "SSH na porta 443", ssh443_script(f), function(code)
+            Exec.finished("SSH na porta 443")(code)
+            if code ~= 0 then
+              return again()
+            end
+            Ssh.run(vim.tbl_extend("force", srv, { port = 443 }), "true", function(ok)
+              notify(
+                ok and "Entrou pela 443: em redes que bloqueiam o SSH, use a porta 443 (Corrigir IP/porta/usuário)"
+                  or "O servidor escuta na 443, mas daqui não entrou por ela (firewall do provedor? Oracle: Security List)",
+                ok and vim.log.levels.INFO or vim.log.levels.WARN
+              )
+              again()
+            end)
+          end, note)
+        end,
       }
       if f.oci then
         steps[#steps + 1] = {

@@ -16,7 +16,13 @@ local ui = require("custom.base.ui")
 local Registro = require("custom.servidores.seguranca.registro")
 local Pasta = require("custom.servidores.compartilhar.servidor_pasta")
 local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+local PortaTemp = require("custom.servidores.seguranca.porta_temporaria")
 local notify = ui.notifier("Compartilhar")
+
+-- redes de escola, de convidados e Wi-Fi público costumam isolar os aparelhos
+M.LAN_TIP = "\n\nNão abre no outro aparelho? Confira se estão no mesmo Wi-Fi."
+  .. " Redes de escola, de convidados e Wi-Fi público costumam isolar os aparelhos:"
+  .. " aí use Internet (link temporário)."
 
 --- código aleatório do link (vim.uv.random: imprevisível, igual nos três sistemas)
 local function token()
@@ -75,11 +81,12 @@ local function expose(opts)
     end
     vim.fn.setreg("+", url)
     notify(
-      ("%s no ar (%s):\n%s\n\n(copiado · prazo: %s · controle em <leader>kz)"):format(
+      ("%s no ar (%s):\n%s\n\n(copiado · prazo: %s · controle em <leader>kz)%s"):format(
         opts.label,
         opts.audience,
         url,
-        opts.ttl and Registro.human(opts.ttl) or "sem prazo"
+        opts.ttl and Registro.human(opts.ttl) or "sem prazo",
+        opts.audience == "internet" and "" or M.LAN_TIP
       )
     )
   end
@@ -104,6 +111,13 @@ local function expose(opts)
       register(url .. (opts.suffix or ""))
     end, opts.host)
   else
+    -- ufw ligado: a porta só abre para a rede local enquanto durar
+    local fw = PortaTemp.open(opts.port, lan_ip(), "durar o compartilhamento")
+    local inner = opts.close
+    opts.close = function()
+      fw.close()
+      pcall(inner)
+    end
     register(("http://%s:%d%s"):format(lan_ip() or "IP", opts.port, opts.suffix or ""))
   end
 end

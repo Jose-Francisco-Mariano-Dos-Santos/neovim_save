@@ -41,18 +41,20 @@ if [[ ${1:-} == preparar ]]; then
   docker rm -f -v "$Z" >/dev/null 2>&1 || true
   # systemd como PID 1 (igual a uma VPS) + Docker por dentro (--privileged)
   docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /var/lib/docker -v /var/lib/containerd \
-    --tmpfs /run --tmpfs /run/lock --name "$Z" -p "127.0.0.1:$ZPORT:22" "$Z" >/dev/null
+    --tmpfs /run --tmpfs /run/lock --name "$Z" -p "127.0.0.1:$ZPORT:22" -p "127.0.0.1:$((ZPORT - 1)):443" "$Z" >/dev/null
   docker exec -i "$Z" sh -c "cat > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys" < "$DIR/chave.pub"
   for _ in $(seq 50); do docker exec "$Z" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 0.3; done
   for _ in $(seq 30); do nc -z 127.0.0.1 "$ZPORT" 2>/dev/null && break; sleep 0.3; done
-  NVIM_TESTE_ZERADA="127.0.0.1:$ZPORT:$DIR/chave:$DIR/known_hosts:$Z" nvim --headless -u NONE -l tests/run.lua preparar
+  NVIM_TESTE_ZERADA="127.0.0.1:$ZPORT:$DIR/chave:$DIR/known_hosts:$Z" NVIM_TESTE_ZERADA_443=$((ZPORT - 1)) nvim --headless -u NONE -l tests/run.lua preparar
   exit $?
 fi
 
 docker build -q -t "$NAME" tests/vps >/dev/null
 docker rm -f -v "$NAME" >/dev/null 2>&1 || true
 WEB=${VPS_WEB:-18081} # porta publicada pelo teste de deploy (IP:porta)
-docker run -d --privileged -v /var/lib/docker --name "$NAME" -p "127.0.0.1:$PORT:22" -p "127.0.0.1:$WEB:$WEB" "$NAME" >/dev/null
+# VPS_WEB_HOST=0.0.0.0: o site publicado fica visível na rede local
+# (para o celular abrir; com NVIM_TESTE_CELULAR o teste confere de lá)
+docker run -d --privileged -v /var/lib/docker --name "$NAME" -p "127.0.0.1:$PORT:22" -p "${VPS_WEB_HOST:-127.0.0.1}:$WEB:$WEB" "$NAME" >/dev/null
 docker exec -i "$NAME" sh -c "cat > /home/deploy/.ssh/authorized_keys && chown -R deploy:deploy /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys" < "$DIR/chave.pub"
 for _ in $(seq 30); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.3; done
 
@@ -72,4 +74,4 @@ if [[ ${1:-} == escola ]]; then
   exit $?
 fi
 
-NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" NVIM_TESTE_WEB=$WEB nvim --headless -u NONE -l tests/run.lua remoto
+NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" NVIM_TESTE_WEB=$WEB VPS_WEB_HOST=${VPS_WEB_HOST:-} nvim --headless -u NONE -l tests/run.lua remoto

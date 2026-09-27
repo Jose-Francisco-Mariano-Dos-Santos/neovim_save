@@ -90,17 +90,6 @@ local function respond(client, status, body)
   )
 end
 
---- /etc/ufw/ufw.conf dá para ler sem sudo (ufw status não)
-local function ufw_on()
-  local f = not O.is_win and not O.is_mac and io.open("/etc/ufw/ufw.conf", "r")
-  if not f then
-    return false
-  end
-  local on = f:read("*a"):match("\nENABLED=yes") ~= nil
-  f:close()
-  return on
-end
-
 --- Janela com o comando a rodar no outro aparelho (largura pelo texto, com wrap)
 local function receive_window(lines, on_close)
   -- margem de 2 dos dois lados; linha comprida (URL) quebra antes da margem direita
@@ -171,7 +160,7 @@ function M.receive_key(cb, where)
   end
   local port = server:getsockname().port
   local url = ("http://%s:%d/%s"):format(ip, port, code)
-  local done, close_win, fw_rule = false, nil, nil
+  local done, close_win, fw = false, nil, nil
   local timer = uv.new_timer()
 
   local function stop(msg, level)
@@ -187,9 +176,8 @@ function M.receive_key(cb, where)
     if close_win then
       close_win()
     end
-    if fw_rule then
-      local Exec = require("custom.servidores.executar")
-      Exec.run_script(nil, "sudo ufw delete " .. fw_rule, "Fechar porta temporária " .. port)
+    if fw then
+      fw.close()
     end
     if msg then
       notify(msg, level)
@@ -286,32 +274,9 @@ function M.receive_key(cb, where)
   end)
 
   -- ufw ligado bloqueia a porta aleatória: regra temporária só para a rede /24
-  if ufw_on() then
-    local net = ip:match("^(%d+%.%d+%.%d+)%.%d+$")
-    if net then
-      local rule = ("allow from %s.0/24 to any port %d proto tcp"):format(net, port)
-      require("custom.servidores.executar").confirm_run(
-        nil,
-        "Liberar porta " .. port .. " (ufw)",
-        "sudo ufw " .. rule,
-        function(c)
-          if c ~= 0 then
-            return
-          end
-          if done then
-            -- a chave chegou (ou o prazo acabou) antes da senha do sudo: fecha já
-            require("custom.servidores.executar").run_script(
-              nil,
-              "sudo ufw delete " .. rule,
-              "Fechar porta temporária " .. port
-            )
-          else
-            fw_rule = rule
-          end
-        end,
-        { "o ufw está ligado: libera a porta só enquanto espera a chave (fecha depois)" }
-      )
-    end
+  fw = require("custom.servidores.seguranca.porta_temporaria").open(port, ip, "espera a chave")
+  if done then
+    fw.close()
   end
 end
 

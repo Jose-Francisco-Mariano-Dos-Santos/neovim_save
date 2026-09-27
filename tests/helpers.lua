@@ -152,6 +152,43 @@ function H.cloudflared()
   return Cloudflare.bin()
 end
 
+--- roda `cmd` no container isolado do celular (NVIM_TESTE_CELULAR, veja
+--- tests/celular.lua). Assíncrono: os servidores testados rodam neste mesmo
+--- Neovim e precisam do loop livre. → código, saída (nil sem celular)
+function H.phone(cmd, ms)
+  local login, port, key, known = (vim.env.NVIM_TESTE_CELULAR or ""):match("^([^:]+):(%d+):([^:]+):(.+)$")
+  if not login then
+    return nil
+  end
+  local res
+  vim.system({
+    "ssh",
+    "-i",
+    key,
+    "-o",
+    "IdentitiesOnly=yes",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=8",
+    "-o",
+    "UserKnownHostsFile=" .. known,
+    "-p",
+    port,
+    login,
+    cmd,
+  }, { text = true }, function(o)
+    res = o
+  end)
+  H.wait(function()
+    return res ~= nil
+  end, ms or 60000)
+  if not res then
+    return -1, "sem resposta do celular"
+  end
+  return res.code, vim.trim((res.stdout or "") .. (res.stderr or ""))
+end
+
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
