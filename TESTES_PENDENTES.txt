@@ -69,7 +69,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 
 
 --------------------------------------------------------------------------------
- 4. SSH deste PC ligando/desligando de verdade (<leader>kh)         [~]
+ 4. SSH deste PC ligando/desligando de verdade (<leader>kh)         [x]
 --------------------------------------------------------------------------------
   O quê   : este_pc/sistema.lua gera os scripts de ligar/desligar;
             este_pc/init.lua é a tela.
@@ -194,8 +194,10 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       leitura do /etc/ufw/ufw.conf (ENABLED=yes): não depende do idioma
       nem do sudo; o script diz na tela o que fez no firewall.
   [x] Testes não dependem mais do ufw real (helpers: ufw_on = false).
-  [ ] Pessoa rodar <leader>kh → Endurecer (script corrigido) e conferir que
-      a 22 abre para o celular com o ufw ligado.
+  [x] PC real com ufw ligado, depois de <leader>kh → Endurecer: regras
+      22/tcp ALLOW para 192.168.0.0/16, 10.0.0.0/8 e 172.16.0.0/12; do
+      celular a 22 abre, login por senha é recusado (só chave) e a 8080
+      continua bloqueada. Item 4 concluído.
 
 2026-09-27 (celular e redes)
   [x] Celular (container isolado "testes" no Termux, confirmado: Debian,
