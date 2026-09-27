@@ -72,6 +72,7 @@ if not O.is_win then
     [[echo 'ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": EOF' >&2]],
     "sleep 1",
     "echo '|  https://abc-def-ghi.trycloudflare.com  |' >&2",
+    "echo 'INF Registered tunnel connection connIndex=0 protocol=quic' >&2",
     "sleep 5",
   }, fake .. "/cloudflared")
   vim.fn.setfperm(fake .. "/cloudflared", "rwxr-xr-x")
@@ -91,6 +92,30 @@ if not O.is_win then
     got_url == "https://abc-def-ghi.trycloudflare.com" and args:find("http://localhost:4321", 1, true),
     "link da internet: ignora api.trycloudflare.com das mensagens de erro",
     tostring(got_url) .. " · " .. args
+  )
+  -- rede de escola: o link é criado (443), mas a conexão (7844) não passa
+  vim.fn.writefile({
+    "#!/bin/sh",
+    "echo '|  https://abc-def-ghi.trycloudflare.com  |' >&2",
+    [[echo 'ERR Failed to dial a quic connection error="write udp ->198.41.200.53:7844: operation not permitted"' >&2]],
+    "sleep 1",
+    "echo '|  TCP Connectivity  region1.v2.argotunnel.com  FAIL  HTTP/2 connection is blocked or unreachable |' >&2",
+    "sleep 5",
+  }, fake .. "/cloudflared")
+  vim.env.PATH = fake .. ":" .. old_path
+  local blocked_url, blocked_err
+  proc = require("custom.servidores.compartilhar.cloudflare").quick_tunnel(4321, function(u, e)
+    blocked_url, blocked_err = u or false, e
+  end)
+  wait(function()
+    return blocked_url ~= nil
+  end, 10000)
+  pcall(proc.kill, proc, 15)
+  vim.env.PATH = old_path
+  ok(
+    blocked_url == false and (blocked_err or ""):find("7844") and blocked_err:find("escolas"),
+    "rede que bloqueia a Cloudflare: não diz 'no ar' com link quebrado; explica e dá alternativa",
+    tostring(blocked_url) .. " · " .. tostring(blocked_err)
   )
 end
 
@@ -165,25 +190,7 @@ section("Link da internet de verdade (Cloudflare)")
 if vim.env.NVIM_TESTE_INTERNET ~= "1" or O.is_win then
   io.stdout:write("  (pulado: rode com NVIM_TESTE_INTERNET=1)\n")
 else
-  local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
-  local old_path = vim.env.PATH
-  if not Cloudflare.bin() then
-    local bin = tmp .. "/cfbin"
-    vim.fn.mkdir(bin, "p")
-    local arch = vim.uv.os_uname().machine
-    local asset = O.is_mac and ("cloudflared-darwin-" .. (arch == "arm64" and "arm64" or "amd64") .. ".tgz")
-      or ("cloudflared-linux-" .. ((arch == "aarch64" or arch == "arm64") and "arm64" or "amd64"))
-    local url = "https://github.com/cloudflare/cloudflared/releases/latest/download/" .. asset
-    local dl = vim.system({ "curl", "-fsSL", "-o", bin .. "/" .. asset, url }):wait(120000)
-    if O.is_mac then
-      vim.system({ "tar", "-xzf", bin .. "/" .. asset, "-C", bin }):wait()
-    else
-      vim.uv.fs_rename(bin .. "/" .. asset, bin .. "/cloudflared")
-    end
-    vim.fn.setfperm(bin .. "/cloudflared", "rwxr-xr-x")
-    vim.env.PATH = bin .. ":" .. old_path
-    ok(dl.code == 0 and Cloudflare.bin(), "cloudflared baixado para a pasta do teste", dl.stderr)
-  end
+  ok(H.cloudflared(), "cloudflared disponível (baixado para a pasta do teste se faltar)")
   local Share = require("custom.servidores.compartilhar")
   local Registro = require("custom.servidores.seguranca.registro")
   local e
@@ -243,5 +250,4 @@ else
     end, 20000)
     ok(closed and not Registro.items[e.id], "fechar na Segurança derruba o link")
   end
-  vim.env.PATH = old_path
 end

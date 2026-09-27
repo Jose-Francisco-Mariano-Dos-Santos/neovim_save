@@ -6,6 +6,10 @@
 #   bash tests/vps.sh preparar   VPS "zerada" com systemd: "Preparar servidor"
 #                                (usuário, SSH, ufw, fail2ban, Docker) e os
 #                                scripts do SSH deste PC. Precisa de internet.
+#   bash tests/vps.sh escola     este PC numa rede restrita (só DNS e 80/443
+#                                saem, como escolas/empresas): o que funciona
+#                                e se as mensagens explicam o que não funciona.
+#                                ESCOLA_BLOQUEIO=reject muda o tipo de bloqueio.
 #   bash tests/vps.sh parar      apaga os containers
 #
 # Usa uma chave SSH criada só para isso e um known_hosts próprio (numa pasta
@@ -17,9 +21,10 @@ PORT=${VPS_PORT:-2299}
 DIR=${TMPDIR:-/tmp}/nvim-teste-vps
 
 if [[ ${1:-} == parar ]]; then
-  for n in "$NAME" nvim-teste-zerada; do
+  for n in "$NAME" nvim-teste-zerada nvim-teste-escola; do
     docker rm -f -v "$n" >/dev/null 2>&1 && echo "container $n apagado"
   done
+  docker network rm nvim-escola >/dev/null 2>&1 || true
   rm -rf "$DIR"
   exit 0
 fi
@@ -50,5 +55,21 @@ WEB=${VPS_WEB:-18081} # porta publicada pelo teste de deploy (IP:porta)
 docker run -d --privileged -v /var/lib/docker --name "$NAME" -p "127.0.0.1:$PORT:22" -p "127.0.0.1:$WEB:$WEB" "$NAME" >/dev/null
 docker exec -i "$NAME" sh -c "cat > /home/deploy/.ssh/authorized_keys && chown -R deploy:deploy /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys" < "$DIR/chave.pub"
 for _ in $(seq 30); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.3; done
+
+if [[ ${1:-} == escola ]]; then
+  # o servidor também escuta SSH na 443 (a alternativa que passa na escola)
+  docker exec "$NAME" /usr/sbin/sshd -p 443
+  docker network create nvim-escola >/dev/null 2>&1 || true
+  docker network connect nvim-escola "$NAME" 2>/dev/null || true
+  docker build -q -t nvim-teste-escola tests/vps-escola >/dev/null
+  NVIM_DIR=$(dirname "$(dirname "$(dirname "$(readlink -f "$(command -v nvim)")")")")
+  docker rm -f nvim-teste-escola >/dev/null 2>&1 || true
+  docker run --rm --name nvim-teste-escola --cap-add NET_ADMIN --network nvim-escola \
+    -e ESCOLA_BLOQUEIO="${ESCOLA_BLOQUEIO:-drop}" \
+    -e NVIM_TESTE_ESCOLA="$NAME:$DIR/chave:$DIR/known_hosts" \
+    -v "$NVIM_DIR:$NVIM_DIR:ro" -v "$PWD:/cfg:ro" -v "$DIR:$DIR" \
+    nvim-teste-escola "$(readlink -f "$(command -v nvim)")" --headless -u NONE -l /cfg/tests/run.lua escola
+  exit $?
+fi
 
 NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" NVIM_TESTE_WEB=$WEB nvim --headless -u NONE -l tests/run.lua remoto

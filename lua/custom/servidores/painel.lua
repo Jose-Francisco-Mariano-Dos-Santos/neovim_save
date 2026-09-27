@@ -186,7 +186,8 @@ local function draw(st)
         icon, group, detail = WARN, "DiagnosticWarn", "SSH responde, mas sem chave (Enter → Copiar minha chave)"
       else
         -- o motivo (outra rede, porta fechada, DNS...) em vez de só "fora do ar"
-        icon, group, detail = OFF, "DiagnosticError", "fora do ar: " .. Ssh.ssh_error_hint(s, r.err or "timed out")
+        icon, group, detail =
+          OFF, "DiagnosticError", "fora do ar: " .. Ssh.ssh_error_hint(s, r.err or "timed out", true)
       end
     end
     local who = (s.user and (s.user .. "@") or "") .. (s.host or s.alias or "?")

@@ -43,15 +43,24 @@ chmod +x ~/.local/bin/cloudflared
 ]]
 end
 
---- abre o túnel para <host>:port (padrão 127.0.0.1) → cb(url) ou cb(nil, erro); retorna o processo
+-- escolas, empresas e Wi-Fi público costumam deixar sair só 80/443: o link
+-- até é criado (pela 443), mas a conexão do túnel (porta 7844) não passa
+M.BLOCKED = "a rede deste PC bloqueia a porta 7844 que o link da Cloudflare usa"
+  .. " (comum em escolas, empresas e Wi-Fi público): o link não abriria."
+  .. " Alternativas: usar a internet do celular (roteador/hotspot) neste PC,"
+  .. " ou compartilhar só na rede local."
+
+--- abre o túnel para <host>:port (padrão 127.0.0.1) → cb(url) só quando o
+--- túnel está CONECTADO (não só com o link criado), ou cb(nil, erro)
+--- explicado; retorna o processo
 function M.quick_tunnel(port, cb, host)
   local bin = M.bin()
-  local done = false
-  local function finish(url, err)
+  local done, url, dial_fail = false, nil, false
+  local function finish(u, err)
     if not done then
       done = true
       vim.schedule(function()
-        cb(url, err)
+        cb(u, err)
       end)
     end
   end
@@ -60,12 +69,23 @@ function M.quick_tunnel(port, cb, host)
     {
       text = true,
       stderr = function(_, data)
+        data = data or ""
         -- "https://api.trycloudflare.com" aparece nas mensagens de ERRO do
         -- cloudflared (sem internet, limite de túneis): não é o link
-        for url in (data or ""):gmatch("https://[%w%-]+%.trycloudflare%.com") do
-          if url ~= "https://api.trycloudflare.com" then
-            return finish(url)
+        for u in data:gmatch("https://[%w%-]+%.trycloudflare%.com") do
+          if u ~= "https://api.trycloudflare.com" then
+            url = url or u
           end
+        end
+        if data:find("Registered tunnel connection", 1, true) and url then
+          return finish(url)
+        end
+        if data:find("Failed to dial", 1, true) or data:find("failed to dial", 1, true) then
+          dial_fail = true
+        end
+        -- o próprio cloudflared conclui que UDP e TCP para a Cloudflare estão fechados
+        if data:find("blocked or unreachable", 1, true) then
+          return finish(nil, M.BLOCKED)
         end
       end,
     },
@@ -74,7 +94,11 @@ function M.quick_tunnel(port, cb, host)
     end
   )
   vim.defer_fn(function()
-    finish(nil, "o link não ficou pronto em 30 s (sem internet?)")
+    if url or dial_fail then
+      finish(nil, M.BLOCKED)
+    else
+      finish(nil, "o link não ficou pronto em 30 s (sem internet?)")
+    end
   end, 30000)
   return proc
 end

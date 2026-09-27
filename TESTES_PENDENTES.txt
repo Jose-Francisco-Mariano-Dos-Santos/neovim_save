@@ -170,7 +170,21 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
-2026-09-27
+2026-09-27 (celular e redes)
+  [x] Celular (container isolado "testes" no Termux, confirmado: Debian,
+      sem /sdcard, sem home do Termux, túneis recusados): tests/celular.lua
+      14 ok — pasta na rede local (404 para .env, ../, código errado),
+      receber chave (recusada: authorized_keys intacto), link da internet.
+  [x] Rede de escola simulada (tests/vps.sh escola, drop e reject): 6 ok.
+      Bugs achados e corrigidos:
+      - link da Cloudflare dizia "no ar" com o túnel QUEBRADO (o link sai
+        pela 443, a conexão usa a 7844 bloqueada) → só avisa "no ar" com
+        "Registered tunnel connection"; bloqueio vira explicação + saída;
+      - SSH bloqueado pela rede culpava o servidor ("desligado/porta
+        errada") → testa se o servidor responde na 443/80 e diz que é a
+        rede, sugerindo SSH na 443 ou a internet do celular.
+  [ ] Não simulável aqui: proxy com inspeção de TLS (certificado da escola)
+      e isolamento de clientes no Wi-Fi (aparelhos não se enxergam).
   [x] Termux com porta 5500 (Live Server): o script culpava o firewall,
       mas o ufw está DESLIGADO e o Live Server escuta só em 127.0.0.1
       (de propósito). Script corrigido: olha o endereço de escuta (ss) e se

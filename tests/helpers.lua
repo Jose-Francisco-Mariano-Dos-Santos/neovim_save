@@ -125,6 +125,33 @@ function H.with_data(data, fn)
   end
 end
 
+--- garante um cloudflared: o do sistema, ou baixa um para a pasta temporária
+--- do teste (fica no PATH até o fim desta execução; nada é instalado) → caminho
+function H.cloudflared()
+  local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+  if Cloudflare.bin() then
+    return Cloudflare.bin()
+  end
+  local bin = H.tmp .. "/cfbin"
+  vim.fn.mkdir(bin, "p")
+  local arch = vim.uv.os_uname().machine
+  local asset = H.O.is_mac and ("cloudflared-darwin-" .. (arch == "arm64" and "arm64" or "amd64") .. ".tgz")
+    or ("cloudflared-linux-" .. ((arch == "aarch64" or arch == "arm64") and "arm64" or "amd64"))
+  local url = "https://github.com/cloudflare/cloudflared/releases/latest/download/" .. asset
+  local dl = vim.system({ "curl", "-fsSL", "-o", bin .. "/" .. asset, url }):wait(120000)
+  if dl.code ~= 0 then
+    return nil
+  end
+  if H.O.is_mac then
+    vim.system({ "tar", "-xzf", bin .. "/" .. asset, "-C", bin }):wait()
+  else
+    vim.uv.fs_rename(bin .. "/" .. asset, bin .. "/cloudflared")
+  end
+  vim.fn.setfperm(bin .. "/cloudflared", "rwxr-xr-x")
+  vim.env.PATH = bin .. ":" .. vim.env.PATH
+  return Cloudflare.bin()
+end
+
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes

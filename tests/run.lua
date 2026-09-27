@@ -10,7 +10,7 @@ local H = dofile(dir .. "/helpers.lua")
 io.stdout:write(("Sistema: %s · Neovim %s\n"):format(H.O.name, tostring(vim.version())))
 
 -- a ordem importa pouco, mas base vem primeiro (confere se tudo carrega)
-local areas = { "base", "este_pc", "compartilhar", "projetos", "publicar", "codigo", "servidores", "seguranca", "web", "remoto", "preparar", "devcheck" }
+local areas = { "base", "este_pc", "compartilhar", "projetos", "publicar", "codigo", "servidores", "seguranca", "web", "remoto", "preparar", "celular", "escola", "devcheck" }
 local only = arg and arg[1]
 for _, area in ipairs(areas) do
   if not only or only == area then

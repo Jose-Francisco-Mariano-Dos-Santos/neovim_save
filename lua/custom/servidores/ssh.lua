@@ -50,10 +50,55 @@ end
 
 --- Dica em português para a falha do ssh (código 255): o servidor não é
 --- alcançável é bem diferente de "falta a chave"
-function M.ssh_error_hint(server, stderr)
+--- o servidor responde em outra porta comum (443/80)? → porta ou nil.
+--- Espera no máximo ~3 s (só é chamado depois de uma falha de conexão).
+local function other_port_answers(host, ssh_port)
+  for _, p in ipairs({ 443, 80 }) do
+    if p ~= ssh_port then
+      local res
+      Monitor.check(("%s:%d"):format(host, p), function(up)
+        res = up
+      end)
+      vim.wait(1500, function()
+        return res ~= nil
+      end, 20)
+      if res then
+        return p
+      end
+    end
+  end
+end
+
+--- Texto para "a porta SSH não chega": se o servidor responde na 443/80,
+--- quem bloqueia é a rede deste PC (escola, empresa, Wi-Fi público).
+local function blocked_by_network(host, port)
+  local other = other_port_answers(host, port)
+  if not other then
+    return nil
+  end
+  return (
+    "%s responde na porta %d, mas a porta SSH %d não chega: a rede deste PC (escola, empresa, Wi-Fi público)"
+    .. " provavelmente bloqueia essa porta. Alternativas: fazer o SSH do servidor escutar também na porta 443"
+    .. " e usar 443 aqui (Corrigir IP/porta/usuário), ou usar a internet do celular neste PC"
+  ):format(host, other, port)
+end
+
+--- Explica uma falha do ssh. `quick`: sem a checagem de rede (≈3 s), para
+--- telas que explicam vários servidores de uma vez (painel).
+function M.ssh_error_hint(server, stderr, quick)
   stderr = stderr or ""
   local host = server.host or server.alias or "?"
-  if stderr:find("timed out") or stderr:find("No route to host") or stderr:find("Network is unreachable") then
+  local port = tonumber(server.port) or 22
+  local unreachable = stderr:find("timed out")
+    or stderr:find("No route to host")
+    or stderr:find("Network is unreachable")
+  if not quick and server.host and (unreachable or stderr:find("Connection refused")) then
+    local blocked = blocked_by_network(server.host, port)
+    if blocked then
+      return blocked
+    end
+  end
+  if unreachable then
     local mine = O.lan_ip()
     if Dados.is_private(host) and net24(host) and net24(mine) and net24(host) ~= net24(mine) then
       return ("%s é da rede %s.x e este PC está na %s.x: conecte-se à mesma rede do servidor, ou o IP dele mudou"):format(
@@ -67,7 +112,9 @@ function M.ssh_error_hint(server, stderr)
         .. host
         .. " nesta rede: o servidor está desligado ou o IP mudou (confira no servidor com: ip -4 addr)"
     end
-    return host .. " não responde: servidor desligado, IP errado ou firewall bloqueando a porta SSH"
+    return host
+      .. " não responde: servidor desligado, IP errado, firewall do servidor"
+      .. " ou a rede deste PC bloqueando a porta SSH (escolas e empresas costumam bloquear)"
   elseif stderr:find("Connection refused") then
     return "a máquina responde, mas nada escuta na porta SSH "
       .. tostring(server.port or 22)

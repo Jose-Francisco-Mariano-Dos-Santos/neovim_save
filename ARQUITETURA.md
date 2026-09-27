@@ -86,6 +86,7 @@ nvim --headless -u NONE -l tests/run.lua              # tudo (também roda no CI
 nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 bash tests/vps.sh                                     # remoto de verdade: container com sshd + Docker
 bash tests/vps.sh preparar                            # VPS zerada com systemd: "Preparar servidor" + SSH deste PC
+bash tests/vps.sh escola                              # este PC numa rede de escola (só 80/443 saem)
 bash tests/vps.sh parar                               # apaga os containers
 NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar   # link real da Cloudflare
 ```
@@ -97,4 +98,6 @@ O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENT
 - `tests/base.lua` confere que **toda referência a `lua/custom`** existe: `require`, `require(...).f`, `call("custom.x", "f")` e `X.f`. Isso pega nome antigo esquecido ao mover ou dividir arquivos.
 - `tests/remoto.lua` só roda via `tests/vps.sh`: SSH, túneis e um **deploy de ponta a ponta** (site estático por IP:porta).
 - `tests/preparar.lua` só roda via `tests/vps.sh preparar`: os 5 passos do `<leader>kb` pelo menu, e os scripts de ligar/desligar o SSH deste PC.
+- `tests/escola.lua` só roda via `tests/vps.sh escola`: o que funciona numa rede que só deixa sair 80/443, e se as mensagens dizem que o bloqueio é da rede.
+- `tests/celular.lua` só roda com `NVIM_TESTE_CELULAR=...` (veja o começo do arquivo): pasta na rede local, receber chave e link da internet **vistos do celular**, dentro de um container isolado no Termux (`tests/termux-container.sh`).
 - Os testes nunca leem nem gravam o estado real (`seguranca.json`, `servers.json`): usam arquivos na pasta temporária.

@@ -1411,6 +1411,10 @@ Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar`
 - **Preparar servidor (`<leader>kb`), pelo menu, passo a passo:** usuário com sudo, SSH endurecido, ufw, fail2ban e Docker. Depois confere tudo por uma conexão nova.
 - **SSH deste PC (`<leader>kh`):** roda os scripts de desligar e ligar dentro do container. Confere a porta 22, a chave do "celular" entrando e o ufw só para a rede local. O seu PC não é tocado.
 
+**Rede de escola (Docker):** `bash tests/vps.sh escola` roda o Neovim num container que só deixa sair DNS e as portas 80/443, como em escolas, empresas e Wi-Fi público. Confere que o SSH e o túnel funcionam pela porta 443. Confere também que, quando algo é bloqueado, a mensagem diz que o problema é a **rede**, e não o servidor. `ESCOLA_BLOQUEIO=reject` testa o outro tipo de bloqueio.
+
+**Visto do celular:** `tests/celular.lua` abre, a partir do celular, a pasta compartilhada na rede local, o "Receber chave" e o link da internet. Roda num container isolado no Termux, criado por `tests/termux-container.sh`, que também tem o comando para desfazer tudo.
+
 **Link da internet de verdade:** `NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar` cria um link `trycloudflare.com` para uma pasta de teste, abre pela internet e fecha. Sem `cloudflared` instalado, baixa um só para o teste.
 
 O que ainda falta testar, e o que é preciso para cada item, está em `TESTES_PENDENTES.txt`.
