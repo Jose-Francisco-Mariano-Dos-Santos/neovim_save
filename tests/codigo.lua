@@ -41,7 +41,11 @@ do
   r = user({}, function()
     R.run_file()
   end)
-  ok(r.said("Não sei executar") and r.said("<leader>rc"), "linguagem sem executor: diz quais existem e o comando próprio", r.all())
+  ok(
+    r.said("Não sei executar") and r.said("<leader>rc"),
+    "linguagem sem executor: diz quais existem e o comando próprio",
+    r.all()
+  )
   -- programa não instalado
   vim.fn.writefile({ "print('oi')" }, dir .. "/a.py")
   vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.py"))
@@ -62,7 +66,12 @@ do
   vim.bo.filetype = "c"
   ran = nil
   R.run_file()
-  ok(ran and ran.cmd:find("'" .. dir .. "/com espaço/m.c'", 1, true), "caminho com espaço vai entre aspas", ran and ran.cmd)
+  -- aspas simples (sh) ou duplas (Windows); o caminho pode vir "real" (/private/var no macOS)
+  ok(
+    ran and ran.cmd:find("(['\"])[^'\"]*com espaço[/\\]m%.c%1"),
+    "caminho com espaço vai entre aspas",
+    ran and ran.cmd
+  )
   if ran and vim.fn.executable("gcc") == 1 and not O.is_win then
     local res = vim.system({ "sh", "-c", ran.cmd }, { cwd = ran.cwd, text = true }):wait()
     ok(res.code == 0, "o comando gerado compila e roda de verdade (gcc)", res.stderr)
@@ -99,7 +108,11 @@ do
         return done or rr.said("erro")
       end, 120000)
     end)
-    ok(done and vim.uv.fs_stat(CMK.build_dir(proj) .. "/compile_commands.json"), "configura o projeto (compile_commands.json para o clangd)", r.all())
+    ok(
+      done and vim.uv.fs_stat(CMK.build_dir(proj) .. "/compile_commands.json"),
+      "configura o projeto (compile_commands.json para o clangd)",
+      r.all()
+    )
     local exes = done and CMK.executables(proj) or {}
     ok(#exes > 0, "lista os executáveis do projeto (add_executable)", vim.inspect(exes))
     vim.fn.input = function()

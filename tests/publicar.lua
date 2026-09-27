@@ -23,12 +23,16 @@ vim.fn.mkdir(tmp .. "/site/css", "p")
 vim.fn.writefile({ "h1{}" }, tmp .. "/site/css/a.css")
 vim.cmd.edit(vim.fn.fnameescape(tmp .. "/site/css/a.css"))
 ok(
-  vim.fs.normalize(Publicar.project_root()) == vim.fs.normalize(tmp .. "/site"),
+  -- realpath dos dois lados: no macOS a pasta temporária é /var → /private/var
+  vim.uv.fs_realpath(Publicar.project_root()) == vim.uv.fs_realpath(tmp .. "/site"),
   "projeto = pasta do index.html",
   Publicar.project_root()
 )
 vim.cmd("bwipeout!")
-ok(Publicar.app_name("/x/Área de Trabalho") == "area-de-trabalho" and Publicar.app_name("/x/Web") == "web", "nome da app sem acento")
+ok(
+  Publicar.app_name("/x/Área de Trabalho") == "area-de-trabalho" and Publicar.app_name("/x/Web") == "web",
+  "nome da app sem acento"
+)
 ok(
   ui.valid_port("8080") == 8080
     and not ui.valid_port("abc")
@@ -63,7 +67,11 @@ local apps2 = {
   { name = "api", mode = "docker", port = 3000, publish = { mode = "sslip", domain = "api.1-2-3-4.sslip.io" } },
   { name = "web", mode = "docker", port = 8080, publish = { mode = "ip", public_port = 18081 } },
 }
-local ds = Stack.stack_script({ server = "vps", proxy = "caddy", email = "" }, apps2, { build = "api", check = apps2[1] })
+local ds = Stack.stack_script(
+  { server = "vps", proxy = "caddy", email = "" },
+  apps2,
+  { build = "api", check = apps2[1] }
+)
 ok(
   ds:find("$DC build api", 1, true)
     and ds:find("$DC up -d --remove-orphans $SVCS", 1, true)
@@ -72,7 +80,9 @@ ok(
   ds
 )
 ok(
-  ds:find("until no_ar 3000", 1, true) and ds:find("exit 1", 1, true) and ds:find("--resolve 'api.1-2-3-4.sslip.io:80:127.0.0.1'", 1, true),
+  ds:find("until no_ar 3000", 1, true)
+    and ds:find("exit 1", 1, true)
+    and ds:find("--resolve 'api.1-2-3-4.sslip.io:80:127.0.0.1'", 1, true),
   "deploy confere se a app e o proxy respondem"
 )
 ok(
@@ -157,7 +167,10 @@ do
       return d.name == "web-2"
     end, Dd.load().deploys)[1]
     ok(
-      r.said("Nome inválido") and r.said("Já existe a app web") and r.said("Porta inválida") and r.said("é a do SSH"),
+      r.said("Nome inválido")
+        and r.said("Já existe a app web")
+        and r.said("Porta inválida")
+        and r.said("é a do SSH"),
       "nome inválido, nome repetido no servidor, porta com letras e porta do SSH: explicam e perguntam de novo",
       r.all()
     )
@@ -166,7 +179,11 @@ do
       "deploy salvo sem sobrescrever a app de outro projeto",
       vim.inspect(Dd.load().deploys)
     )
-    ok(r.left == 0, "todas as respostas foram usadas (nenhuma pergunta a mais ou a menos)", r.left .. " sobrando · " .. vim.inspect(r.prompts))
+    ok(
+      r.left == 0,
+      "todas as respostas foram usadas (nenhuma pergunta a mais ou a menos)",
+      r.left .. " sobrando · " .. vim.inspect(r.prompts)
+    )
   end)
   vim.cmd("bwipeout!")
   ok(

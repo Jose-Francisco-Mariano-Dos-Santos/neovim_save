@@ -110,8 +110,14 @@ do
     r.all()
   )
   -- pasta boa, rede local, 15 min → no ar com código no link e registrada na Segurança
+  -- a pasta temporária do teste fica em /private/var (macOS) ou AppData (Windows),
+  -- que a config recusa compartilhar de propósito: aqui só o fluxo interessa
   r = user({ base .. "/pub", "Rede local", "15 minutos" }, function()
-    Share.folder()
+    H.with(Pasta, {
+      forbidden = function()
+        return false
+      end,
+    }, Share.folder)
   end)
   local e
   for _, it in pairs(Registro.items) do
@@ -182,7 +188,11 @@ else
   local Registro = require("custom.servidores.seguranca.registro")
   local e
   local r = H.user({ base .. "/pub", "Internet", "15 minutos" }, function(rr)
-    Share.folder()
+    H.with(Pasta, {
+      forbidden = function()
+        return false
+      end,
+    }, Share.folder)
     wait(function()
       return rr.said("no ar") or rr.said("Não consegui")
     end, 40000)
