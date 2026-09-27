@@ -37,10 +37,19 @@ local notify = require("custom.base.ui").notifier("Deploy")
 function M.project_root()
   local file = api.nvim_buf_get_name(0)
   local start = file ~= "" and file or vim.fn.getcwd()
-  local found = vim.fs.root(
-    start,
-    { "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "Cargo.toml", "Dockerfile", ".git" }
-  )
+  local found = vim.fs.root(start, {
+    "package.json",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "go.mod",
+    "Cargo.toml",
+    "composer.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "Dockerfile",
+    ".git",
+  })
   if found then
     return found
   end
@@ -56,7 +65,10 @@ function M.project_kind(dir)
   local has = function(f)
     return vim.uv.fs_stat(dir .. "/" .. f) ~= nil
   end
-  if has("package.json") then
+  -- Laravel antes de Node: projetos Laravel também têm package.json (Vite)
+  if has("artisan") and has("composer.json") then
+    return "laravel", 8080
+  elseif has("package.json") then
     return "node", 3000
   elseif has("pom.xml") then
     return "maven", 8080
@@ -64,6 +76,8 @@ function M.project_kind(dir)
     return "gradle", 8080
   elseif has("go.mod") then
     return "go", 8080
+  elseif has("requirements.txt") or has("pyproject.toml") then
+    return "python", 8000
   elseif has("index.html") then
     return "static", 8080 -- site estático (HTML/CSS/JS puro)
   end
@@ -73,7 +87,7 @@ end
 local dockerfiles = {
   node = [[
 # Node: instala, faz o build (se existir) e roda "npm start"
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 COPY package*.json ./
 # npm ci exige package-lock.json; sem ele, npm install
@@ -86,14 +100,14 @@ CMD ["npm", "start"]
 ]],
   maven = [[
 # Java (Maven): build com JDK, roda com JRE
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
 COPY src ./src
 RUN mvn -q -B package -DskipTests
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE %d
@@ -101,13 +115,13 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 ]],
   gradle = [[
 # Java (Gradle): build com JDK, roda com JRE
-FROM gradle:8-jdk21 AS build
+FROM gradle:9-jdk25 AS build
 WORKDIR /app
 COPY . .
 RUN gradle -q bootJar -x test || gradle -q build -x test
 RUN cp "$(find build/libs -name '*.jar' ! -name '*-plain.jar' | head -1)" app.jar
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /app/app.jar app.jar
 EXPOSE %d
@@ -115,17 +129,58 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 ]],
   go = [[
 # Go: binário estático numa imagem mínima
-FROM golang:1.22-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.* ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /app .
 
-FROM alpine:3.20
+FROM alpine:3
 COPY --from=build /app /app
 EXPOSE %d
 ENTRYPOINT ["/app"]
+]],
+  python = [[
+# Python: FastAPI/Flask/Django pelo que estiver nas dependências (confira o CMD)
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY . .
+RUN if [ -f requirements.txt ]; then pip install -r requirements.txt; else pip install .; fi
+RUN useradd -r app
+USER app
+EXPOSE %d
+CMD __PYTHON_CMD__
+]],
+  laravel = [[
+# Laravel: PHP 8.4-FPM + Caddy no mesmo container, sem root
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --optimize --no-dev
+
+# PHP 8.4 já compilado (pacotes do Alpine): sem docker-php-ext-install, que
+# compila tudo e leva muitos minutos
+FROM alpine:3.24
+RUN apk add --no-cache caddy php84 php84-fpm php84-pdo_mysql php84-opcache php84-mbstring \
+      php84-openssl php84-tokenizer php84-xml php84-dom php84-ctype php84-fileinfo php84-session \
+      php84-curl php84-phar php84-iconv php84-simplexml php84-xmlwriter php84-bcmath php84-intl \
+ && ln -sf /usr/bin/php84 /usr/bin/php \
+ && adduser -D -H -h /var/www app \
+ && sed -i 's|^;*error_log = .*|error_log = /tmp/php-fpm.log|' /etc/php84/php-fpm.conf \
+ && sed -i 's|^user = .*|;user = app|; s|^group = .*|;group = app|' /etc/php84/php-fpm.d/www.conf \
+ && printf ':%d {\n\troot * /var/www/public\n\tencode zstd gzip\n\tphp_fastcgi 127.0.0.1:9000\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+WORKDIR /var/www
+COPY --from=vendor --chown=app:app /app /var/www
+# sem root: FPM, Caddy e artisan como "app" (logs e cache com o dono certo)
+ENV XDG_DATA_HOME=/tmp/caddy XDG_CONFIG_HOME=/tmp/caddy
+USER app
+EXPOSE %d
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s CMD wget -qO- http://127.0.0.1:%d/up >/dev/null || exit 1
+CMD ["sh", "-c", "php artisan config:cache && php artisan migrate --force && php-fpm84 -D && exec caddy run --config /etc/caddy/Caddyfile"]
 ]],
   static = [[
 # Site estático (HTML/CSS/JS): o Caddy serve a pasta na porta da app
@@ -136,7 +191,35 @@ CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":%d"]
 ]],
 }
 
-local dockerignore = "node_modules\n.git\ntarget\nbuild\ndist\n.env\n*.log\n"
+local dockerignore = "node_modules\n.git\ntarget\nbuild\ndist\n.env\n*.log\n__pycache__\n.venv\nvendor\n"
+
+--- CMD do Dockerfile Python pelo framework das dependências → texto JSON
+function M.python_cmd(dir, port)
+  local deps = ""
+  for _, f in ipairs({ "requirements.txt", "pyproject.toml" }) do
+    local h = io.open(dir .. "/" .. f)
+    if h then
+      deps = deps .. h:read("*a"):lower()
+      h:close()
+    end
+  end
+  local has = function(f)
+    return vim.uv.fs_stat(dir .. "/" .. f) ~= nil
+  end
+  local bind = "0.0.0.0:" .. port
+  if deps:find("fastapi") then
+    -- app/main.py (estrutura comum) ou main.py na raiz
+    local mod = has("app/main.py") and "app.main:app" or "main:app"
+    return ('["uvicorn", "%s", "--host", "0.0.0.0", "--port", "%d"]'):format(mod, port)
+  elseif has("manage.py") then
+    local wsgi = vim.fs.find("wsgi.py", { path = dir, limit = 1, type = "file" })[1]
+    local mod = wsgi and vim.fs.basename(vim.fs.dirname(wsgi)) .. ".wsgi" or "config.wsgi"
+    return ('["gunicorn", "-b", "%s", "%s"]'):format(bind, mod)
+  elseif deps:find("flask") then
+    return ('["gunicorn", "-b", "%s", "app:app"]'):format(bind)
+  end
+  return '["python", "main.py"]'
+end
 
 --- Garante um Dockerfile no projeto (oferece criar pelo tipo detectado)
 local function ensure_dockerfile(d, cb)
@@ -146,7 +229,7 @@ local function ensure_dockerfile(d, cb)
   local kind = M.project_kind(d.dir)
   if not kind then
     notify(
-      ("Sem Dockerfile em %s e o tipo de projeto não foi reconhecido (Node, Maven, Gradle, Go ou site com index.html). Crie um Dockerfile nessa pasta (há modelos em templates/docker)"):format(
+      ("Sem Dockerfile em %s e o tipo de projeto não foi reconhecido (Node, Maven, Gradle, Go, Python, Laravel ou site com index.html). Crie um Dockerfile nessa pasta (há modelos em templates/docker)"):format(
         vim.fn.fnamemodify(d.dir, ":~")
       ),
       vim.log.levels.WARN
@@ -156,7 +239,11 @@ local function ensure_dockerfile(d, cb)
   ask_yes(("O projeto não tem Dockerfile. Criar um para %s?"):format(kind), function()
     local f = assert(io.open(d.dir .. "/Dockerfile", "w"))
     -- a porta pode aparecer mais de uma vez (EXPOSE e --listen)
-    f:write((dockerfiles[kind]:gsub("%%d", tostring(d.port))))
+    local text = dockerfiles[kind]:gsub("%%d", tostring(d.port))
+    if kind == "python" then
+      text = text:gsub("__PYTHON_CMD__", M.python_cmd(d.dir, d.port))
+    end
+    f:write(text)
     f:close()
     if not vim.uv.fs_stat(d.dir .. "/.dockerignore") then
       local g = assert(io.open(d.dir .. "/.dockerignore", "w"))

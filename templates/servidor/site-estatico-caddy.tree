@@ -1,0 +1,107 @@
+# Servidor pronto: site estático (HTML/CSS/JS) servido pelo Caddy 2
+#   docker compose up --build   → http://127.0.0.1:8080
+# Compressão (zstd/gzip), cache longo para css/js/imagens, cabeçalhos de
+# segurança e página 404 própria. Edite em site/ (Live Server: <leader>Ws).
+# Publicar: <leader>kw (IP:porta, domínio com HTTPS automático ou Cloudflare).
+# @no-header
+{{_ask:Projeto_}}(
+  site(
+    index.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{_ask:Projeto_}}</title>
+  <link rel="stylesheet" href="/css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>{{_ask:Projeto_}}</h1>
+    <p>Site no ar pelo Caddy. Edite <code>site/index.html</code>.</p>
+    <button id="botao">Clique</button>
+    <p id="saida"></p>
+  </main>
+  <script src="/js/app.js" defer></script>
+</body>
+</html>
+EOF,
+    404.html: <<<EOF
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Não encontrado</title><link rel="stylesheet" href="/css/estilo.css"></head>
+<body><main><h1>404</h1><p>Página não encontrada. <a href="/">Voltar ao início</a></p></main></body>
+</html>
+EOF,
+    css(
+      estilo.css: <<<EOF
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+main { max-width: 40rem; padding: 2rem; text-align: center; }
+button { font: inherit; padding: .5rem 1.25rem; border-radius: .5rem; cursor: pointer; }
+EOF
+    ),
+    js(
+      app.js: <<<EOF
+const saida = document.getElementById("saida");
+let cliques = 0;
+document.getElementById("botao").addEventListener("click", () => {
+  cliques += 1;
+  saida.textContent = `Cliques: ${cliques}`;
+});
+EOF
+    )
+  ),
+  Caddyfile: <<<EOF
+:8080 {
+	root * /srv
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	@assets path *.css *.js *.png *.jpg *.jpeg *.webp *.svg *.woff2
+	header @assets Cache-Control "public, max-age=604800"
+	handle_errors {
+		@404 expression {err.status_code} == 404
+		rewrite @404 /404.html
+		file_server
+	}
+	file_server
+}
+EOF,
+  Dockerfile: <<<EOF
+FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY site /srv
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para)
+services:
+  site:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080" # só este PC; para a rede: "8080:8080"
+    restart: unless-stopped
+EOF,
+  .env: <<<EOF
+# (sem segredos: o site estático não usa banco)
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Site estático servido pelo Caddy 2 (compressão, cache e 404 própria).
+
+- Editar: `site/` (no Neovim, `<leader>Ws` abre o Live Server com recarregar automático)
+- Subir: `docker compose up --build` → http://127.0.0.1:8080
+- Publicar: `<leader>kw` no Neovim.
+EOF,
+  ?bin:docker
+)

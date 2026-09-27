@@ -1,0 +1,128 @@
+# Servidor pronto: Laravel (PHP 8.4-FPM + Caddy, pacotes do Alpine) + MySQL 8.4, em containers
+#   docker compose up --build   → http://127.0.0.1:8080 (saúde: /up)
+# O Laravel é criado pelo criar-laravel.sh logo depois dos arquivos (usa o
+# composer deste PC ou, sem PHP instalado, o do Docker). Migrações rodam ao subir.
+# Publicar num servidor: <leader>kw (Dockerfile) + MySQL (compose ou stack).
+# O .env já vem com senhas aleatórias (fica fora do git e da imagem).
+# @no-header
+{{_ask:Projeto_}}(
+  Dockerfile: <<<EOF
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --optimize --no-dev
+
+# PHP 8.4 já compilado (pacotes do Alpine): sem docker-php-ext-install, que
+# compila tudo e leva muitos minutos
+FROM alpine:3.24
+RUN apk add --no-cache caddy php84 php84-fpm php84-pdo_mysql php84-opcache php84-mbstring \
+      php84-openssl php84-tokenizer php84-xml php84-dom php84-ctype php84-fileinfo php84-session \
+      php84-curl php84-phar php84-iconv php84-simplexml php84-xmlwriter php84-bcmath php84-intl \
+ && ln -sf /usr/bin/php84 /usr/bin/php \
+ && adduser -D -H -h /var/www app \
+ && sed -i 's|^;*error_log = .*|error_log = /tmp/php-fpm.log|' /etc/php84/php-fpm.conf \
+ && sed -i 's|^user = .*|;user = app|; s|^group = .*|;group = app|' /etc/php84/php-fpm.d/www.conf \
+ && printf ':8080 {\n\troot * /var/www/public\n\tencode zstd gzip\n\tphp_fastcgi 127.0.0.1:9000\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+WORKDIR /var/www
+COPY --from=vendor --chown=app:app /app /var/www
+# sem root: FPM, Caddy e artisan como "app" (logs e cache com o dono certo)
+ENV XDG_DATA_HOME=/tmp/caddy XDG_CONFIG_HOME=/tmp/caddy
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s CMD wget -qO- http://127.0.0.1:8080/up >/dev/null || exit 1
+CMD ["sh", "-c", "php artisan config:cache && php artisan migrate --force && php-fpm84 -D && exec caddy run --config /etc/caddy/Caddyfile"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga o banco)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080" # só este PC; para a rede: "8080:8080"
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD no .env}
+    volumes:
+      - dados:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u app -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  dados:
+EOF,
+  .env: <<<EOF
+# banco do compose (o criar-laravel.sh junta aqui o resto do .env do Laravel)
+MYSQL_ROOT_PASSWORD=r{{_senha_}}
+DB_CONNECTION=mysql
+DB_HOST=db
+DB_PORT=3306
+DB_DATABASE=app
+DB_USERNAME=app
+DB_PASSWORD={{_senha_}}
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+vendor
+node_modules
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+database/database.sqlite
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Laravel (PHP 8.4-FPM + Caddy) + MySQL 8.4.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:8080 (saúde: http://127.0.0.1:8080/up)
+- Artisan no container: `docker compose exec app php artisan route:list`
+- Rotas: `routes/web.php` (páginas) e `routes/api.php` (`php artisan install:api` cria)
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile).
+- Sem Docker (dev): `php artisan serve` com um MySQL local (troque DB_HOST=db por 127.0.0.1 no .env).
+EOF,
+  criar-laravel.sh: <<<EOF
+#!/usr/bin/env bash
+# Cria o Laravel nesta pasta SEM apagar os arquivos do template (Dockerfile,
+# compose.yaml, README, .env com o banco). Composer deste PC ou o do Docker.
+set -euo pipefail
+cd "$(dirname "$0")"
+if [ -f artisan ]; then
+  echo "O Laravel já existe aqui."
+  exit 0
+fi
+if command -v composer >/dev/null && command -v php >/dev/null; then
+  composer create-project --no-interaction --prefer-dist laravel/laravel _laravel
+else
+  echo "PHP/Composer não instalados: usando o Composer do Docker"
+  docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer -v "$PWD":/app -w /app \
+    composer:2 create-project --no-interaction --prefer-dist --ignore-platform-reqs laravel/laravel _laravel
+fi
+# .env: o do template (banco MySQL) + o do Laravel (APP_KEY...), sem as linhas DB_ dele
+grep -vE '^#? *DB_' _laravel/.env >> .env
+rm -f _laravel/.env _laravel/database/database.sqlite
+cp -rn _laravel/. .
+rm -rf _laravel
+echo
+echo "Pronto: docker compose up --build  →  http://127.0.0.1:8080"
+EOF,
+  !bash criar-laravel.sh
+),
+?bin:docker

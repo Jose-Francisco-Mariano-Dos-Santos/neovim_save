@@ -14,6 +14,7 @@
 -- Variáveis no conteúdo:
 --   {{_date_}} {{_author_}} {{_email_}} {{_file_name_}} {{_upper_file_}}
 --   {{_camel_file_}} {{_cursor_}} (posição final do cursor)
+--   {{_senha_}}             (.tree) senha aleatória, igual no projeto todo
 --   {{_variable_}}          pergunta toda vez
 --   {{_ask:Nome_}}          pergunta uma vez por nome
 --   {{_lua:expressão_}}     avalia Lua (ambiente isolado)
@@ -251,6 +252,12 @@ local function process_structure(input, base_path, opts)
   if not input then
     vim.notify("Criação cancelada", vim.log.levels.INFO, { title = "Template" })
     return nil
+  end
+  -- {{_senha_}}: senha aleatória forte, a MESMA no projeto inteiro (o .env da
+  -- app e o do banco precisam bater); nova a cada projeto criado
+  if input:find("{{_senha_}}", 1, true) then
+    local senha = require("custom.base.os").random_hex(16)
+    input = input:gsub("{{_senha_}}", senha)
   end
 
   -- Protege blocos <<<TAG ... TAG antes de normalizar espaços

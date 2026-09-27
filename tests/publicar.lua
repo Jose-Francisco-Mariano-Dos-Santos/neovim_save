@@ -194,3 +194,35 @@ do
     "domínio: aceita colado com https://, recusa IP, espaço e nome sem ponto"
   )
 end
+
+section("Publicar: reconhece Python e Laravel")
+do
+  local P = require("custom.servidores.publicar")
+  local py = H.tmp .. "/py-fastapi"
+  vim.fn.mkdir(py .. "/app", "p")
+  vim.fn.writefile({ "fastapi==0.141.1", "uvicorn" }, py .. "/requirements.txt")
+  vim.fn.writefile({ "" }, py .. "/app/main.py")
+  local kind, port = P.project_kind(py)
+  H.ok(kind == "python" and port == 8000, "requirements.txt → Python (porta 8000)", tostring(kind))
+  H.ok(
+    P.python_cmd(py, 8000):find('"app.main:app"', 1, true),
+    "FastAPI em app/main.py → uvicorn app.main:app",
+    P.python_cmd(py, 8000)
+  )
+  local dj = H.tmp .. "/py-django"
+  vim.fn.mkdir(dj .. "/meusite", "p")
+  vim.fn.writefile({ "django", "gunicorn" }, dj .. "/requirements.txt")
+  vim.fn.writefile({ "" }, dj .. "/manage.py")
+  vim.fn.writefile({ "" }, dj .. "/meusite/wsgi.py")
+  H.ok(
+    P.python_cmd(dj, 8000):find('"meusite.wsgi"', 1, true),
+    "Django → gunicorn <projeto>.wsgi",
+    P.python_cmd(dj, 8000)
+  )
+  local lv = H.tmp .. "/laravel"
+  vim.fn.mkdir(lv, "p")
+  for _, f in ipairs({ "artisan", "composer.json", "package.json" }) do
+    vim.fn.writefile({ "" }, lv .. "/" .. f)
+  end
+  H.ok(P.project_kind(lv) == "laravel", "artisan + composer.json → Laravel (mesmo com package.json do Vite)")
+end
