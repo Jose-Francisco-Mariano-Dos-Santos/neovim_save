@@ -129,11 +129,15 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
   Falta   : parte de sites (IP:porta) e túnel SSH: rodar de novo informando
             a porta de um site no ar no PC (ex.: 8080 do Live Server ou de
             um app publicado).
-  Acesso da IA ao celular: Termux com sshd (porta 8022) autorizando a
-            chave ~/.ssh/nvim_teste_termux (criada só para isso; comentário
-            "claude-teste-termux"). No celular: pkill sshd para cortar;
-            apagar a linha claude-teste-termux do ~/.ssh/authorized_keys
-            do Termux para revogar.
+  Acesso da IA ao celular (usuário u0_a423, IP 192.168.15.2, porta 8022):
+            SÓ dentro do container "testes" (Debian, proot-distro --isolated),
+            criado por tests/termux-container.sh. A chave da IA
+            (~/.ssh/nvim_teste_termux, "claude-teste-termux") está presa a
+            ele por command= + restrict no authorized_keys do Termux: não vê
+            a home do Termux nem o /sdcard e não abre túneis.
+            Entrar:  ssh -i ~/.ssh/nvim_teste_termux -p 8022 u0_a423@192.168.15.2 '<comando>'
+            Cortar:  no Termux, pkill sshd.  Desfazer: bash termux-container.sh remover
+            Regra da pessoa: nunca rodar nada no celular fora desse container.
   Nota    : a "escadinha" de recuos ao colar a saída vem da cópia no
             Termux, não do script.
 
