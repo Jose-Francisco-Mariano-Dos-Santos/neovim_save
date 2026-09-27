@@ -1,0 +1,27 @@
+# Laravel: PHP 8.4-FPM + Caddy no mesmo container, sem root
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --optimize --no-dev
+
+# PHP 8.4 já compilado (pacotes do Alpine): sem docker-php-ext-install, que
+# compila tudo e leva muitos minutos
+FROM alpine:3.24
+RUN apk add --no-cache caddy php84 php84-fpm php84-pdo_mysql php84-opcache php84-mbstring \
+      php84-openssl php84-tokenizer php84-xml php84-dom php84-ctype php84-fileinfo php84-session \
+      php84-curl php84-phar php84-iconv php84-simplexml php84-xmlwriter php84-bcmath php84-intl \
+ && ln -sf /usr/bin/php84 /usr/bin/php \
+ && adduser -D -H -h /var/www app \
+ && sed -i 's|^;*error_log = .*|error_log = /tmp/php-fpm.log|' /etc/php84/php-fpm.conf \
+ && sed -i 's|^user = .*|;user = app|; s|^group = .*|;group = app|' /etc/php84/php-fpm.d/www.conf \
+ && printf ':8080 {\n\troot * /var/www/public\n\tencode zstd gzip\n\tphp_fastcgi 127.0.0.1:9000\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+WORKDIR /var/www
+COPY --from=vendor --chown=app:app /app /var/www
+# sem root: FPM, Caddy e artisan como "app" (logs e cache com o dono certo)
+ENV XDG_DATA_HOME=/tmp/caddy XDG_CONFIG_HOME=/tmp/caddy
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s CMD wget -qO- http://127.0.0.1:8080/up >/dev/null || exit 1
+CMD ["sh", "-c", "php artisan config:cache && php artisan migrate --force && php-fpm84 -D && exec caddy run --config /etc/caddy/Caddyfile"]{{_cursor_}}

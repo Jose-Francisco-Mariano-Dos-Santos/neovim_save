@@ -1,0 +1,6 @@
+# Site estático (HTML/CSS/JS): Caddy com gzip/zstd e cache dos arquivos
+FROM caddy:2-alpine
+COPY . /srv
+RUN printf ':8080 {\n\troot * /srv\n\tencode zstd gzip\n\t@assets path *.css *.js *.png *.jpg *.svg *.woff2\n\theader @assets Cache-Control "public, max-age=604800"\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1{{_cursor_}}

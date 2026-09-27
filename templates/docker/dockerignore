@@ -1,0 +1,16 @@
+# Salve como .dockerignore: o que NÃO vai para dentro da imagem
+.git
+.env
+.env.*
+!.env.example
+node_modules
+vendor
+target
+build
+dist
+__pycache__
+*.pyc
+.venv
+*.log
+.DS_Store
+{{_cursor_}}

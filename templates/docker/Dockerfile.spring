@@ -1,11 +1,16 @@
-# Spring Boot (Maven) — build + JRE
-FROM eclipse-temurin:21-jdk AS build
+# Spring Boot (Maven) — build com JDK, roda com JRE e sem root
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 COPY . .
-RUN ./mvnw -q package -DskipTests || mvn -q package -DskipTests
+RUN mvn -q -B package -DskipTests
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
+RUN useradd -r app
 COPY --from=build /app/target/*.jar app.jar
+USER app
 EXPOSE 8080
+# /actuator/health precisa do spring-boot-starter-actuator no pom.xml.
+# A imagem não tem curl/wget: pergunta pelo /dev/tcp do bash (sem abrir outra JVM)
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200"' || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]{{_cursor_}}
