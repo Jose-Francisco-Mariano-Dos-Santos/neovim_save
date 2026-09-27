@@ -117,7 +117,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 
 
 --------------------------------------------------------------------------------
- 8. Pelo celular (Termux)                                            [ ]
+ 8. Pelo celular (Termux)                                            [~]
 --------------------------------------------------------------------------------
   O quê   : tests/termux-servidor.sh — o celular entra neste PC por SSH e
             testa acesso, túnel e porta.
@@ -125,6 +125,12 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
             (o SSH deste PC precisa estar ligado com a chave do celular:
             <leader>kh → Ligar → Receber do celular).
   QUEM    : a pessoa roda no celular e cola a saída.
+  Feito   : rede, porta 22, chave, login só com chave, Docker sem sudo.
+  Falta   : parte de sites (IP:porta) e túnel SSH: rodar de novo informando
+            a porta de um site no ar no PC (ex.: 8080 do Live Server ou de
+            um app publicado).
+  Nota    : a "escadinha" de recuos ao colar a saída vem da cópia no
+            Termux, não do script.
 
 
 --------------------------------------------------------------------------------
@@ -162,7 +168,10 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       As falhas anteriores (runs 36085964314 e 36284582596) eram premissas
       de Linux nos testes: aspas simples, /var vs /private/var, pasta
       temporária protegida. A config estava certa.
-  [ ] Item 4 (PC real) e item 8 (Termux): aguardando a pessoa.
+  [x] Item 8 (Termux), parte básica: 8 ok, 0 falha(s). Celular
+      192.168.15.2 → PC 192.168.15.10, login só com chave, Docker sem
+      sudo. Sites e túnel não testados (nenhuma porta informada).
+  [ ] Item 4 (PC real): aguardando a pessoa.
 
 2026-09-26
   [x] Item 2: link real da Cloudflare criado, aberto pela internet (a.txt
