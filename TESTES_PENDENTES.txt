@@ -191,7 +191,8 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       TODAS as checagens de "ufw ligado" falhavam (grep 'Status: active'):
       ligar o SSH deste PC não liberava a 22 para a rede local (celular não
       entrava), e o mesmo no preparar/stack/remover app. Corrigido com
-      LC_ALL=C + teste que barra qualquer checagem nova sem isso.
+      leitura do /etc/ufw/ufw.conf (ENABLED=yes): não depende do idioma
+      nem do sudo; o script diz na tela o que fez no firewall.
   [x] Testes não dependem mais do ufw real (helpers: ufw_on = false).
   [ ] Pessoa rodar <leader>kh → Endurecer (script corrigido) e conferir que
       a 22 abre para o celular com o ufw ligado.

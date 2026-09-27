@@ -723,7 +723,7 @@ function M.remove_script(d, wipe)
     vim.list_extend(out, {
       "# fecha a porta pública que só esta app usava",
       "P=" .. port,
-      "if command -v ufw >/dev/null && sudo LC_ALL=C ufw status | grep -q 'Status: active'; then sudo ufw delete allow \"$P/tcp\" || true",
+      "if command -v ufw >/dev/null && grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then sudo ufw delete allow \"$P/tcp\" || true",
       'elif systemctl is-active --quiet firewalld; then sudo firewall-cmd -q --permanent --remove-port="$P/tcp" && sudo firewall-cmd -q --reload',
       "elif [ -f /etc/iptables/rules.v4 ]; then",
       '  sudo iptables -D INPUT -p tcp --dport "$P" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && sudo netfilter-persistent save',

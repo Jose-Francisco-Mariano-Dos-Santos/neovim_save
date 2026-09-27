@@ -22,7 +22,7 @@ echo "arch=$(uname -m)"; echo "user=$(id -un)"; echo "uid=$(id -u)"
 sudo -n true 2>/dev/null && echo "sudo=ok"
 for b in ufw firewall-cmd docker fail2ban-client rsync apt-get dnf; do command -v $b >/dev/null 2>&1 && echo "has_$b=1"; done
 [ -f /etc/iptables/rules.v4 ] && grep -q REJECT /etc/iptables/rules.v4 && echo "oracle_iptables=1"
-sudo -n LC_ALL=C ufw status 2>/dev/null | grep -q "Status: active" && echo "ufw_active=1"
+grep -qs "^ENABLED=yes" /etc/ufw/ufw.conf && echo "ufw_active=1"
 systemctl is-active --quiet firewalld 2>/dev/null && echo "firewalld_active=1"
 systemctl is-active --quiet fail2ban 2>/dev/null && echo "f2b_active=1"
 [ -f /etc/ssh/sshd_config.d/00-endurecer.conf ] && echo "ssh_hardened=1"
@@ -227,7 +227,7 @@ end
 --- sair só 80/443. A porta atual continua; o firewall libera a 443.
 local function ssh443_script(f)
   local fw = {
-    ufw = "sudo LC_ALL=C ufw status | grep -q 'Status: active' && sudo ufw allow 443/tcp || true",
+    ufw = "grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf && sudo ufw allow 443/tcp || true",
     firewalld = "sudo firewall-cmd --permanent --add-port=443/tcp && sudo firewall-cmd --reload",
     iptables = "sudo iptables -C INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null"
       .. " || sudo iptables -I INPUT 1 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT;"

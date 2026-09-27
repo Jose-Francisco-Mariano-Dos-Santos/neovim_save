@@ -119,20 +119,37 @@ do
   ok(none and none.close, "sem ufw ligado: não pede nada")
 end
 
-section('ufw em outro idioma (pt_BR: "Estado: ativo")')
+section("ufw em outro idioma (pt_BR: Estado: ativo)")
 do
-  -- toda checagem de "ufw ligado" força a saída em inglês (LC_ALL=C)
+  -- "ufw status" muda com o idioma e precisa de sudo: ligado/desligado vem do ufw.conf
   local bad = {}
   for _, f in ipairs(vim.fn.globpath(H.root .. "/lua", "**/*.lua", false, true)) do
     for n, l in ipairs(vim.fn.readfile(f)) do
-      if l:find("Status: active", 1, true) and not l:find("LC_ALL=C ufw status", 1, true) then
+      if l:find("Status: active", 1, true) then
         bad[#bad + 1] = vim.fn.fnamemodify(f, ":t") .. ":" .. n
       end
     end
   end
-  ok(#bad == 0, "checagens do ufw funcionam com o sistema em português", table.concat(bad, ", "))
-  local script = require("custom.servidores.este_pc.sistema").ssh_enable_script("", "u", "1.2.3.4")
+  ok(#bad == 0, "nenhuma checagem depende do texto do 'ufw status'", table.concat(bad, ", "))
   if not H.O.is_win and not H.O.is_mac then
-    ok(script:find("LC_ALL=C ufw status", 1, true), "ligar SSH deste PC: libera a 22 para a rede local mesmo em pt_BR")
+    local script = require("custom.servidores.este_pc.sistema").ssh_enable_script("", "u", "1.2.3.4")
+    -- roda o trecho do firewall com um ufw.conf de mentira e um sudo que só anota
+    local fw = script:match("(if command %-v ufw.-\nfi)")
+    local bin = H.tmp .. "/fakesudo"
+    vim.fn.mkdir(bin, "p")
+    vim.fn.writefile({ "#!/bin/sh", 'echo "SUDO $*"' }, bin .. "/sudo")
+    vim.fn.writefile({ "#!/bin/sh", "true" }, bin .. "/ufw")
+    vim.fn.setfperm(bin .. "/sudo", "rwxr-xr-x")
+    vim.fn.setfperm(bin .. "/ufw", "rwxr-xr-x")
+    vim.fn.writefile({ "# ufw", "ENABLED=yes" }, H.tmp .. "/ufw.conf")
+    local code = (fw or ""):gsub("/etc/ufw/ufw%.conf", H.tmp .. "/ufw.conf")
+    local out = vim
+      .system({ "bash", "-c", code }, { text = true, env = { PATH = bin .. ":" .. vim.env.PATH, LANG = "pt_BR.UTF-8" } })
+      :wait().stdout or ""
+    ok(
+      out:find("SUDO ufw allow from 192.168.0.0/16 to any port 22", 1, true),
+      "ufw ligado (sistema em português): ligar o SSH libera a 22 para a rede local",
+      out
+    )
   end
 end
