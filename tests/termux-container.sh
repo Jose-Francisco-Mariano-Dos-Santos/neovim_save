@@ -33,8 +33,13 @@ if [ "${1:-}" = remover ]; then
   exit 0
 fi
 
-echo "== 1/4 programas do Termux"
-pkg install -y proot-distro openssh >/dev/null
+echo "== 1/4 programas do Termux (pode levar alguns minutos)"
+# apt-get (não "pkg"/"apt": sem o aviso "apt does not have a stable CLI"),
+# com a saída visível e sem perguntas (mantém arquivos de configuração que
+# você já alterou)
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold proot-distro openssh
 
 echo "== 2/4 container '$NOME' (Debian)"
 if [ ! -d "$ROOTFS" ]; then
