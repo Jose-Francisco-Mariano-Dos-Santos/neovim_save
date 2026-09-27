@@ -127,5 +127,7 @@ end
 
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
+-- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
+require("custom.servidores.seguranca.registro").config.state_file = H.tmp .. "/seguranca.json"
 
 return H

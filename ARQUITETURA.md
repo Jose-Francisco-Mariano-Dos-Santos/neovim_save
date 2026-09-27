@@ -85,10 +85,16 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 nvim --headless -u NONE -l tests/run.lua              # tudo (também roda no CI: Linux, macOS, Windows)
 nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 bash tests/vps.sh                                     # remoto de verdade: container com sshd + Docker
-bash tests/vps.sh parar                               # apaga o container
+bash tests/vps.sh preparar                            # VPS zerada com systemd: "Preparar servidor" + SSH deste PC
+bash tests/vps.sh parar                               # apaga os containers
+NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar   # link real da Cloudflare
 ```
+
+O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENTES.txt`.
 
 - `tests/<área>.lua`: um arquivo por área, na mesma divisão de `lua/custom/`.
 - `tests/helpers.lua`: `H.user({respostas}, fn)` simula a pessoa respondendo às perguntas (`H.ESC` = apertou Esc) e devolve os avisos mostrados. `H.with_data` usa um `servers.json` temporário.
 - `tests/base.lua` confere que **toda referência a `lua/custom`** existe: `require`, `require(...).f`, `call("custom.x", "f")` e `X.f`. Isso pega nome antigo esquecido ao mover ou dividir arquivos.
 - `tests/remoto.lua` só roda via `tests/vps.sh`: SSH, túneis e um **deploy de ponta a ponta** (site estático por IP:porta).
+- `tests/preparar.lua` só roda via `tests/vps.sh preparar`: os 5 passos do `<leader>kb` pelo menu, e os scripts de ligar/desligar o SSH deste PC.
+- Os testes nunca leem nem gravam o estado real (`seguranca.json`, `servers.json`): usam arquivos na pasta temporária.

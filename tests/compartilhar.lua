@@ -58,7 +58,10 @@ for _, c in ipairs(cases) do
   ok(c.got == c[2], ("GET %s → %s"):format(c[1], c[2]), "obtido " .. tostring(c.got))
 end
 s.close()
-ok(Pasta.inside("/a/b", "/a/b/c") and not Pasta.inside("/a/b", "/a/bc"), "contido na pasta (prefixo parecido não passa)")
+ok(
+  Pasta.inside("/a/b", "/a/b/c") and not Pasta.inside("/a/b", "/a/bc"),
+  "contido na pasta (prefixo parecido não passa)"
+)
 if not O.is_win then
   -- cloudflared falso: primeiro a mensagem de erro (com api.trycloudflare.com), depois o link
   local fake = tmp .. "/fakebin"
@@ -146,4 +149,89 @@ do
     "app: porta com texto pergunta de novo; porta sem app avisa (link daria erro 502)",
     r.all() .. " · " .. vim.inspect(r.prompts)
   )
+end
+
+---------------------------------------------------------------
+-- Link de verdade pela internet (Cloudflare). Só com NVIM_TESTE_INTERNET=1:
+-- sem isso (e no CI) é pulado. Sem cloudflared no PATH, baixa um para a pasta
+-- temporária do teste (nada é instalado no sistema).
+section("Link da internet de verdade (Cloudflare)")
+if vim.env.NVIM_TESTE_INTERNET ~= "1" or O.is_win then
+  io.stdout:write("  (pulado: rode com NVIM_TESTE_INTERNET=1)\n")
+else
+  local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+  local old_path = vim.env.PATH
+  if not Cloudflare.bin() then
+    local bin = tmp .. "/cfbin"
+    vim.fn.mkdir(bin, "p")
+    local arch = vim.uv.os_uname().machine
+    local asset = O.is_mac and ("cloudflared-darwin-" .. (arch == "arm64" and "arm64" or "amd64") .. ".tgz")
+      or ("cloudflared-linux-" .. ((arch == "aarch64" or arch == "arm64") and "arm64" or "amd64"))
+    local url = "https://github.com/cloudflare/cloudflared/releases/latest/download/" .. asset
+    local dl = vim.system({ "curl", "-fsSL", "-o", bin .. "/" .. asset, url }):wait(120000)
+    if O.is_mac then
+      vim.system({ "tar", "-xzf", bin .. "/" .. asset, "-C", bin }):wait()
+    else
+      vim.uv.fs_rename(bin .. "/" .. asset, bin .. "/cloudflared")
+    end
+    vim.fn.setfperm(bin .. "/cloudflared", "rwxr-xr-x")
+    vim.env.PATH = bin .. ":" .. old_path
+    ok(dl.code == 0 and Cloudflare.bin(), "cloudflared baixado para a pasta do teste", dl.stderr)
+  end
+  local Share = require("custom.servidores.compartilhar")
+  local Registro = require("custom.servidores.seguranca.registro")
+  local e
+  local r = H.user({ base .. "/pub", "Internet", "15 minutos" }, function(rr)
+    Share.folder()
+    wait(function()
+      return rr.said("no ar") or rr.said("Não consegui")
+    end, 40000)
+  end)
+  for _, it in pairs(Registro.items) do
+    e = (it.id:find("^pasta:") and it.audience == "internet") and it or e
+  end
+  ok(
+    e and e.url:match("^https://[%w%-]+%.trycloudflare%.com/%x+/$"),
+    "link https://….trycloudflare.com/<código>/ criado",
+    r.all()
+  )
+  if e then
+    -- o nome novo leva alguns segundos para existir no DNS
+    -- curl assíncrono: o servidor da pasta roda neste mesmo Neovim (um :wait()
+    -- travaria o loop e ele não responderia)
+    local function get(path)
+      local res
+      vim.system({ "curl", "-s", "-m", "10", "-w", "\n%{http_code}", e.url .. path }, { text = true }, function(o)
+        res = o
+      end)
+      wait(function()
+        return res ~= nil
+      end, 15000)
+      local body, code = ((res or {}).stdout or ""):match("^(.*)\n(%d+)$")
+      return body or "", code or "000"
+    end
+    local body, code
+    wait(function()
+      body, code = get("a.txt")
+      return code == "200"
+    end, 60000)
+    ok(
+      code == "200" and body:find("publico", 1, true),
+      "o link abre o arquivo da pasta pela internet",
+      code .. " " .. tostring(body)
+    )
+    local _, code_env = get(".env")
+    ok(code_env == "404", "pela internet o .env continua bloqueado", code_env)
+    H.user({}, function()
+      Registro.close(e.id)
+    end)
+    local closed
+    wait(function()
+      local _, c = get("a.txt")
+      closed = c ~= "200"
+      return closed
+    end, 20000)
+    ok(closed and not Registro.items[e.id], "fechar na Segurança derruba o link")
+  end
+  vim.env.PATH = old_path
 end

@@ -1405,7 +1405,15 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - túneis;
 - **deploy de ponta a ponta:** site estático por IP:porta, conferido deste PC, e depois desligado.
 
-Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar` apaga o container.
+Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar` apaga os containers.
+
+**VPS zerada (Docker com systemd):** `bash tests/vps.sh preparar` simula uma VPS nova (Ubuntu, entrando como root) e roda `tests/preparar.lua`. Precisa de internet (instala fail2ban e Docker dentro do container).
+- **Preparar servidor (`<leader>kb`), pelo menu, passo a passo:** usuário com sudo, SSH endurecido, ufw, fail2ban e Docker. Depois confere tudo por uma conexão nova.
+- **SSH deste PC (`<leader>kh`):** roda os scripts de desligar e ligar dentro do container. Confere a porta 22, a chave do "celular" entrando e o ufw só para a rede local. O seu PC não é tocado.
+
+**Link da internet de verdade:** `NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar` cria um link `trycloudflare.com` para uma pasta de teste, abre pela internet e fecha. Sem `cloudflared` instalado, baixa um só para o teste.
+
+O que ainda falta testar, e o que é preciso para cada item, está em `TESTES_PENDENTES.txt`.
 
 **Teste do celular (Termux):** `tests/termux-servidor.sh` testa o que só dá para ver de outro aparelho: mesma rede, porta SSH aberta, login com a chave do celular, sites por IP:porta (e, se não abrirem, se o problema é a app ou o firewall) e um túnel SSH. Só lê, não muda nada no servidor.
 ```bash

@@ -1,0 +1,180 @@
+================================================================================
+ TESTES PENDENTES DA CONFIG DO NEOVIM
+ Contexto para quem (pessoa ou IA) for continuar: o que falta analisar,
+ corrigir e testar, e o que é preciso para cada item.
+================================================================================
+
+Leia antes: ARQUITETURA.md (onde fica cada coisa + convenções + testes).
+
+Situação na última atualização
+  - Reorganização por funcionalidade concluída (lua/custom/<área>/).
+  - Testes automáticos:  nvim --headless -u NONE -l tests/run.lua
+  - Servidor de teste:   bash tests/vps.sh            (sshd + Docker, container)
+                         bash tests/vps.sh preparar   (VPS "zerada" com systemd)
+                         bash tests/vps.sh parar      (apaga os containers)
+  - Link da internet:    NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar
+  - Regras da pessoa dona da config:
+      * nunca remover plugin/recurso sem avisar e oferecer substituto;
+      * responder em português (Brasil);
+      * telas simétricas, nenhum texto vazando da caixa (testar em 80 colunas
+        e em janela estreita).
+
+Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
+          QUEM = o que precisa ser fornecido pela pessoa
+
+
+--------------------------------------------------------------------------------
+ 1. CI em Windows e macOS                                            [~]
+--------------------------------------------------------------------------------
+  O quê   : .github/workflows/portabilidade.yml roda tests/run.lua e o
+            DevCheck --list em ubuntu, macos e windows a cada push.
+  Como    : git push  →  aba Actions do GitHub.
+            O repositório é PRIVADO e o gh não está instalado: a IA não
+            consegue ler o resultado. Opções: a pessoa olha a aba Actions e
+            cola o erro, ou instala o gh (sudo apt install gh; gh auth login)
+            para a IA usar gh run list / gh run view <id> --log-failed.
+  QUEM    : resultado do CI (print/cópia) ou gh autenticado.
+  Se falhar: corrigir no módulo de lua/custom/base/os.lua (diferenças de
+            sistema) ou no teste; nunca "pular" o teste só no sistema que falha
+            sem explicar o motivo no próprio teste.
+
+
+--------------------------------------------------------------------------------
+ 2. Link temporário da Cloudflare (compartilhar pela internet, <leader>ke)  [x]
+--------------------------------------------------------------------------------
+  O quê   : compartilhar/cloudflare.lua abre um "quick tunnel"
+            (https://<aleatório>.trycloudflare.com) sem conta.
+  Como    : NVIM_TESTE_INTERNET=1 ... tests/run.lua compartilhar
+            (sem cloudflared no PATH, o teste baixa um para a pasta
+            temporária; não instala nada no sistema).
+  QUEM    : internet liberada.
+  Conferir: o link abre a pasta de teste; ../ bloqueado; fechar pelo
+            registro derruba o link.
+
+
+--------------------------------------------------------------------------------
+ 3. "Preparar servidor" completo (<leader>kb)                       [x]
+--------------------------------------------------------------------------------
+  O quê   : publicar/preparar.lua — 1 usuário com sudo + chave, 2 endurecer
+            SSH, 3 firewall (ufw), 4 fail2ban, 5 Docker + Compose.
+  Como    : bash tests/vps.sh preparar
+            (container ubuntu:24.04 com systemd, entrando como root igual a
+            uma VPS nova; instala fail2ban e Docker de verdade = internet).
+  QUEM    : internet liberada.
+  Não coberto pelo container (precisa de VPS real, item 5):
+            firewalld/iptables da Oracle (Oracle Linux, Ubuntu da OCI).
+
+
+--------------------------------------------------------------------------------
+ 4. SSH deste PC ligando/desligando de verdade (<leader>kh)         [~]
+--------------------------------------------------------------------------------
+  O quê   : este_pc/sistema.lua gera os scripts de ligar/desligar;
+            este_pc/init.lua é a tela.
+  Como (sem tocar no PC): bash tests/vps.sh preparar também roda os scripts
+            de ligar/desligar do Linux dentro do container com systemd e confere
+            que o sshd sobe só com chave e desce ao desligar.
+  No PC de verdade: precisa digitar a senha do sudo, então só a pessoa faz:
+            1) <leader>kh → Desligar  → conferir: ss -tln | grep ':22 '  (vazio)
+            2) <leader>kh → Ligar (1 hora, chave do celular)
+               → conferir: ss -tln | grep ':22 '  e  ssh do celular entra
+            3) <leader>kz → o item "SSH deste PC" aparece com o prazo.
+  QUEM    : senha do sudo digitada pela pessoa; ufw/sshd reais.
+  Feito   : scripts do Linux rodados de verdade no container (systemd).
+  Falta   : a pessoa rodar os passos 1-3 acima no PC real.
+  macOS / Windows: scripts existem, mas só foram conferidos por leitura e pelo
+            CI (geração do texto). Rodar de verdade exige essas máquinas.
+
+
+--------------------------------------------------------------------------------
+ 5. Domínio com HTTPS e sslip.io (publicar com certificado)          [ ]
+--------------------------------------------------------------------------------
+  O quê   : publicar/ modo "domínio" e "sslip" (proxy + Let's Encrypt).
+  QUEM    : VPS descartável acessível pela internet (portas 80/443 abertas):
+            IP, usuário, acesso por chave SSH. Opcional: domínio/subdomínio
+            apontando para ela.
+  Conferir: certificado válido (curl -v https://...), renovação configurada,
+            remover a app tira o site do proxy.
+
+
+--------------------------------------------------------------------------------
+ 6. Cloudflare Tunnel fixo (publicar, modo "cloudflare")             [ ]
+--------------------------------------------------------------------------------
+  QUEM    : conta Cloudflare + token de um túnel + domínio na Cloudflare.
+  Conferir: o container cloudflared sobe na stack e o domínio responde.
+
+
+--------------------------------------------------------------------------------
+ 7. Oracle Cloud (<leader>kv, publicar/oracle.lua)                   [ ]
+--------------------------------------------------------------------------------
+  QUEM    : oci CLI configurado (~/.oci/config), conta Free Tier, e
+            autorização explícita para CRIAR uma VM real (gera recurso na
+            conta). Sem autorização: testar só até a prévia do comando.
+  Conferir: criação da VM, abrir portas na Security List, iptables da
+            imagem Ubuntu da Oracle (preparar.lua, firewall "iptables").
+
+
+--------------------------------------------------------------------------------
+ 8. Pelo celular (Termux)                                            [ ]
+--------------------------------------------------------------------------------
+  O quê   : tests/termux-servidor.sh — o celular entra neste PC por SSH e
+            testa acesso, túnel e porta.
+  Como    : no Termux:  bash termux-servidor.sh <IP do PC> <usuário> 22 <porta>
+            (o SSH deste PC precisa estar ligado com a chave do celular:
+            <leader>kh → Ligar → Receber do celular).
+  QUEM    : a pessoa roda no celular e cola a saída.
+
+
+--------------------------------------------------------------------------------
+ 9. Mudanças de comportamento aceitas pela pessoa                    [x]
+--------------------------------------------------------------------------------
+  - descompactar vai para uma pasta com o nome do arquivo;
+  - SSH usa StrictHostKeyChecking=accept-new (servidor novo entra sem
+    perguntar; chave TROCADA continua bloqueando);
+  - avisos longos quebram linha em vez de cortar;
+  - valor inválido pergunta de novo (não encerra o fluxo);
+  - nada é sobrescrito sem perguntar (templates, zip, apps de mesmo nome).
+
+
+--------------------------------------------------------------------------------
+ 10. Uso real / ferramentas extras                                   [ ]
+--------------------------------------------------------------------------------
+  - lazydocker, k9s/kubectl (<leader>kk/kd): só abrem o programa; testar
+    com um cluster/containers reais.
+  - clangd + "implementar função no .cpp" (codigo/cpp.lua): testar num
+    projeto real com compile_commands.json.
+  - debug no navegador (web/browser.lua): precisa de Chrome/Chromium.
+  - DevCheck no Windows/macOS: o CI só roda --list (não instala).
+  QUEM    : relatar o que estranhar no uso do dia a dia (tela, mensagem,
+            atalho) com o passo a passo.
+
+
+================================================================================
+ REGISTRO (mais recente em cima)
+================================================================================
+
+2026-09-26
+  [x] Item 2: link real da Cloudflare criado, aberto pela internet (a.txt
+      200, .env 404) e derrubado ao fechar na Segurança.
+  [x] Item 3: VPS zerada (tests/vps.sh preparar), os 5 passos pelo menu:
+      22 ok. Bugs achados e corrigidos:
+      - apt-get parava esperando resposta (tzdata) → DEBIAN_FRONTEND=
+        noninteractive em todo apt-get install dos scripts remotos;
+      - firewall/fail2ban usavam só a porta "de fora" do SSH: com NAT ou
+        redirecionamento isso TRANCAVA a pessoa para fora → agora também
+        liberam as portas lidas do próprio sshd (sshd -T);
+      - fail2ban dava "terminou com erro" logo após reiniciar (socket ainda
+        não existia) → espera ficar pronto.
+  [x] Item 4 (parte no container): desligar fecha a 22; ligar volta só com
+      chave, sem root, ufw só rede local, chave do "celular" entra, não
+      duplica a chave.
+  [x] Testes não tocam mais o estado real: seguranca.json dos testes vai
+      para a pasta temporária (antes um teste disparou o aviso de prazo do
+      SSH real).
+  [!] No PC real: seguranca.json dizia "SSH ligado com prazo até 25/09
+      03:28" (vencido) e o sshd está ativo. Verificar se deve continuar
+      ligado (<leader>kh → Desligar ou Manter).
+  [x] Item 9: mudanças de comportamento aceitas.
+  [ ] Item 1: push feito; resultado do CI depende da pessoa (repo privado).
+  [ ] Item 8: aguardando a saída do Termux.
+  Suítes: tests/run.lua 193 ok · vps.sh 16 ok · vps.sh preparar 22 ok ·
+          internet 26 ok (área compartilhar).
