@@ -34,7 +34,6 @@ local groups = {
   ["<leader>j"] = { "Java", "󰬷", "red" },
   ["<leader>k"] = { "Cloud/Servidores", "󰒍", "purple" },
   ["<leader>m"] = { "CMake", "󱌢", "green", cond = vim.fn.executable("cmake") == 1 },
-  ["<leader>r"] = { "Executar/Build", "󰑮", "yellow" },
   ["<leader>T"] = { "Templates/Snippets", "󰈙", "purple" },
   ["<leader>U"] = { "Úteis", "󰖷", "yellow" },
   ["<leader>Uc"] = { "Compactar", "󰗄", "yellow" },

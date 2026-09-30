@@ -33,6 +33,11 @@ application {
     mainClass = "app.Main"
 }
 
+// o "gradle run" não repassa o teclado ao programa sem isso (Scanner/System.in)
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
+}
+
 tasks.test {
     useJUnitPlatform()
 }

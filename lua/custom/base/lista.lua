@@ -23,6 +23,8 @@ local api, uv = vim.api, vim.uv
 ---@field every? integer auto-atualização em segundos (tecla "a" liga/desliga)
 ---@field footer? string[] itens do rodapé (padrão: todas as teclas)
 ---@field fit? boolean altura acompanha o conteúdo
+---@field width? integer largura máxima (padrão 120)
+---@field refresh_key? string|false tecla de atualizar (padrão "r"; false = nenhuma)
 
 local ns = api.nvim_create_namespace("custom_lista")
 
@@ -30,9 +32,14 @@ function M.view(opts)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].filetype = "servers"
-  local width = math.min(120, vim.o.columns - 4)
+  local width = math.min(opts.width or 120, vim.o.columns - 4)
   local height = math.min(32, vim.o.lines - 6)
-  local help = { "q sair", "r atualizar" }
+  -- refresh_key = false: a letra "r" fica livre para os atalhos da tela
+  local refresh_key = opts.refresh_key == nil and "r" or opts.refresh_key
+  local help = { "q sair" }
+  if refresh_key then
+    help[#help + 1] = refresh_key .. " atualizar"
+  end
   if opts.every then
     help[#help + 1] = "a auto"
   end
@@ -129,7 +136,9 @@ function M.view(opts)
   end
   map("q", v.close)
   map("<Esc>", v.close)
-  map("r", v.refresh)
+  if refresh_key then
+    map(refresh_key, v.refresh)
+  end
   for _, k in ipairs(opts.keys or {}) do
     map(k[1], function()
       k[2](v.item(), v)

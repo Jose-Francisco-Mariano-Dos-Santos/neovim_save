@@ -28,6 +28,12 @@
 
   <build>
     <plugins>
+      <!-- sem versão o Maven 3.8 usa o compiler 3.1, que ignora o "release" e compila como Java 5 -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>

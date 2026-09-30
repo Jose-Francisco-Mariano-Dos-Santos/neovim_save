@@ -1,10 +1,12 @@
 -- CMake sem plugin: lua/custom/codigo/cmake.lua (substitui o cmake-tools.nvim,
 -- desativado em lua/plugins/disable.lua). O extra lang.cmake continua ativo
 -- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt. Grupo do which-key: plugins/ui.lua.
+-- focus_code: apertado dentro do terminal/quickfix, age no arquivo de código
 local function cmake(key, fn, desc)
   return {
     "<leader>m" .. key,
     function()
+      require("custom.codigo.runner").focus_code()
       require("custom.codigo.cmake")[fn]()
     end,
     desc = desc,
@@ -15,6 +17,7 @@ local function runner(key, fn, desc)
   return {
     "<leader>m" .. key,
     function()
+      require("custom.codigo.runner").focus_code()
       require("custom.codigo.runner")[fn]()
     end,
     desc = desc,
@@ -28,7 +31,7 @@ return {
       cmake("g", "configure", "Configurar (Generate)"),
       cmake("G", "reset", "Apagar build/ e Configurar do Zero"),
       cmake("b", "build", "Compilar Tudo"),
-      cmake("r", "run", "Compilar e Executar Alvo"),
+      cmake("r", "run", "Compilar (erros na quickfix) e Executar Alvo"),
       cmake("d", "debug", "Depurar Alvo (codelldb)"),
       cmake("t", "test", "Testes (CTest)"),
       cmake("s", "select_target", "Escolher Alvo (executável)"),

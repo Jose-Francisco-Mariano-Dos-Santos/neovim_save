@@ -155,10 +155,10 @@ end, { range = true, desc = "Novo snippet (com range = seleção)" })
 cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snippets personalizados" })
 
 cmd("DevCheck", call("custom.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
+cmd("Projeto", call("custom.codigo.painel", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
 cmd("Requests", call("custom.web.requests", "open"), { desc = "Coleção de requisições HTTP" })
 cmd("RequestsFromRoutes", call("custom.web.requests", "generate"), { desc = "Gerar requisições das rotas" })
 
-cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("Esp", function(o)
   require("custom.codigo.esp").command(o)
 end, {
@@ -172,6 +172,7 @@ end, {
   desc = "ESP32: novo, renomear, build, upload, monitor, up, portas, placas, clangd",
 })
 
+cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })
 cmd("LiveServerOpen", call("custom.web.liveserver", "open"), { desc = "Abrir no navegador" })
 cmd("LiveServerRede", call("custom.web.liveserver", "lan_toggle"), { desc = "Live Server na rede local" })
 

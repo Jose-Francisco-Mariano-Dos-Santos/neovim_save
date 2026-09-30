@@ -238,7 +238,7 @@ Arquivos: `lua/plugins/ui.lua` e `lua/custom/interface/wk_labels.lua`.
 |---|---|---|---|
 | `<leader>a` | IA/Claude | `<leader>m` | CMake |
 | `<leader>b` | Buffers | `<leader>q` | Sair/Sessão |
-| `<leader>c` | Código | `<leader>r` | Executar/Build |
+| `<leader>c` | Código | `<leader>r` | Painel do projeto (executar/compilar) |
 | `<leader>cx` | Refatorar | `<leader>R` | HTTP (Rest) |
 | `<leader>d` | Depurar | `<leader>s` | Pesquisar |
 | `<leader>f` | Arquivos | `<leader>t` | Testes |
@@ -337,26 +337,31 @@ Instalou o JDK? Na próxima abertura, o suporte a Java aparece sozinho.
 ---
 
 ## 6. Executar, compilar e testar — `<leader>r`
-Arquivo: `lua/custom/codigo/runner.lua`.
+Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lua` (a lógica). Também: `:Projeto`.
 
-O runner **descobre o tipo de projeto** pela raiz mais próxima e roda o comando certo num terminal flutuante. Sem projeto, roda **só o arquivo** conforme a linguagem.
+**`<leader>r` abre o painel do projeto.** Ele mostra que projeto é, a pasta, a classe ou o alvo, os argumentos, o arquivo de entrada e o resultado da última compilação/execução. Cada ação é uma letra — as mesmas de antes, então `<leader>rr` continua sendo "executar":
 
-| Atalho | O que faz |
+| Letra (`<leader>r` + …) | O que faz |
 |---|---|
-| `<leader>rr` | Executar (projeto ou arquivo) |
-| `<leader>rb` | Compilar |
-| `<leader>rt` | Testar o projeto |
-| `<leader>rT` | Testar só o arquivo/classe atual |
-| `<leader>rf` | Executar **só este arquivo** (mesmo dentro de um projeto) |
-| `<leader>ri` | Executar com arquivo de entrada (veja abaixo) |
-| `<leader>rx` | Executar com **sanitizers** (ASan + UBSan + checagens da STL) |
-| `<leader>rX` | Executar com **ThreadSanitizer** (condições de corrida) |
-| `<leader>rd` | Depurar este arquivo (C/C++, com codelldb) |
-| `<leader>rs` | Tarefas do projeto (scripts npm, goals do Maven/Gradle, artisan, alvos do make, go…) |
-| `<leader>rc` | Digitar um comando personalizado (roda na raiz do projeto) |
-| `<leader>rl` | Repetir o último |
+| `r` | Executar (projeto ou arquivo) |
+| `b` | Compilar (erros vão para a quickfix) |
+| `t` / `T` | Testar o projeto / só o arquivo ou classe atual |
+| `f` | Executar **só este arquivo** (mesmo dentro de um projeto) |
+| `i` | Executar com arquivo de entrada (veja abaixo) |
+| `x` / `X` | Executar com **sanitizers** (ASan + UBSan + STL) / **ThreadSanitizer** (C/C++) |
+| `d` | Depurar este arquivo (C/C++, com codelldb) |
+| `s` | Tarefas do projeto (scripts npm, goals do Maven/Gradle, artisan, alvos do make, go…) |
+| `c` | Digitar um comando personalizado (roda na raiz do projeto) |
+| `l` | Repetir o último (C/C++, CMake, Maven, Gradle e Go recompilam antes) |
+| `a` | **Argumentos** do programa (salvos por projeto) |
+| `I` | **Arquivo de entrada** do programa (`< arquivo`, salvo por projeto) |
+| `e` | Abrir os erros da última compilação (quickfix; `]q` vai para o próximo) |
+| `m` | Maven: escolher a classe principal |
+| `o` `B` `k` `p` `g` `D` | CMake: alvo, tipo de build, kit, preset, configurar, depurar alvo |
 
-**Projetos reconhecidos:** CMake, Maven, Gradle, Laravel, Go, Node (npm/pnpm/yarn), Terraform, Docker Compose e Make.
+**Projetos reconhecidos:** CMake, Maven, Gradle, Laravel, Go, Node (npm/pnpm/yarn), PlatformIO, Terraform, Docker Compose e Make.
+
+**Maven e Gradle:** compilam primeiro fora do terminal (erros do `javac`/Kotlin na quickfix) e só depois rodam (`exec:java` / `run`, ou `spring-boot:run` / `bootRun` no Spring). Projeto Maven sem `exec.mainClass` no `pom.xml`: o painel acha a classe com `main()` sozinho (se houver várias, pergunta uma vez e salva; troque com a letra `m`). Argumentos viram `-Dexec.args` / `--args`. No Gradle, a entrada pelo teclado exige `standardInput = System.in` na tarefa `run` (o template já tem).
 
 **Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua.
 
@@ -912,12 +917,12 @@ Serve para mostrar algo **deste PC** a outras pessoas, **sem VPS**.
 - Usa o `cloudflared` (grátis, **sem conta**). Se faltar, o Neovim oferece instalar: `~/.local/bin` no Linux, `brew` no macOS ou `winget` no Windows. Também dá para instalar pelo `:DevCheck`.
 - O túnel **sai** do seu PC para a Cloudflare, então não é preciso abrir portas no roteador (funciona até com CGNAT).
 - **É temporário:** o endereço muda a cada vez. Para algo que fica sempre no ar, use uma VPS ([seção 19](#19-preparar-servidor-containers-deploy-e-publicação)).
+- **Rede que bloqueia a Cloudflare** (escolas, empresas, Wi-Fi público costumam fechar a porta 7844): o Neovim troca sozinho para o **link reserva** pela porta 443, do [pinggy.io](https://pinggy.io) (grátis, sem conta, usa só o `ssh`). O endereço fica `https://….free.pinggy.net/<código>/` e dura **no máximo 1 hora** (limite do plano grátis).
 
 ### 18.7 Acesso SSH a este PC (`<leader>kh`)
 Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, `scp`/`rsync`, rodar programas.
 1. No **outro aparelho**, gere a chave com `ssh-keygen -t ed25519` e copie o conteúdo de `~/.ssh/id_ed25519.pub`.
 2. Aqui: `<leader>kh` → cole a chave → escolha por quanto tempo (1 h, 4 h, 1 dia ou até desligar) → revise a prévia → `Enter`.
-- **Rede que bloqueia a Cloudflare** (escolas, empresas, Wi-Fi público costumam fechar a porta 7844): o Neovim troca sozinho para o **link reserva** pela porta 443, do [pinggy.io](https://pinggy.io) (grátis, sem conta, usa só o `ssh`). O endereço fica `https://….free.pinggy.net/<código>/` e dura **no máximo 1 hora** (limite do plano grátis).
 3. **O que é feito:**
    - instala o servidor SSH, se faltar;
    - **só chave** (sem senha e sem root);
@@ -1379,6 +1384,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>rr` `rb` `rt` `rT` | executar · compilar · testar projeto · testar arquivo |
 | `<leader>rf` `ri` `rx` `rX` `rd` | só o arquivo · com entrada · sanitizers · TSan · depurar |
 | `<leader>rs` `rc` `rl` | tarefas · comando livre · repetir |
+| `<leader>ra` `rI` `re` `rm` | argumentos · arquivo de entrada · erros · classe (Maven) — `<leader>r` sozinho mostra o painel |
 | **CMake** | |
 | `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
 | `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |

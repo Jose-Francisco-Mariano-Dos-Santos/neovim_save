@@ -1,28 +1,19 @@
--- Código: executar/compilar/testar (lua/custom/codigo/runner.lua), GoogleTest e clangd (C/C++).
-local function run(fn, ...)
-  local args = { ... }
-  return function()
-    require("custom.codigo.runner")[fn](unpack(args))
-  end
-end
-
+-- Código: painel de Projeto (<leader>r; lógica em lua/custom/codigo/runner.lua), GoogleTest e clangd (C/C++).
 return {
   -- Runner (lua/custom/codigo/runner.lua)
   {
     "folke/snacks.nvim",
+    -- <leader>r abre direto o painel de Projeto (lua/custom/codigo/painel.lua). As letras
+    -- do painel são as mesmas de antes: <leader>r r = executar, b = compilar, t = testar,
+    -- T = testar arquivo, f/i/x/X/d = arquivo avulso, s = tarefas, c = comando, l = repetir.
     keys = {
-      { "<leader>rr", run("action", "run"), desc = "Executar (projeto ou arquivo)" },
-      { "<leader>rb", run("action", "build"), desc = "Compilar (Build)" },
-      { "<leader>rt", run("action", "test"), desc = "Testar (projeto)" },
-      { "<leader>rT", run("test_file"), desc = "Testar Arquivo/Classe Atual" },
-      { "<leader>rf", run("run_file"), desc = "Executar Só Este Arquivo" },
-      { "<leader>ri", run("run_file_input"), desc = "Executar com Entrada (input.txt)" },
-      { "<leader>rx", run("run_file_sanitize"), desc = "Executar com Sanitizers (ASan/UBSan/STL debug)" },
-      { "<leader>rX", run("run_file_sanitize", true), desc = "Executar com ThreadSanitizer (threads)" },
-      { "<leader>rd", run("debug_file"), desc = "Debug Deste Arquivo (C/C++)" },
-      { "<leader>rs", run("tasks"), desc = "Tarefas (npm/maven/gradle/artisan/make/go)" },
-      { "<leader>rc", run("custom"), desc = "Comando Personalizado" },
-      { "<leader>rl", run("rerun"), desc = "Repetir Último" },
+      {
+        "<leader>r",
+        function()
+          require("custom.codigo.painel").open()
+        end,
+        desc = "Projeto: Executar/Compilar (painel)",
+      },
     },
   },
 
@@ -72,8 +63,6 @@ return {
       opts.servers = opts.servers or {}
       opts.servers.clangd = opts.servers.clangd or {}
       opts.servers.clangd.cmd = {
-        -- ESP32/PlatformIO: deixa o clangd perguntar ao xtensa/riscv-gcc onde estão os headers (lua/custom/codigo/esp.lua)
-        "--query-driver=**/.platformio/packages/toolchain-*/bin/*",
         "clangd",
         "--background-index",
         "--clang-tidy",
@@ -83,7 +72,19 @@ return {
         "--fallback-style=llvm",
         "-j=" .. cores.jobs(),
         "--pch-storage=memory",
+        -- ESP32/PlatformIO: deixa o clangd perguntar ao xtensa/riscv-gcc onde estão os headers (lua/custom/codigo/esp.lua)
+        "--query-driver=**/.platformio/packages/toolchain-*/bin/*",
       }
+      -- arquivo C/C++ avulso: o clangd usa as mesmas flags do <leader>rf (C++20)
+      vim.api.nvim_create_autocmd("LspAttach", {
+        group = vim.api.nvim_create_augroup("custom_clangd_single", { clear = true }),
+        callback = function(ev)
+          local client = vim.lsp.get_client_by_id(ev.data.client_id)
+          if client and client.name == "clangd" then
+            require("custom.codigo.runner").clangd_single(client, ev.buf)
+          end
+        end,
+      })
       vim.api.nvim_create_autocmd("LspAttach", {
         group = vim.api.nvim_create_augroup("custom_clangd_cores", { clear = true }),
         callback = function(ev)

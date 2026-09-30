@@ -15,11 +15,12 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Comandos `:Template`, `:Servers`, `:DevCheck`…; otimizações do tree-sitter | `lua/custom/base/setup.lua` |
 | Núcleos de CPU (clangd, CMake) | `lua/custom/base/cores.lua` |
 | Tela inicial / rótulos do which-key / contador de busca | `lua/custom/interface/{dashboard,wk_labels,searchcount}.lua` |
-| Executar / compilar / testar (`<leader>r`) | `lua/custom/codigo/runner.lua` |
-| CMake (`<leader>m`) | `lua/custom/codigo/cmake.lua` |
+| Painel do projeto (`<leader>r`, `:Projeto`): só a tela; cada letra chama o runner/cmake. As letras repetem os atalhos antigos (`<leader>r` + `r` = executar). Nenhuma linha passa de `M.width - 2` (testado) | `lua/custom/codigo/painel.lua` |
+| Executar / compilar / testar (lógica do painel). Tipo de projeto com `compile` (Maven, Gradle, Go) compila com `vim.system` antes de rodar; `prepare` pergunta o que falta (classe do Maven). Argumentos/entrada/classe por projeto em `stdpath("state")/projetos.json` (`M.settings`, `M.apply_io`). Maven: `purge_broken_classes` apaga `.class` com erro que o jdtls grava em `target/classes` (senão o Maven diz "ok"). Regra: C/C++ e CMake **compilam com `vim.system` (`runner.compile`) e os erros vão para a quickfix**; o terminal (um só, reaproveitado) roda apenas o programa. Foco: programa de console pega o teclado enquanto roda e, ao terminar, o foco volta ao código em modo normal (`TermClose`); alvo gráfico (`cmake.is_gui`: glfw/SDL/raylib/GL...) nem pega o teclado. `<leader>rl` recompila (`M.last.redo`). Arquivo avulso: o clangd recebe as flags do runner (`clangd_single`) | `lua/custom/codigo/runner.lua` |
+| CMake (`<leader>m`). Depois do configure: `link_compile_commands` troca link velho na raiz e o clangd reinicia se a pasta mudou; cache de outra pasta (projeto movido) oferece apagar e refazer | `lua/custom/codigo/cmake.lua` |
 | Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
-| Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
 | ESP32 / PlatformIO (`<leader>E`, `:Esp`): lógica no script `~/.local/bin/esp`, o módulo só pergunta e abre o terminal | `lua/custom/codigo/esp.lua` |
+| Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
 | Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose) |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
@@ -51,8 +52,8 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | ↳ porta temporária no ufw (só rede local, fecha ao terminar) | `seguranca/porta_temporaria.lua` |
 | **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
 | ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,cloudflare}.lua` |
-| **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
 | ↳ link reserva pela 443 (pinggy.io); também o SSH de outra rede do `<leader>kh` | `compartilhar/pinggy.lua` |
+| **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
 | ↳ preparar servidor / containers / Oracle Cloud | `publicar/{preparar,stack,oracle}.lua` |
 | ↳ dados de stack/deploy | `publicar/comum.lua` |
 
@@ -62,8 +63,8 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 |---|---|
 | `<leader>r*` (runner), GoogleTest, clangd | `lua/plugins/codigo.lua` |
 | `<leader>m*` | `lua/plugins/cmake.lua` |
-| `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
 | `<leader>E*` (ESP32) | `lua/plugins/esp.lua` |
+| `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
 | `<leader>k*` (servidores) | `lua/plugins/servidores.lua` |
 | `<leader>kk/ka/kd/kc/kD/kK` (Kubernetes/Docker) | `lua/plugins/cloud.lua` |
 | `<leader>T*`, `<leader>U*` | `lua/plugins/projetos.lua` |

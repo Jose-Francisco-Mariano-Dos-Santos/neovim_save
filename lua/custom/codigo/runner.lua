@@ -43,8 +43,10 @@ end
 ---@class RunnerProject
 ---@field name string
 ---@field markers string[]
----@field run fun(root:string):string?
+---@field run fun(root:string, s:RunnerSettings):string?
 ---@field build fun(root:string):string?
+---@field compile? fun(root:string):string[] compila fora do terminal (erros → quickfix): <leader>rb e antes do run
+---@field prepare? fun(root:string, cb:fun()) pergunta o que falta antes de rodar (ex: classe do Maven)
 ---@field test fun(root:string):string?
 ---@field test_file? fun(root:string, file:string):string?
 ---@field tasks? fun(root:string):string[]
@@ -78,8 +80,171 @@ local function java_class(file)
   return vim.fn.fnamemodify(file, ":t:r")
 end
 
+---------------------------------------------------------------
+-- Configurações por projeto (ou arquivo avulso): argumentos, entrada, classe.
+-- Salvas em stdpath("state")/projetos.json; a chave é a raiz (ou o arquivo).
+---------------------------------------------------------------
+---@class RunnerSettings
+---@field args? string argumentos do programa
+---@field input? string arquivo que vira a entrada (stdin) do programa
+---@field main? string classe principal escolhida (Maven)
+
+local settings_file = vim.fn.stdpath("state") .. "/projetos.json"
+local settings ---@type table<string, RunnerSettings>
+
+---@return RunnerSettings
+function M.settings(key)
+  if not settings then
+    local ok, data = pcall(vim.json.decode, read(settings_file))
+    settings = ok and type(data) == "table" and data or {}
+    for k in pairs(settings) do
+      if not exists(k) then -- projeto/arquivo apagado
+        settings[k] = nil
+      end
+    end
+  end
+  settings[key] = settings[key] or {}
+  return settings[key]
+end
+
+function M.save_settings()
+  local f = io.open(settings_file, "w")
+  if f then
+    f:write(vim.json.encode(settings or {}))
+    f:close()
+  end
+end
+
+--- Argumentos e entrada no fim do comando, no jeito de cada ferramenta
+---@param style? "maven"|"spring"|"gradle"|"npm"
+function M.apply_io(cmd, s, style)
+  local args = s and s.args or ""
+  if args ~= "" then
+    if style == "maven" then
+      cmd = cmd .. " " .. O.quote("-Dexec.args=" .. args)
+    elseif style == "spring" then
+      cmd = cmd .. " " .. O.quote("-Dspring-boot.run.arguments=" .. args)
+    elseif style == "gradle" then
+      cmd = cmd .. " " .. O.quote("--args=" .. args)
+    elseif style == "npm" then
+      cmd = cmd .. " -- " .. args
+    else
+      cmd = cmd .. " " .. args
+    end
+  end
+  if s and s.input and s.input ~= "" then
+    cmd = cmd .. " < " .. vim.fn.shellescape(s.input)
+  end
+  return cmd
+end
+
+local function spring(root)
+  return (read(root .. "/pom.xml") .. read(root .. "/build.gradle") .. read(root .. "/build.gradle.kts"))
+    :find("spring%-boot") ~= nil
+end
+
+--- Classes com main() em src/main/java: {"pacote.Classe", ...}
+function M.java_mains(root)
+  local mains = {}
+  local src = root .. "/src/main/java"
+  if not exists(src) then
+    return mains
+  end
+  for name, kind in vim.fs.dir(src, { depth = 20 }) do
+    if kind == "file" and name:match("%.java$") then
+      local text = read(src .. "/" .. name)
+      if text:find("static%s+void%s+main%s*%(") then
+        local pkg = text:match("\n%s*package%s+([%w_.]+)%s*;") or text:match("^%s*package%s+([%w_.]+)%s*;")
+        local class = vim.fn.fnamemodify(name, ":t:r")
+        mains[#mains + 1] = pkg and (pkg .. "." .. class) or class
+      end
+    end
+  end
+  table.sort(mains)
+  return mains
+end
+
+--- O jdtls (LSP do Java) compila no mesmo target/classes do Maven. Arquivo com erro
+--- vira um .class "com erro dentro" (lança "Unresolved compilation problem" ao rodar)
+--- e mais novo que o .java: o Maven acha que está tudo compilado e diz ok. Apaga esses
+--- .class para o Maven recompilar e mostrar o erro de verdade. Retorna quantos apagou.
+function M.purge_broken_classes(root)
+  local dir, n = root .. "/target/classes", 0
+  if not exists(dir) then
+    return 0
+  end
+  for name, kind in vim.fs.dir(dir, { depth = 30 }) do
+    if kind == "file" and name:match("%.class$") then
+      local path = dir .. "/" .. name
+      if read(path):find("Unresolved compilation problem", 1, true) then
+        os.remove(path)
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+--- O pom já diz qual classe rodar? (exec.mainClass / mainClass)
+local function pom_has_main(root)
+  local pom = read(root .. "/pom.xml")
+  return pom:find("<exec%.mainClass>") ~= nil or pom:find("<mainClass>") ~= nil
+end
+M.pom_has_main, M.is_spring, M.node_pm, M.node_scripts = pom_has_main, spring, node_pm, node_scripts
+
+--- Maven sem classe no pom: acha a classe com main (uma → usa; várias → pergunta
+--- uma vez e salva). `force` = escolher de novo (tecla m do painel).
+function M.choose_main(root, cb, force)
+  local s = M.settings(root)
+  if not force and (s.main or pom_has_main(root) or spring(root)) then
+    return cb()
+  end
+  local mains = M.java_mains(root)
+  if #mains == 0 then
+    if force then
+      vim.notify("Nenhuma classe com main() em src/main/java", vim.log.levels.WARN, { title = "Maven" })
+    end
+    return cb() -- o Maven explica o que falta
+  end
+  if #mains == 1 and not force then
+    s.main = mains[1]
+    M.save_settings()
+    return cb()
+  end
+  vim.ui.select(mains, {
+    prompt = "Classe principal (fica salva; troque no painel <leader>r, tecla m)",
+    format_item = function(c)
+      return (c == s.main and "● " or "  ") .. c
+    end,
+  }, function(c)
+    if c then
+      s.main = c
+      M.save_settings()
+      cb()
+    end
+  end)
+end
+
 ---@type RunnerProject[]
 M.projects = {
+  {
+    -- antes do cmake: projeto ESP-IDF tem CMakeLists.txt na mesma pasta do platformio.ini
+    name = "platformio",
+    markers = { "platformio.ini" },
+    -- ESP32: o módulo esp.lua (script ~/.local/bin/esp) grava, compila e abre o monitor
+    run = function()
+      return ":lua require('custom.codigo.esp').up()"
+    end,
+    build = function()
+      return ":lua require('custom.codigo.esp').build()"
+    end,
+    test = function()
+      return "pio test"
+    end,
+    tasks = function()
+      return { "pio run", "pio run -t upload", "pio device monitor", "pio test", "pio run -t clean", "pio run -t compiledb" }
+    end,
+  },
   {
     name = "cmake",
     markers = { "CMakeLists.txt" },
@@ -100,12 +265,20 @@ M.projects = {
   {
     name = "maven",
     markers = { "pom.xml" },
-    run = function(root)
+    -- compila primeiro (erros na quickfix); o terminal só roda o programa
+    compile = function(root)
+      M.purge_broken_classes(root) -- .class com erro gerado pelo jdtls
+      return { wrapper(root, "mvnw", "mvn"), "-B", "compile" }
+    end,
+    prepare = function(root, cb)
+      M.choose_main(root, cb)
+    end,
+    run = function(root, s)
       local mvn = wrapper(root, "mvnw", "mvn")
-      if read(root .. "/pom.xml"):find("spring%-boot") then
-        return mvn .. " spring-boot:run"
+      if spring(root) then
+        return M.apply_io(mvn .. " -q spring-boot:run", s, "spring")
       end
-      return mvn .. " compile exec:java"
+      return M.apply_io(mvn .. " -q exec:java" .. (s.main and (" -Dexec.mainClass=" .. s.main) or ""), s, "maven")
     end,
     build = function(root)
       return wrapper(root, "mvnw", "mvn") .. " package -DskipTests"
@@ -136,10 +309,12 @@ M.projects = {
   {
     name = "gradle",
     markers = { "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts" },
-    run = function(root)
+    compile = function(root)
+      return { wrapper(root, "gradlew", "gradle"), "classes", "--console=plain" }
+    end,
+    run = function(root, s)
       local gradle = wrapper(root, "gradlew", "gradle")
-      local build = read(root .. "/build.gradle") .. read(root .. "/build.gradle.kts")
-      return gradle .. (build:find("org.springframework.boot") and " bootRun" or " run")
+      return M.apply_io(gradle .. " -q --console=plain " .. (spring(root) and "bootRun" or "run"), s, "gradle")
     end,
     build = function(root)
       return wrapper(root, "gradlew", "gradle") .. " build -x test"
@@ -189,8 +364,11 @@ M.projects = {
   {
     name = "go",
     markers = { "go.mod" },
-    run = function()
-      return "go run ."
+    compile = function()
+      return { "go", "build", "./..." }
+    end,
+    run = function(_, s)
+      return M.apply_io("go run .", s)
     end,
     build = function()
       return "go build ./..."
@@ -209,8 +387,9 @@ M.projects = {
   {
     name = "node",
     markers = { "package.json" },
-    run = function(root)
-      return node_script(root, { "dev", "start", "serve" })
+    run = function(root, s)
+      local cmd = node_script(root, { "dev", "start", "serve" })
+      return cmd and M.apply_io(cmd, s, "npm")
     end,
     build = function(root)
       return node_script(root, { "build" })
@@ -334,6 +513,12 @@ local function compile_cmd(ft, f, flags, launcher)
   return table.concat(parts, " ") .. " && " .. (launcher and (launcher .. " ") or "") .. out
 end
 
+--- mesma compilação como lista de argumentos (vim.system, sem shell)
+function M.compile_args(ft, f, flags)
+  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags or {})
+  return vim.list_extend(cmd, { f, "-o", out_path(f) })
+end
+
 ---@type table<string, fun(file:string):string>
 M.single = {
   cpp = function(f)
@@ -372,10 +557,50 @@ M.single = {
 ---------------------------------------------------------------
 -- Execução
 ---------------------------------------------------------------
-M.last = nil ---@type {cmd:string, cwd:string}?
+M.last = nil ---@type {cmd:string, cwd:string, redo?:fun()}?
+local term ---@type {buf?:integer, win?:snacks.win}? terminal do runner (um só por vez)
 
---- `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado
-function M.exec(cmd, cwd)
+--- Atalho usado com o foco no terminal/quickfix/explorer: volta para a janela de
+--- código antes (senão o "arquivo atual" seria o terminal). false = não há nenhuma.
+function M.focus_code()
+  if vim.bo.buftype == "" then
+    return true
+  end
+  local wins = { vim.fn.win_getid(vim.fn.winnr("#")) }
+  vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
+  for _, w in ipairs(wins) do
+    if
+      w ~= 0
+      and vim.api.nvim_win_is_valid(w)
+      and vim.api.nvim_win_get_config(w).relative == ""
+      and vim.bo[vim.api.nvim_win_get_buf(w)].buftype == ""
+    then
+      vim.api.nvim_set_current_win(w)
+      return true
+    end
+  end
+  return false
+end
+
+--- Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
+function M.close_term()
+  if not term then
+    return
+  end
+  if term.win and term.win.valid and term.win:valid() then
+    pcall(term.win.close, term.win)
+  end
+  if term.buf and vim.api.nvim_buf_is_valid(term.buf) then
+    pcall(vim.api.nvim_buf_delete, term.buf, { force = true })
+  end
+  term = nil
+end
+
+--- `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado.
+--- opts.focus = false: programa gráfico (janela própria), o teclado fica no código.
+---@param opts? {focus?: boolean}
+function M.exec(cmd, cwd, opts)
+  local focus = not (opts and opts.focus == false)
   if not cmd or cmd == "" then
     vim.notify(cwd or "Nada para executar aqui", vim.log.levels.WARN, { title = "Runner" })
     return
@@ -386,12 +611,205 @@ function M.exec(cmd, cwd)
     vim.cmd(cmd:sub(2))
     return
   end
+  M.run_result = { cmd = cmd, running = true }
   vim.fn.mkdir(tmpbin, "p")
-  Snacks.terminal.open(cmd, {
+  M.close_term()
+  local code_win = vim.api.nvim_get_current_win()
+  -- enquanto o programa roda, o terminal fica em modo de digitação (cin/scanf funcionam);
+  -- auto_insert = false: voltar ao terminal depois não prende o teclado nele de novo
+  local win = Snacks.terminal.open(cmd, {
     cwd = cwd,
     auto_close = false,
+    start_insert = focus,
+    auto_insert = false,
     win = { position = "bottom", height = 0.35, title = " " .. cmd .. " " },
   })
+  term = win and { win = win, buf = win.buf } or nil
+  if not focus and vim.api.nvim_win_is_valid(code_win) then
+    vim.cmd("stopinsert")
+    vim.api.nvim_set_current_win(code_win)
+  end
+  if term and term.buf and vim.api.nvim_buf_is_valid(term.buf) then
+    -- o programa terminou: sai do modo de digitação e volta para o código. Sem isso a
+    -- próxima tecla (ex: o espaço do <leader>mr) fechava o terminal e o resto virava
+    -- comando normal ("mr" = marca), e nenhum atalho <leader> funcionava.
+    vim.api.nvim_create_autocmd("TermClose", {
+      buffer = term.buf,
+      once = true,
+      callback = function(ev)
+        M.run_result = { cmd = cmd, code = vim.v.event.status }
+        vim.schedule(function()
+          if vim.api.nvim_get_current_buf() == ev.buf then
+            vim.cmd("stopinsert")
+            if vim.api.nvim_win_is_valid(code_win) then
+              vim.api.nvim_set_current_win(code_win)
+            end
+          end
+        end)
+      end,
+    })
+  end
+end
+
+---------------------------------------------------------------
+-- Compilação fora do terminal: erros vão para a quickfix
+---------------------------------------------------------------
+local qf_kind = { error = "E", ["fatal error"] = "E", warning = "W", note = "N" }
+
+--- Saída de gcc/clang/ld/CMake → itens da quickfix. Linhas de contexto ficam
+--- como texto (sem arquivo), então nada da mensagem se perde.
+---@return table[] items, integer errors, integer warnings
+function M.parse_errors(text, cwd)
+  local items, errors, warnings, seen = {}, 0, 0, {}
+  local function abs(f)
+    f = vim.trim(f)
+    local absolute = vim.fn.isabsolutepath(f) == 1 or f:match("^%a:[/\\]") -- "C:/..." nunca é relativo
+    return vim.fs.normalize(absolute and f or (cwd .. "/" .. f))
+  end
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    -- arquivo:linha:coluna: error: msg  (no Windows o arquivo pode ter "C:")
+    local f, l, c, kind, msg = line:match("^(%a?:?[^:]+):(%d+):(%d+): ([%a ]-): (.*)$")
+    if not (f and qf_kind[kind]) then
+      f, l, kind, msg = line:match("^(%a?:?[^:]+):(%d+): ([%a ]-): (.*)$")
+      c = nil
+    end
+    -- Maven: "[ERROR] /x/A.java:[12,5] msg"  ·  Kotlin: "e: file:///x/A.kt:12:5 msg"
+    -- Go: "./a.go:12:5: msg" (sem "error:")
+    local mk, mf, ml, mc, mm = line:match("^%[(%u+)%] (.-):%[(%d+),(%d+)%] (.*)$")
+    if mf and (mk == "ERROR" or mk == "WARNING") then
+      f, l, c, kind, msg = mf, ml, mc, mk == "ERROR" and "error" or "warning", mm
+    elseif not (f and qf_kind[kind]) then
+      local kk, kf, kl, kc, km = line:match("^([ew]): file://(.-):(%d+):(%d+) (.*)$")
+      if kf then
+        kf = kf:gsub("^/(%a:)", "%1") -- Windows: file:///C:/x → C:/x
+        f, l, c, kind, msg = kf, kl, kc, kk == "e" and "error" or "warning", km
+      else
+        local gf, gl, gc, gm = line:match("^(%S+%.go):(%d+):(%d+): (.*)$")
+        if gf then
+          f, l, c, kind, msg = gf, gl, gc, "error", gm
+        end
+      end
+    end
+    local cf, cl = line:match("^CMake Error at (.-):(%d+)")
+    local key = f and table.concat({ f, l, c or "", msg or "" }, ":")
+    if key and seen[key] then
+      f = nil -- o Maven repete cada erro no resumo final: conta uma vez só
+      kind = nil
+    elseif key then
+      seen[key] = true
+    end
+    if f and qf_kind[kind] then
+      local t = qf_kind[kind]
+      errors, warnings = errors + (t == "E" and 1 or 0), warnings + (t == "W" and 1 or 0)
+      items[#items + 1] =
+        { filename = abs(f), lnum = tonumber(l), col = tonumber(c) or 0, type = t, text = msg }
+    elseif cf then
+      errors = errors + 1
+      items[#items + 1] = { filename = abs(cf), lnum = tonumber(cl), type = "E", text = line }
+    else
+      -- erros sem linha: link (undefined reference, ld, collect2), CMake, ninja/make
+      local bad = line:find("undefined reference")
+        or line:find("^/?[%w/._-]*ld[%.%w]*: ")
+        or line:find("^collect2")
+        or line:find("^CMake Error")
+        or line:find("^ninja: error")
+        or line:find("^FAILED: ")
+        or line:find("%*%*%* ")
+      -- não entram na contagem: um erro de link gera várias linhas (ld + collect2 + FAILED)
+      items[#items + 1] = { text = line, type = bad and "E" or nil, valid = 0 }
+    end
+  end
+  return items, errors, warnings
+end
+
+--- Preenche a quickfix com a saída do compilador; `open` abre a janela
+function M.quickfix(title, text, cwd, open)
+  local items, errors, warnings = M.parse_errors(text, cwd)
+  vim.fn.setqflist({}, " ", { title = title, items = items })
+  if open then
+    vim.cmd("botright copen")
+  end
+  return errors, warnings
+end
+
+--- Acha o programa de cmd[1] → (lista pronta para vim.system, ou nil se não existe).
+--- "./mvnw" e "mvnw.cmd" são da pasta do projeto (não do cwd do Neovim). No Windows,
+--- mvn/gradle/npm são .cmd/.bat, que o vim.system (libuv) não roda direto: vão via cmd.exe /c.
+---@param resolve? fun(name:string):string exepath (trocável nos testes)
+function M.system_cmd(cmd, cwd, resolve)
+  resolve = resolve or vim.fn.exepath
+  local first = cmd[1]
+  local path
+  if first:find("[/\\]") or exists(cwd .. "/" .. first) then
+    path = vim.fs.normalize(cwd .. "/" .. first:gsub("^%./", ""))
+    path = exists(path) and path or nil
+  else
+    path = resolve(first)
+    path = path ~= "" and path or nil
+  end
+  if not path then
+    return nil
+  end
+  local out = vim.list_extend({ path }, cmd, 2)
+  if O.is_win and path:lower():match("%.[cb][ma][dt]$") then
+    return vim.list_extend({ "cmd.exe", "/d", "/c" }, out)
+  end
+  return out
+end
+
+--- Compila com vim.system (lista de argumentos, sem shell). Erro → quickfix
+--- aberta e para. Sucesso com avisos → quickfix preenchida (sem abrir). Depois chama on_ok.
+---@param cmd string[]
+function M.compile(cmd, cwd, title, on_ok)
+  pcall(vim.cmd, "silent! wall")
+  local opts = { title = "Runner", id = "runner_compile" }
+  local ready = M.system_cmd(cmd, cwd)
+  if not ready then
+    return vim.notify(
+      cmd[1] .. " não está instalado (ou não está no PATH): :DevCheck mostra como instalar",
+      vim.log.levels.ERROR,
+      opts
+    )
+  end
+  vim.notify(title .. "...", vim.log.levels.INFO, opts)
+  local start = vim.uv.hrtime()
+  M.result = { title = title, running = true }
+  local ok_start, err = pcall(
+    vim.system,
+    ready,
+    { text = true, cwd = cwd },
+    vim.schedule_wrap(function(res)
+      local out = (res.stdout or "") .. "\n" .. (res.stderr or "")
+      local secs = (vim.uv.hrtime() - start) / 1e9
+      if res.code ~= 0 then
+        local errors = M.quickfix(title, out, cwd, true)
+        M.result = { title = title, ok = false, errors = errors, secs = secs }
+        vim.notify(
+          ("%s: falhou%s (veja a quickfix, ]q vai para o próximo)"):format(
+            title,
+            errors > 0 and (" com " .. errors .. " erro(s)") or ""
+          ),
+          vim.log.levels.ERROR,
+          opts
+        )
+        return
+      end
+      local _, warnings = M.quickfix(title, out, cwd, false)
+      M.result = { title = title, ok = true, warnings = warnings, secs = secs }
+      vim.notify(
+        title .. ": ok" .. (warnings > 0 and (" · " .. warnings .. " aviso(s) na quickfix") or ""),
+        warnings > 0 and vim.log.levels.WARN or vim.log.levels.INFO,
+        opts
+      )
+      if on_ok then
+        on_ok()
+      end
+    end)
+  )
+  if not ok_start then
+    M.result = { title = title, ok = false, errors = 0 }
+    vim.notify(title .. ": não consegui iniciar: " .. tostring(err), vim.log.levels.ERROR, opts)
+  end
 end
 
 --- Projeto do buffer atual: a raiz mais profunda vence; empate -> ordem de M.projects.
@@ -453,17 +871,75 @@ M._file_cmd = file_cmd -- para testes
 ---@param action "run"|"build"|"test"
 function M.action(action)
   local project, root = M.detect()
+  if project and root and project.compile and (action == "run" or action == "build") then
+    -- Maven/Gradle/Go: compila fora do terminal (erros → quickfix); run só roda depois
+    local function go()
+      M.compile(project.compile(root), root, "Compilando (" .. project.name .. ")", function()
+        if action == "run" then
+          M.exec(project.run(root, M.settings(root)), root)
+          M.last.redo = function()
+            M.action("run")
+          end
+        end
+      end)
+    end
+    if action == "run" and project.prepare then
+      return project.prepare(root, go)
+    end
+    return go()
+  end
   if project and project[action] then
-    M.exec(project[action](root), root)
+    M.exec(project[action](root, M.settings(root)), root)
   elseif action == "run" then
-    M.exec(file_cmd())
+    M.run_file(true)
   else
     vim.notify("Nenhum projeto detectado para '" .. action .. "'", vim.log.levels.WARN)
   end
 end
 
-function M.run_file()
-  M.exec(file_cmd())
+--- C/C++ avulso: compila fora do terminal (erros na quickfix) e roda só o programa.
+--- `extra` = texto depois do executável (ex: "< input.txt"); `launcher` vai antes.
+--- `redo` = o que o <leader>rl repete (recompila, não só roda o binário velho).
+local function compile_and_run(ft, file, flags, opts)
+  opts = opts or {}
+  vim.fn.mkdir(tmpbin, "p")
+  local dir = vim.fs.dirname(file)
+  M.compile(M.compile_args(ft, file, flags), dir, "Compilando " .. vim.fs.basename(file), function()
+    local run = (opts.launcher and (opts.launcher .. " ") or "")
+      .. vim.fn.shellescape(out_path(file))
+      .. (opts.extra and (" " .. opts.extra) or "")
+    M.exec(run, dir)
+    M.last.redo = opts.redo
+  end)
+end
+
+--- Rodar só o arquivo. C/C++ de um projeto CMake: pergunta antes (sozinho, o
+--- arquivo não tem os includes/bibliotecas do projeto e o link falha).
+---@param from_action? boolean veio do <leader>rr sem projeto (não pergunta)
+function M.run_file(from_action)
+  local cmd, cwd = file_cmd()
+  local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
+  local s = file ~= "" and M.settings(file) or {} -- argumentos/entrada do arquivo (painel: a / I)
+  if not cmd or not M.compilers[ft] then
+    return M.exec(cmd and cmd:sub(1, 1) ~= ":" and M.apply_io(cmd, s) or cmd, cwd)
+  end
+  local function single()
+    local extra = vim.trim(M.apply_io("", s))
+    compile_and_run(ft, file, { "-g" }, { redo = M.run_file, extra = extra ~= "" and extra or nil })
+  end
+  local cm_root = not from_action and require("custom.codigo.cmake").root()
+  if not cm_root then
+    return single()
+  end
+  vim.ui.select({ "Rodar o alvo do projeto (CMake)", "Compilar só este arquivo" }, {
+    prompt = "Este arquivo é do projeto CMake " .. vim.fs.basename(cm_root),
+  }, function(_, idx)
+    if idx == 1 then
+      require("custom.codigo.cmake").run()
+    elseif idx == 2 then
+      single()
+    end
+  end)
 end
 
 --- Arquivo de entrada para o programa: <nome>.in, input.txt, in.txt ou entrada.txt
@@ -496,9 +972,14 @@ function M.run_file_input()
     return M.exec(cmd, cwd)
   end
   local input = M.input_file(file, true)
-  if input then
-    M.exec(cmd .. " < " .. vim.fn.shellescape(input), cwd)
+  if not input then
+    return
   end
+  local ft = vim.bo.filetype
+  if M.compilers[ft] then
+    return compile_and_run(ft, file, { "-g" }, { extra = "< " .. vim.fn.shellescape(input), redo = M.run_file_input })
+  end
+  M.exec(cmd .. " < " .. vim.fn.shellescape(input), cwd)
 end
 
 --- C/C++: compila com AddressSanitizer + UBSan + STL de debug (vazamentos, acesso inválido,
@@ -509,8 +990,8 @@ function M.run_file_sanitize(thread)
     vim.notify("Sanitizers: só para arquivos C/C++ salvos", vim.log.levels.WARN, { title = "Runner" })
     return
   end
-  local _, why = file_cmd()
-  if why then
+  local ok_cmd, why = file_cmd() -- sucesso = (comando, pasta); falha = (nil, motivo)
+  if not ok_cmd then
     return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
   end
   -- cada compilador tem o seu suporte: gcc/clang têm ASan, UBSan e TSan;
@@ -547,9 +1028,14 @@ function M.run_file_sanitize(thread)
       and vim.fn.executable("setarch") == 1
       and ("setarch " .. vim.uv.os_uname().machine .. " -R")
     or nil
-  local cmd = compile_cmd(ft, file, flags, launcher)
   local input = M.input_file(file, false)
-  M.exec(cmd .. (input and (" < " .. vim.fn.shellescape(input)) or ""), vim.fs.dirname(file))
+  compile_and_run(ft, file, flags, {
+    launcher = launcher,
+    extra = input and ("< " .. vim.fn.shellescape(input)) or nil,
+    redo = function()
+      M.run_file_sanitize(thread)
+    end,
+  })
 end
 
 --- C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
@@ -560,46 +1046,44 @@ function M.debug_file()
     vim.notify("Debug do arquivo: só C/C++ (outras linguagens: <leader>dc)", vim.log.levels.WARN, { title = "Runner" })
     return
   end
-  local _, why = file_cmd()
-  if why then
+  local ok_cmd, why = file_cmd() -- sucesso = (comando, pasta); falha = (nil, motivo)
+  if not ok_cmd then
     return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
   end
-  pcall(vim.cmd, "silent! wall")
   vim.fn.mkdir(tmpbin, "p")
-  local out = out_path(file)
-  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-g", "-O0", file, "-o", out })
-  vim.notify("Compilando para debug...", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
-  vim.system(
-    cmd,
-    { text = true },
-    vim.schedule_wrap(function(res)
-      if res.code ~= 0 then
-        vim.fn.setqflist(
-          {},
-          " ",
-          { title = "Compilação", lines = vim.split(res.stderr or "", "\n", { trimempty = true }) }
-        )
-        vim.cmd("botright copen")
-        vim.notify(
-          "Erro de compilação (veja a quickfix)",
-          vim.log.levels.ERROR,
-          { title = "Runner", id = "runner_debug" }
-        )
-        return
-      end
-      vim.notify("Iniciando debugger", vim.log.levels.INFO, { title = "Runner", id = "runner_debug" })
-      local input = M.input_file(file, false)
-      require("dap").run({
-        type = "codelldb",
-        request = "launch",
-        name = "Debug: " .. vim.fn.fnamemodify(file, ":t"),
-        program = out,
-        cwd = vim.fs.dirname(file),
-        stopOnEntry = false,
-        stdio = input and { input } or nil,
-      })
-    end)
-  )
+  local dir = vim.fs.dirname(file)
+  M.compile(M.compile_args(ft, file, { "-g", "-O0" }), dir, "Compilando para debug", function()
+    local input = M.input_file(file, false)
+    require("dap").run({
+      type = "codelldb",
+      request = "launch",
+      name = "Debug: " .. vim.fn.fnamemodify(file, ":t"),
+      program = out_path(file),
+      cwd = dir,
+      stopOnEntry = false,
+      stdio = input and { input } or nil,
+    })
+  end)
+end
+
+--- clangd sem compile_commands.json usa flags padrão (não C++20) e acusa erros que
+--- o <leader>rf não tem. Em arquivo avulso, manda ao clangd o mesmo comando do runner
+--- (extensão "compilationDatabaseChanges" do clangd; não cria arquivo nenhum na pasta).
+M.project_files = { "compile_commands.json", "compile_flags.txt", ".clangd", "CMakeLists.txt", "platformio.ini", "Makefile", "meson.build" }
+function M.clangd_single(client, buf)
+  local file, ft = vim.api.nvim_buf_get_name(buf), vim.bo[buf].filetype
+  if file == "" or not M.compilers[ft] or vim.fs.root(buf, M.project_files) then
+    return false
+  end
+  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { file })
+  client:notify("workspace/didChangeConfiguration", {
+    settings = {
+      compilationDatabaseChanges = {
+        [file] = { workingDirectory = vim.fs.dirname(file), compilationCommand = cmd },
+      },
+    },
+  })
+  return true
 end
 
 function M.test_file()
@@ -640,7 +1124,9 @@ function M.custom()
 end
 
 function M.rerun()
-  if M.last then
+  if M.last and M.last.redo then
+    M.last.redo() -- C/C++ avulso: recompila antes de rodar
+  elseif M.last then
     M.exec(M.last.cmd, M.last.cwd)
   else
     M.action("run")

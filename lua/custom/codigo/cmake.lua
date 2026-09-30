@@ -49,7 +49,7 @@ end
 --- CMakeLists.txt mais externo acima do buffer (ou do cwd)
 ---@return string?
 function M.root(buf)
-  local name = vim.api.nvim_buf_get_name(buf or 0)
+  local name = vim.bo[buf or 0].buftype == "" and vim.api.nvim_buf_get_name(buf or 0) or "" -- terminal/quickfix: usa o cwd
   local start = name ~= "" and name or (vim.fn.getcwd() .. "/_")
   local root
   for dir in vim.fs.parents(start) do
@@ -90,7 +90,15 @@ end
 
 ---@return CMakeState
 function M.state(root)
-  states = states or read_json(state_file) or {}
+  if not states then
+    states = read_json(state_file) or {}
+    -- esquece projetos apagados (pastas temporárias dos testes, projetos removidos)
+    for dir in pairs(states) do
+      if not exists(dir .. "/CMakeLists.txt") then
+        states[dir] = nil
+      end
+    end
+  end
   local st = states[root] or {}
   states[root] = st
   st.build_type = st.build_type or "Debug"
@@ -263,7 +271,22 @@ local function reply_index(root)
   return latest and (dir .. "/" .. latest)
 end
 
----@return {name:string, type:string, path?:string}[]
+--- Alvo com janela própria (liga glfw/SDL/raylib/SFML/Qt/OpenGL/Vulkan)? Aí o
+--- terminal não pega o teclado: os atalhos continuam funcionando com o jogo aberto.
+local gui_libs = { "glfw", "sdl", "raylib", "sfml", "qt%d", "libgl%.", "opengl", "vulkan", "glut", "gtk", "x11" }
+function M.is_gui(tj)
+  for _, frag in ipairs(tj.link and tj.link.commandFragments or {}) do
+    local f = (frag.fragment or ""):lower()
+    for _, lib in ipairs(gui_libs) do
+      if f:find(lib) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+---@return {name:string, type:string, path?:string, gui:boolean}[]
 function M.targets(root)
   local idx = reply_index(root)
   local index = idx and read_json(idx)
@@ -289,7 +312,7 @@ function M.targets(root)
     if path and vim.fn.isabsolutepath(path) == 0 then -- "/..." ou "C:/..." (Windows)
       path = M.build_dir(root) .. "/" .. path
     end
-    list[#list + 1] = { name = t.name, type = tj.type or "?", path = path }
+    list[#list + 1] = { name = t.name, type = tj.type or "?", path = path, gui = M.is_gui(tj) }
   end
   table.sort(list, function(a, b)
     return a.name < b.name
@@ -340,11 +363,61 @@ function M.configure_cmd(root)
   return cmd
 end
 
-local function show_errors(title, res)
-  local lines = vim.split((res.stdout or "") .. (res.stderr or ""), "\n", { trimempty = true })
-  vim.fn.setqflist({}, " ", { title = title, lines = lines })
-  vim.cmd("botright copen")
+local function show_errors(title, res, root)
+  -- "CMake Error at CMakeLists.txt:6" vira item com arquivo e linha (relativo à raiz)
+  require("custom.codigo.runner").quickfix(title, (res.stdout or "") .. "\n" .. (res.stderr or ""), root, true)
   notify(title .. ": erro (veja a quickfix)", vim.log.levels.ERROR)
+end
+
+--- O cache foi criado noutra pasta (projeto copiado/movido)? Aí todo configure/build falha.
+function M.cache_moved(root)
+  local home = cache_value(root, "CMAKE_HOME_DIRECTORY")
+  if not home then
+    return false
+  end
+  local a, b = uv.fs_realpath(home) or vim.fs.normalize(home), uv.fs_realpath(root) or vim.fs.normalize(root)
+  return a ~= b
+end
+
+--- compile_commands.json na raiz: o clangd procura nela antes de <raiz>/build.
+--- Link velho (ex: out/Debug do cmake-tools) → troca. Arquivo comum → não mexe, avisa.
+--- Sem nada na raiz e build em <raiz>/build → não cria (o clangd já acha lá).
+--- Retorna true se mudou algo (aí o clangd precisa reiniciar).
+function M.link_compile_commands(root)
+  local dir = M.build_dir(root)
+  local src = dir .. "/compile_commands.json"
+  local dst = root .. "/compile_commands.json"
+  if not exists(src) or vim.fs.normalize(dir) == vim.fs.normalize(root) then
+    return false
+  end
+  local st = M.state(root)
+  local lst = uv.fs_lstat(dst)
+  if lst and lst.type == "link" then
+    local target = uv.fs_readlink(dst)
+    if target and vim.fs.normalize(target) == vim.fs.normalize(src) then
+      return false
+    end
+    uv.fs_unlink(dst)
+  elseif lst and not st.cc_copy then
+    notify(
+      "compile_commands.json na raiz não é um link para "
+        .. vim.fn.fnamemodify(dir, ":~:.")
+        .. ": o clangd pode estar usando flags velhas (apague-o se não for seu)",
+      vim.log.levels.WARN
+    )
+    return false
+  elseif not lst and vim.fs.normalize(dir) == vim.fs.normalize(root .. "/build") then
+    return false
+  end
+  if require("custom.base.os").is_win then
+    -- link simbólico no Windows exige permissão de admin: copia (e lembra que a cópia é nossa)
+    uv.fs_copyfile(src, dst)
+    st.cc_copy = true
+  else
+    uv.fs_symlink(src, dst)
+  end
+  save()
+  return true
 end
 
 local function write_query(root)
@@ -378,11 +451,21 @@ end
 
 --- Configura se preciso (ou se `force`) e chama `cb` quando estiver pronto
 function M.ensure(root, force, cb)
+  if M.cache_moved(root) then
+    return M.wipe_and_configure(
+      root,
+      "A pasta de build foi criada noutro lugar (projeto copiado ou movido): assim o CMake não compila.",
+      function()
+        notify("Sem apagar a pasta de build o projeto não configura (<leader>mG apaga e refaz)", vim.log.levels.ERROR)
+      end,
+      cb
+    )
+  end
   if not force and not needs_configure(root) then
     return cb()
   end
   local st = M.state(root)
-  local first = not exists(M.build_dir(root) .. "/compile_commands.json")
+  local old_dir = st.cc_dir
   write_query(root)
   notify(("Configurando (%s)..."):format(describe(root)))
   local function configure(retry)
@@ -391,7 +474,7 @@ function M.ensure(root, force, cb)
       { text = true, cwd = root },
       vim.schedule_wrap(function(res)
         if res.code ~= 0 then
-          return show_errors("CMake configure", res)
+          return show_errors("CMake configure", res, root)
         end
         -- preset: a pasta real vem da saída do cmake ("Build files have been written to: ...")
         local written = (res.stdout or ""):match("Build files have been written to: ([^\n]+)")
@@ -404,8 +487,11 @@ function M.ensure(root, force, cb)
           end
         end
         notify(("Configurado: %s · %s"):format(describe(root), vim.fn.fnamemodify(M.build_dir(root), ":~:.")))
-        -- o clangd só enxerga o compile_commands.json novo depois de reiniciar
-        if first and #vim.lsp.get_clients({ name = "clangd" }) > 0 then
+        -- o clangd só enxerga um compile_commands.json novo (ou noutra pasta) depois de reiniciar
+        local linked = M.link_compile_commands(root)
+        st.cc_dir = M.build_dir(root)
+        save()
+        if (linked or old_dir ~= st.cc_dir) and #vim.lsp.get_clients({ name = "clangd" }) > 0 then
           pcall(vim.cmd, "LspRestart clangd")
         end
         cb()
@@ -447,6 +533,29 @@ local function build_cmd(root, target)
   return target and (cmd .. " --target " .. esc(target)) or cmd
 end
 
+--- o mesmo build como lista (vim.system, sem shell)
+function M.build_args(root, target)
+  local st = M.state(root)
+  local cmd = { "cmake", "--build", M.build_dir(root), "-j", tostring(jobs()) }
+  if not st.preset then
+    vim.list_extend(cmd, { "--config", st.build_type })
+  end
+  if target then
+    vim.list_extend(cmd, { "--target", target })
+  end
+  return cmd
+end
+
+--- compila fora do terminal: erros vão para a quickfix; depois chama on_ok
+local function compile(root, target, on_ok)
+  require("custom.codigo.runner").compile(
+    M.build_args(root, target),
+    root,
+    "CMake build" .. (target and (" (" .. target .. ")") or ""),
+    on_ok
+  )
+end
+
 --- Apaga a pasta de build só se for mesmo uma pasta de build separada:
 --- tem CMakeCache.txt e não é a raiz nem fica acima dela (preset com
 --- binaryDir = ${sourceDir} apagaria o projeto inteiro)
@@ -463,8 +572,8 @@ local function delete_build_dir(root, dir)
   return true
 end
 
---- Apaga a pasta de build atual (pede confirmação) e configura do zero
-local function wipe_and_configure(root, question, on_cancel)
+--- Apaga a pasta de build atual (pede confirmação) e configura do zero; depois chama `cb`
+function M.wipe_and_configure(root, question, on_cancel, cb)
   local dir = M.build_dir(root)
   if exists(dir .. "/CMakeCache.txt") then
     if vim.fn.confirm(question .. "\nApagar " .. vim.fn.fnamemodify(dir, ":~:.") .. "?", "&Sim\n&Não", 2) ~= 1 then
@@ -474,8 +583,9 @@ local function wipe_and_configure(root, question, on_cancel)
       return on_cancel and on_cancel()
     end
   end
-  M.ensure(root, true, function() end)
+  M.ensure(root, true, cb or function() end)
 end
+local wipe_and_configure = M.wipe_and_configure
 
 --- Separa argumentos como o shell: respeita "aspas duplas", 'simples' e \
 --- (assim o debug recebe os mesmos argumentos que o <leader>mr)
@@ -587,33 +697,46 @@ end)
 
 M.build = with_root(function(root)
   M.ensure(root, false, function()
-    require("custom.codigo.runner").exec(build_cmd(root), root)
+    compile(root, nil)
   end)
 end)
+
+--- Linha que roda o executável do alvo (na raiz): argumentos + entrada do painel.
+--- Linux/macOS: './build/app' · Windows (cmd.exe não aceita "./" nem "/"): "build\app.exe"
+function M.run_cmd(root, t)
+  local O = require("custom.base.os")
+  local R = require("custom.codigo.runner")
+  local rel = vim.fs.relpath(root, t.path)
+  local exe = rel and ("./" .. rel) or t.path
+  if O.is_win then
+    exe = (rel or t.path):gsub("/", "\\")
+  end
+  local args = M.state(root).args
+  local cmd = O.quote(exe) .. (args ~= "" and (" " .. args) or "")
+  return R.apply_io(cmd, { input = R.settings(root).input })
+end
 
 M.run = with_root(function(root)
   M.ensure(root, false, function()
     current_target(root, function(t)
-      local args = M.state(root).args
-      local rel = vim.fs.relpath(root, t.path)
-      local cmd = build_cmd(root, t.name)
-        .. " && "
-        .. esc(rel and ("./" .. rel) or t.path)
-        .. (args ~= "" and (" " .. args) or "")
-      require("custom.codigo.runner").exec(cmd, root)
+      compile(root, t.name, function()
+        -- no terminal só o programa (a compilação já passou)
+        local R = require("custom.codigo.runner")
+        R.exec(M.run_cmd(root, t), root, { focus = not t.gui })
+        R.last.redo = M.run -- <leader>rl recompila antes de rodar
+      end)
     end)
   end)
 end)
 
 M.test = with_root(function(root)
   M.ensure(root, false, function()
-    local cmd = ("%s && ctest --test-dir %s --output-on-failure -j %d%s"):format(
-      build_cmd(root),
-      bdir(root),
-      jobs(),
-      config_flag(root, "-C")
-    )
-    require("custom.codigo.runner").exec(cmd, root)
+    compile(root, nil, function()
+      local cmd = ("ctest --test-dir %s --output-on-failure -j %d%s"):format(bdir(root), jobs(), config_flag(root, "-C"))
+      local R = require("custom.codigo.runner")
+      R.exec(cmd, root)
+      R.last.redo = M.test
+    end)
   end)
 end)
 
@@ -621,7 +744,7 @@ M.clean = with_root(function(root)
   if not exists(M.build_dir(root) .. "/CMakeCache.txt") then
     return notify("Nada para limpar (projeto não configurado)")
   end
-  require("custom.codigo.runner").exec(build_cmd(root, "clean"), root)
+  compile(root, "clean")
 end)
 
 M.debug = with_root(function(root)
@@ -633,31 +756,18 @@ M.debug = with_root(function(root)
   end
   M.ensure(root, false, function()
     current_target(root, function(t)
-      pcall(vim.cmd, "silent! wall")
-      notify("Compilando " .. t.name .. " para debug...")
-      local cmd = { "cmake", "--build", M.build_dir(root), "-j", tostring(jobs()), "--target", t.name }
-      if not st.preset then
-        vim.list_extend(cmd, { "--config", st.build_type })
-      end
-      vim.system(
-        cmd,
-        { text = true, cwd = root },
-        vim.schedule_wrap(function(res)
-          if res.code ~= 0 then
-            return show_errors("CMake build", res)
-          end
-          notify("Iniciando debugger: " .. t.name)
-          require("dap").run({
-            type = "codelldb",
-            request = "launch",
-            name = "CMake: " .. t.name,
-            program = t.path,
-            args = M.split_args(st.args),
-            cwd = root,
-            stopOnEntry = false,
-          })
-        end)
-      )
+      compile(root, t.name, function()
+        notify("Iniciando debugger: " .. t.name)
+        require("dap").run({
+          type = "codelldb",
+          request = "launch",
+          name = "CMake: " .. t.name,
+          program = t.path,
+          args = M.split_args(st.args),
+          cwd = root,
+          stopOnEntry = false,
+        })
+      end)
     end)
   end)
 end)

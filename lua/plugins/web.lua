@@ -26,7 +26,12 @@ return {
       {
         "<leader>Wi",
         function()
-          require("custom.codigo.runner").exec("npm install", vim.fs.root(0, "package.json"))
+          local root = vim.fs.root(0, "package.json")
+          if not root then
+            -- sem isso o npm install rodaria na pasta atual e criaria package-lock.json/node_modules nela
+            return vim.notify("Nenhum package.json acima deste arquivo", vim.log.levels.WARN, { title = "npm" })
+          end
+          require("custom.codigo.runner").exec("npm install", root)
         end,
         desc = "npm install",
       },
