@@ -19,8 +19,8 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 3. [Interface: which-key, dashboard, tema, barra de status](#3-interface)
 4. [Plugins desligados e seus substitutos](#4-plugins-desligados-e-seus-substitutos)
 5. [Linguagens: o que liga sozinho](#5-linguagens-o-que-liga-sozinho)
-6. [Executar, compilar e testar — `<leader>r`](#6-executar-compilar-e-testar--leaderr)
-7. [C e C++](#7-c-e-c)
+6. [Executar, compilar e testar: painel do projeto — `<leader>r`](#6-executar-compilar-e-testar--leaderr)
+7. [C e C++](#7-c-e-c) · [ESP32 (PlatformIO) — `<leader>E`](#71-esp32-platformio--leadere)
 8. [CMake sem plugin — `<leader>m`](#8-cmake-sem-plugin--leaderm)
 9. [Java e Spring — `<leader>j`](#9-java-e-spring--leaderj)
 10. [Web: live server, debug no navegador, Tailwind — `<leader>W`](#10-web--leaderw)
@@ -177,9 +177,11 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 | Funcionalidade | Linux | macOS | Windows |
 |---|---|---|---|
 | Editor, LSPs, which-key, dashboard, templates, snippets, refatoração, Claude, HTTP | ✔ | ✔ | ✔ |
-| Executar/compilar/testar (`<leader>r`) | ✔ | ✔ | ✔ `.exe`, `python`/`py`, `mvnw.cmd`/`gradlew.bat` |
+| Painel do projeto: executar/compilar/testar (`<leader>r`) | ✔ | ✔ | ✔ `.exe`, `python`/`py`; `mvn.cmd`/`gradle.bat`/`mvnw.cmd` rodam via `cmd.exe` |
+| Maven e Gradle (erros na quickfix, argumentos, entrada) | ✔ | ✔ | ✔ |
 | Sanitizers C/C++ (`<leader>rx`/`rX`) | ✔ gcc/clang | ✔ clang (libc++) | ◐ MinGW não tem ASan/TSan: roda com as checagens da STL e avisa; ASan com clang/MSVC |
-| CMake (`<leader>m`), kits e presets | ✔ | ✔ | ✔ |
+| CMake (`<leader>m`), kits e presets | ✔ | ✔ | ✔ o alvo roda como `build\app.exe`; o `compile_commands.json` da raiz é **cópia** (link simbólico exige admin) |
+| ESP32 / PlatformIO (`<leader>E`) | ✔ | ✔ | ◐ o script `esp` é bash: precisa do Git Bash ou WSL |
 | Live Server, debug no navegador | ✔ | ✔ acha o Chrome/Firefox em /Applications | ✔ acha em Arquivos de Programas |
 | Úteis: zip/unzip | ✔ zip/unzip | ✔ | ✔ pelo `tar` do Windows |
 | Portas abertas, rede, Painel, Segurança | ✔ `ss` | ✔ `lsof` | ✔ `netstat`/`tasklist` |
@@ -241,6 +243,7 @@ Arquivos: `lua/plugins/ui.lua` e `lua/custom/interface/wk_labels.lua`.
 | `<leader>c` | Código | `<leader>r` | Painel do projeto (executar/compilar) |
 | `<leader>cx` | Refatorar | `<leader>R` | HTTP (Rest) |
 | `<leader>d` | Depurar | `<leader>s` | Pesquisar |
+| `<leader>E` | ESP32 (PlatformIO) | | |
 | `<leader>f` | Arquivos | `<leader>t` | Testes |
 | `<leader>g` | Git | `<leader>T` | Templates/Snippets |
 | `<leader>j` | Java (só em .java) | `<leader>u` | Interface (toggles) |
@@ -363,19 +366,22 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 
 **Maven e Gradle:** compilam primeiro fora do terminal (erros do `javac`/Kotlin na quickfix) e só depois rodam (`exec:java` / `run`, ou `spring-boot:run` / `bootRun` no Spring). Projeto Maven sem `exec.mainClass` no `pom.xml`: o painel acha a classe com `main()` sozinho (se houver várias, pergunta uma vez e salva; troque com a letra `m`). Argumentos viram `-Dexec.args` / `--args`. No Gradle, a entrada pelo teclado exige `standardInput = System.in` na tarefa `run` (o template já tem).
 
-**Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua.
+**Compilar e rodar são dois passos.** C/C++, CMake, Maven, Gradle e Go compilam **fora do terminal**; se der erro, a quickfix abre com arquivo e linha (`]q` / `[q` navegam) e nada roda. Se compilar, abre **um** terminal embaixo (o anterior é fechado) só com o programa:
+- **Programa de console** (lê do teclado): o terminal fica com o teclado enquanto ele roda. Quando termina, o foco volta sozinho para o código, e os atalhos funcionam na hora. Para sair do terminal com o programa ainda rodando: `Esc` `Esc`.
+- **Programa com janela** (liga glfw, OpenGL, SDL, raylib, SFML, Qt, Vulkan…): o teclado fica no código desde o início, então os atalhos funcionam com o jogo aberto.
 
-**Entrada para programas (`<leader>ri`):**
-1. Procura, na pasta do arquivo, `<nome>.in`, `<nome>.txt`, `input.txt`, `in.txt` ou `entrada.txt`.
-2. Se não achar, cria `input.txt` e abre ao lado.
-3. O programa roda com esse arquivo como entrada (`< input.txt`). Ótimo para programação competitiva.
+**Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua. Num `.cpp` que faz parte de um projeto CMake, a letra `f` pergunta se é para rodar o alvo do projeto ou compilar só o arquivo (sozinho, ele não tem as bibliotecas do projeto). Em `.c`/`.cpp` avulso, o clangd usa as mesmas flags do runner (C++20), sem criar arquivo nenhum na pasta.
+
+**Entrada para programas:**
+- **Letra `I` (qualquer projeto):** escolhe um arquivo (`*.in`, `*.txt`) que vira a entrada toda vez que rodar; fica salvo por projeto. "Nenhuma" volta para o teclado.
+- **Letra `i` (arquivo C/C++ avulso):** procura, na pasta do arquivo, `<nome>.in`, `<nome>.txt`, `input.txt`, `in.txt` ou `entrada.txt`; se não achar, cria `input.txt` e abre ao lado. Ótimo para programação competitiva.
 
 **Sanitizers (`<leader>rx`):** compilam com `-fsanitize=address,undefined -D_GLIBCXX_DEBUG`. Pegam acesso fora do vetor, vazamento de memória, overflow, uso após `free`, etc. O `<leader>rX` usa `-fsanitize=thread`; em kernels 6.x roda via `setarch -R`, que é necessário para o TSan funcionar.
 
 **Por sistema:**
 - **Linux:** gcc ou clang, como acima.
 - **macOS:** clang; as checagens da STL usam o modo "hardening" da libc++.
-- **Windows (MinGW):** não existe ASan/TSan. O `<leader>rx` roda com as checagens da STL (`_GLIBCXX_DEBUG`) e avisa; para ASan, use clang ou MSVC. Os executáveis ganham `.exe`, Python usa `python`/`py`, e Maven/Gradle usam `mvnw.cmd`/`gradlew.bat`.
+- **Windows (MinGW):** não existe ASan/TSan. O `<leader>rx` roda com as checagens da STL (`_GLIBCXX_DEBUG`) e avisa; para ASan, use clang ou MSVC. Os executáveis ganham `.exe`, Python usa `python`/`py`, e Maven/Gradle usam `mvnw.cmd`/`gradlew.bat` (ou `mvn.cmd`/`gradle.bat`), chamados via `cmd.exe`.
 
 ---
 
@@ -398,6 +404,23 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 
 **Snippets de programação competitiva:** `cpmain`, `fastio`, `cpvec`, `cpbfs`, `cpdfs`, `cpgraph`, `forr` ([seção 15](#15-snippets)).
 
+### 7.1 ESP32 (PlatformIO) — `<leader>E`
+Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o script `~/.local/bin/esp` (a lógica; também funciona direto no terminal). Precisa do PlatformIO CLI (`pipx install platformio`). Também: `:Esp <subcomando>`.
+
+| Atalho | `:Esp` | O que faz |
+|---|---|---|
+| `<leader>En` | `novo` | Novo projeto (placa padrão `esp32dev`) na pasta atual |
+| `<leader>EN` | `renomear` | Renomear o projeto: leva junto os buffers abertos e o `:cd` |
+| `<leader>Eb` | `build` | Compilar |
+| `<leader>Eu` | `upload` | Gravar na placa |
+| `<leader>Em` | `monitor` | Monitor serial |
+| `<leader>Eg` | `up` | Gravar e abrir o monitor |
+| `<leader>Ep` | `portas` | Portas seriais (a placa não aparece? começa por aqui) |
+| `<leader>EP` | `placas` | Placas suportadas |
+| `<leader>Ec` | `clangd` | Gerar o `compile_commands.json` para o clangd |
+
+O painel do projeto (`<leader>r`) também reconhece o `platformio.ini`: `r` grava e abre o monitor, `b` compila, `s` lista as tarefas do `pio`. O clangd acha os headers do compilador do ESP32 (xtensa/riscv) pelo `--query-driver`.
+
 ---
 
 ## 8. CMake sem plugin — `<leader>m`
@@ -405,14 +428,16 @@ Arquivo: `lua/custom/codigo/cmake.lua`. Só aparece se `cmake` estiver instalado
 
 - **Raiz do projeto:** o `CMakeLists.txt` **mais externo** acima do arquivo atual.
 - **Pasta de build:** `<raiz>/build`, ou a do preset escolhido.
-- Gera `compile_commands.json` e reinicia o clangd na primeira configuração.
+- **Compilar:** fora do terminal, com os erros do compilador (e do `CMakeLists.txt`) na quickfix. O `<leader>mr` só abre o terminal para rodar o programa, com os argumentos (`<leader>ma`) e o arquivo de entrada do painel (`<leader>r` → `I`).
+- **clangd:** o `compile_commands.json` é gerado a cada configuração. Se a raiz tem um link **velho** para outra pasta (ex.: `out/Debug` do cmake-tools), ele é trocado; um arquivo comum na raiz nunca é apagado (só avisa). O clangd reinicia sempre que a pasta de build muda.
+- **Projeto copiado ou movido:** o `CMakeCache.txt` guarda a pasta antiga e o CMake não compila mais. Ao notar isso, pergunta se pode apagar a pasta de build e configurar de novo.
 
 | Atalho | O que faz |
 |---|---|
 | `<leader>mg` | Configurar (gera o build) |
 | `<leader>mG` | Apagar `build/` e configurar do zero |
 | `<leader>mb` | Compilar tudo (usa os núcleos detectados) |
-| `<leader>mr` | Compilar e executar o **alvo** escolhido |
+| `<leader>mr` | Compilar (erros na quickfix) e executar o **alvo** escolhido |
 | `<leader>md` | Depurar o alvo (codelldb, com os argumentos) |
 | `<leader>mt` | Testes (CTest) |
 | `<leader>ms` | **Escolher o alvo** (lista os `add_executable` de verdade, via CMake File API) |
@@ -450,6 +475,8 @@ Só com `java` instalado. Os atalhos existem em arquivos `.java`.
 | `<leader>jB` / `<leader>je` | Spring: listar **Beans** / **Endpoints** (rotas) |
 
 O **Spring Boot tools** completa e valida o `application.yml`/`.properties`. Rodar: `<leader>rr` (`spring-boot:run`); testes: `<leader>rt`.
+
+**Rodar projetos Maven e Gradle:** pelo painel do projeto (`<leader>r`, [seção 6](#6-executar-compilar-e-testar--leaderr)). Os erros do `javac` vão para a quickfix antes de rodar; a classe principal, os argumentos e o arquivo de entrada ficam salvos por projeto. O jdtls grava `.class` "com erro dentro" em `target/classes`; antes de compilar, o painel apaga esses arquivos para o Maven não achar que está tudo em dia.
 
 ---
 
@@ -1278,6 +1305,7 @@ Nada disto vai para o GitHub:
 |---|---|
 | `~/.local/share/nvim/servers.json` | servidores, checagens, túneis, deploys e stacks (tem IPs, por isso **fica fora do repositório**) |
 | `~/.local/state/nvim/cmake.json` | tipo de build, kit, preset, alvo e argumentos por projeto CMake |
+| `~/.local/state/nvim/projetos.json` | argumentos, arquivo de entrada e classe principal (Maven) por projeto ou arquivo, do painel `<leader>r` |
 | `~/.local/share/nvim/lazy/` | plugins baixados |
 | `~/.local/share/nvim/mason/` | LSPs e ferramentas do Mason |
 | No servidor: `~/stack/.env` | senhas do Postgres/Redis e token do Cloudflare |
@@ -1318,6 +1346,11 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | Um LSP não sobe | `:LspInfo` / `:Mason` (instalado?), `:checkhealth vim.lsp`; linguagens condicionais precisam do programa no PATH |
 | C++ sem autocompletar certo | falta o `compile_commands.json`: `<leader>mg` (CMake) |
 | `<leader>m` não aparece | `cmake` não está instalado |
+| Os atalhos param de responder depois de rodar um programa | o terminal está com o teclado porque o programa ainda roda (espera entrada?). `Esc` `Esc` sai do terminal; ao terminar, o foco volta sozinho |
+| CMake: "The current CMakeCache.txt directory … is different" | o projeto foi copiado ou movido: aceite apagar a pasta de build quando o `<leader>mr` perguntar, ou use `<leader>mG` |
+| Maven: "Source option 5 is no longer supported" | o `pom.xml` não fixa o `maven-compiler-plugin` e o Maven 3.8 usa o 3.1, que ignora o `release`. Adicione o plugin na versão 3.13.0 (o template já traz) |
+| Java: "Unresolved compilation problem" ao rodar | um `.class` com erro, gerado pelo jdtls, ficou em `target/classes`. O painel apaga esses arquivos antes de compilar; se rodou por fora, use `mvn clean compile` |
+| Maven: "The parameters 'mainClass' … are missing" | rodou por fora do painel. O `<leader>rr` acha a classe com `main()` sozinho (ou defina `exec.mainClass` no `pom.xml`) |
 | `<leader>j` não aparece | só em arquivos `.java`, e com `java` instalado |
 | Clipboard não copia para o sistema | Linux: `xclip`/`wl-clipboard` · Windows: `win32yank` (DevCheck, grupo Essencial) · macOS já funciona |
 | Telas de servidor dizem "sem acesso SSH não interativo" | falta chave: menu do servidor → **Copiar minha chave SSH** |
@@ -1347,14 +1380,14 @@ O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções 
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
 │   ├── plugins/                 QUAIS plugins e QUAIS atalhos (um arquivo por área)
 │   │   ├── ui.lua  editor.lua  disable.lua  noice.lua  refactor.lua  ai.lua
-│   │   ├── codigo.lua           runner, GoogleTest, clangd        cmake.lua   CMake
+│   │   ├── codigo.lua           <leader>r (painel), GoogleTest, clangd   cmake.lua   CMake   esp.lua   ESP32
 │   │   ├── java.lua             Java/Spring                        cloud.lua   Kubernetes/Docker
 │   │   ├── servidores.lua       <leader>k*                         web.lua     live server, emmet, HTTP
 │   │   └── projetos.lua         templates, snippets, úteis
 │   └── custom/                  a LÓGICA (carregada só quando usada)
 │       ├── base/                os (Linux/macOS/Windows), ui (perguntas/avisos), lista (telas), setup, cores
 │       ├── interface/           dashboard, wk_labels, searchcount
-│       ├── codigo/              runner, cmake, cpp, ai
+│       ├── codigo/              painel (tela do <leader>r), runner, cmake, esp, cpp, ai
 │       ├── projetos/            templates, snippets, uteis
 │       ├── web/                 liveserver, browser, requests
 │       ├── devcheck.lua         dependências do sistema (script avulso)
@@ -1388,6 +1421,8 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | **CMake** | |
 | `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
 | `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |
+| **ESP32** | |
+| `<leader>En` `EN` `Eb` `Eu` `Em` `Eg` `Ep` `EP` `Ec` | novo · renomear · compilar · gravar · monitor · gravar+monitor · portas · placas · clangd |
 | **Código** | |
 | `<leader>ci` `ch` `cH` `cT` `cI` `cX` `cM` | C++: implementar · .h/.cpp · split · tipos · info · AST · memória |
 | `<leader>cx` + `f F v i I s p e l c` | refatorar (ver [seção 12](#12-refatoração--leadercx)) |
@@ -1417,6 +1452,8 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:Template`, `:TemplateApply`, `:TemplateExport [pasta]`
 - `:SnippetNew`, `:Snippets`
 - `:DevCheck`
+- `:Projeto` (o mesmo painel do `<leader>r`)
+- `:Esp [novo|renomear|build|upload|monitor|up|portas|placas|clangd]`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
 - `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|ocultos|seguranca|compartilhar|ssh-local|chaves]`
@@ -1451,6 +1488,9 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Receber chave SSH por curl:** código errado → 404, chave quebrada → 400 com o motivo, chave boa → confirmada.
 - **Compartilhar pasta:** o servidor é atacado com `..`, `%2e%2e`, `..\`, `C:\`, `.env`, `.git` e links simbólicos para fora; todos precisam dar 404.
 - **Geração:** templates de projeto, stack de containers (compose + Caddy), compilar e rodar um `.c`, configurar com `cmake` o projeto do template.
+- **Painel do projeto e compilação:** erros de gcc/clang, linker, CMake, Maven, Kotlin e Go viram itens da quickfix com arquivo e linha (erro repetido conta uma vez); terminal único; Maven acha a classe com `main()` e apaga `.class` com erro do jdtls; argumentos e entrada no jeito de cada ferramenta; nenhuma linha do painel passa da caixa; toda letra dos atalhos antigos `<leader>r*` existe no painel.
+- **Windows e macOS simulados** (rodam nos três sistemas, trocando `O.is_win`): `mvn.cmd`/`mvnw.cmd` via `cmd.exe /c`, alvo do CMake como `build\app.exe`, cópia do `compile_commands.json` no lugar do link, caminho `file:///C:/…` do Kotlin, e o `/var` → `/private/var` do macOS (mesmo projeto por link não conta como "movido").
+- **ESP32:** nome do projeto, raiz, e renomear saindo da pasta antes (o Windows não renomeia pasta em uso), levando buffers e `:cd` para a pasta nova.
 - **Servidores:** cadastro (`IP:porta`, `http://`, `usuario@`), monitor e a barra "󰒍 1 fora", remover servidor, prazos da segurança.
 - **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
 
