@@ -36,20 +36,21 @@ ok(r.said("Mesmo nome") and r.said("Já existe") and r.said("Nome inválido"), "
 ok(#r.prompts == 4 and r.prompts[1]:find("Novo nome"), "renomear: pergunta de novo até Esc", vim.inspect(r.prompts))
 ok(vim.uv.fs_stat(base .. "/velho"), "Esc: nada foi renomeado")
 
--- move_buffers: buffer e cwd vão para a pasta nova
+-- mesmo fluxo do :Esp renomear: sai da pasta (o Windows não renomeia pasta em uso),
+-- renomeia, move os buffers e volta para dentro do projeto novo
 local root = E.root()
 assert(root)
-os.rename(root, vim.fs.dirname(root) .. "/novo")
-E.move_buffers(root, vim.fs.dirname(root) .. "/novo")
--- normalizado: no Windows os caminhos vêm com "\"
+local new = vim.fs.normalize(vim.fs.dirname(root) .. "/novo")
+local back = E.leave_project(root)
+ok(not vim.startswith(vim.fs.normalize(vim.fn.getcwd()), vim.fs.normalize(root)), "sai da pasta antes de renomear", vim.fn.getcwd())
+local renamed, rename_err = os.rename(root, new)
+ok(renamed, "a pasta pode ser renomeada (no Windows, só fora dela)", rename_err)
+E.move_buffers(root, new)
+back(new)
+-- normalizado: no Windows os caminhos vêm com "\" e a raiz com "/"
 ok(vim.fs.normalize(vim.api.nvim_buf_get_name(0)):find("/novo/src/main.cpp$"), "buffer aponta para a pasta nova", vim.api.nvim_buf_get_name(0))
 ok(vim.fs.normalize(vim.fn.getcwd()):find("/novo$"), ":cd foi para a pasta nova", vim.fn.getcwd())
--- Windows: buffer com "\" e raiz com "/" também são trocados (antes não batiam)
-if H.O.is_win then
-  local nb = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
-  E.move_buffers(vim.fs.dirname(root) .. "/novo", vim.fs.dirname(root) .. "/novo2")
-  ok(vim.fs.normalize(vim.api.nvim_buf_get_name(0)):find("/novo2/src/main.cpp$"), "Windows: separadores diferentes", nb)
-end
+vim.cmd.cd(vim.fn.fnameescape(cwd0)) -- as próximas áreas carregam por caminho relativo
 
 section("ESP32: novo recusa pasta existente")
 vim.cmd.cd(vim.fn.fnameescape(base)) -- o projeto novo é criado no cwd

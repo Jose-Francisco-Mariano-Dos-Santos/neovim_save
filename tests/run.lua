@@ -4,7 +4,9 @@
 --
 -- Um arquivo por área, na mesma divisão de lua/custom/ (veja ARQUITETURA.md).
 -- Só uma área:  nvim --headless -u NONE -l tests/run.lua servidores
-local dir = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+-- caminho absoluto: uma área que falha no meio (e deixa outro :cd) não derruba as seguintes
+local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
+local cwd0 = vim.fn.getcwd()
 local H = dofile(dir .. "/helpers.lua")
 
 io.stdout:write(("Sistema: %s · Neovim %s\n"):format(H.O.name, tostring(vim.version())))
@@ -33,6 +35,7 @@ for _, area in ipairs(areas) do
     local chunk, err = loadfile(dir .. "/" .. area .. ".lua")
     local good, run_err = pcall(chunk or error, chunk and H or err)
     H.ok(good, "tests/" .. area .. ".lua rodou até o fim", run_err)
+    pcall(vim.cmd.cd, vim.fn.fnameescape(cwd0))
   end
 end
 

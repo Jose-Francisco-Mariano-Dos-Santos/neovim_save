@@ -148,8 +148,33 @@ function M.move_buffers(old, new)
     end
   end
   local cwd = norm(vim.fn.getcwd())
-  if cwd == old or vim.startswith(cwd, old .. "/") then
+  if (cwd == old or vim.startswith(cwd, old .. "/")) and vim.fn.isdirectory(new .. cwd:sub(#old + 1)) == 1 then
     vim.cmd.cd(vim.fn.fnameescape(new .. cwd:sub(#old + 1)))
+  end
+end
+
+--- O Windows não renomeia uma pasta em uso: nem o cwd do Neovim nem o do clangd
+--- podem estar dentro dela. Sai da pasta (e para o clangd) antes; devolve a
+--- função que volta para o mesmo lugar dentro do projeto (novo ou velho).
+function M.leave_project(root)
+  local norm = vim.fs.normalize
+  root = norm(root)
+  for _, client in ipairs(vim.lsp.get_clients({ name = "clangd" })) do
+    local r = client.root_dir and norm(client.root_dir)
+    if r and (r == root or vim.startswith(r, root .. "/")) then
+      client:stop()
+    end
+  end
+  local cwd = norm(vim.fn.getcwd())
+  if not (cwd == root or vim.startswith(cwd, root .. "/")) then
+    return function() end
+  end
+  local rel = cwd:sub(#root + 1)
+  vim.cmd.cd(vim.fn.fnameescape(vim.fs.dirname(root)))
+  return function(dir)
+    if vim.fn.isdirectory(dir .. rel) == 1 then
+      vim.cmd.cd(vim.fn.fnameescape(dir .. rel))
+    end
   end
 end
 
@@ -173,14 +198,17 @@ function M.renomear(new_name)
   local function run(v)
     pcall(vim.cmd, "silent! wall")
     notify("Renomeando “" .. current .. "” → “" .. v .. "” (gerando compile_commands.json)…")
+    local back = M.leave_project(root)
     vim.system({ bin, "renomear", root, v }, { text = true }, function(res)
       vim.schedule(function()
         if res.code ~= 0 then
+          back(vim.fs.normalize(root))
           local msg = vim.trim((res.stderr or ""):gsub("\27%[[%d;]*m", ""))
           return notify(msg ~= "" and msg or "Falha ao renomear", vim.log.levels.ERROR)
         end
         local new = parent .. "/" .. v
         M.move_buffers(root, new)
+        back(vim.fs.normalize(new))
         local warn = (res.stderr or ""):find("aviso") and "  (compile_commands.json não gerado: <leader>Ec)" or ""
         notify("Projeto renomeado: " .. vim.fn.fnamemodify(new, ":~") .. warn)
       end)
