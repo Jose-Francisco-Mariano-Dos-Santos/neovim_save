@@ -30,6 +30,7 @@ local groups = {
   ["z"] = { "Dobras", "󰘕", "grey" },
   -- grupos da config própria
   ["<leader>cx"] = { "Refatorar", "󰁨", "cyan" },
+  ["<leader>E"] = { "ESP32", "󰻠", "orange" },
   ["<leader>j"] = { "Java", "󰬷", "red" },
   ["<leader>k"] = { "Cloud/Servidores", "󰒍", "purple" },
   ["<leader>m"] = { "CMake", "󱌢", "green", cond = vim.fn.executable("cmake") == 1 },

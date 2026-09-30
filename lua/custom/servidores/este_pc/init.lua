@@ -1,6 +1,7 @@
 ------------------------------------------------------------------
 -- ESTE PC (<leader>kh): deixar outro aparelho da REDE LOCAL entrar neste PC
 -- por SSH — só com chave, sem root, com prazo. Ligar/desligar/endurecer.
+-- De outra rede: link temporário pela porta 443 (../compartilhar/pinggy.lua).
 --
 -- Partes (lua/custom/servidores/este_pc/):
 --   init.lua           esta tela (ligar, desligar, prazo)
@@ -83,6 +84,61 @@ function M.ssh_disable(after)
   end, nil, { admin = admin })
 end
 
+--- SSH deste PC a partir de OUTRA rede: túnel tls do pinggy.io pela porta 443
+--- (passa por redes que bloqueiam a 22 e isolam os aparelhos). Máx. 1 h.
+--- ssh_info: resultado da varredura (recusa se o SSH aceitar senha)
+function M.remote_ssh(ssh_info)
+  local Pinggy = require("custom.servidores.compartilhar.pinggy")
+  if ssh_info and ssh_info.password then
+    return notify(
+      "O SSH deste PC ainda aceita SENHA: pela internet qualquer um poderia tentar adivinhar."
+        .. " Escolha antes “Endurecer (só chave, sem root)”.",
+      vim.log.levels.ERROR
+    )
+  end
+  if Registro.items["ssh-remoto"] then
+    return notify("O acesso de outra rede já está aberto: veja em <leader>kz", vim.log.levels.WARN)
+  end
+  vim.ui.select({ "Abrir por 1 hora", "Cancelar" }, {
+    prompt = "Abrir o SSH deste PC para outra rede (só com chave, link muda a cada vez, máx. 1 h)?",
+  }, function(c)
+    if c ~= "Abrir por 1 hora" then
+      return
+    end
+    notify("Criando o link temporário pela porta 443 (uns 5 a 10 segundos)...")
+    local proc
+    proc = Pinggy.tunnel(22, "tls", function(url, err)
+      if not url then
+        pcall(function()
+          proc:kill(15)
+        end)
+        return notify("Não consegui abrir: " .. tostring(err), vim.log.levels.ERROR)
+      end
+      local cmd = Pinggy.ssh_command(user(), (url:gsub("^tls://", "")))
+      Registro.register({
+        id = "ssh-remoto",
+        label = "SSH deste PC (outra rede)",
+        audience = "internet",
+        risk = "alto",
+        url = cmd,
+        ttl = Pinggy.MAX,
+        close = function()
+          pcall(function()
+            proc:kill(15)
+          end)
+        end,
+      })
+      vim.fn.setreg("+", cmd)
+      notify(
+        "SSH deste PC aberto para outra rede por 1 h. No OUTRO computador rode (copiado):\n\n"
+          .. cmd
+          .. "\n\n(precisa da chave autorizada e do openssl; no Windows use o Git Bash."
+          .. " Fechar antes: <leader>kz)"
+      )
+    end)
+  end)
+end
+
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
 function M.local_ssh()
   local Exec = require("custom.servidores.executar")
@@ -94,12 +150,15 @@ function M.local_ssh()
         "Endurecer (só chave, sem root)",
         "Autorizar a chave de outro aparelho",
         "Chaves autorizadas (ver, adicionar, remover)",
+        "Acesso de outra rede (link temporário, 1 h)",
         "Manter como está",
       }, {
         prompt = "SSH deste PC está LIGADO" .. extra,
       }, function(choice)
         if choice == "Desligar SSH deste PC" then
           M.ssh_disable()
+        elseif choice == "Acesso de outra rede (link temporário, 1 h)" then
+          M.remote_ssh(r.ssh)
         elseif choice == "Chaves autorizadas (ver, adicionar, remover)" then
           require("custom.servidores.este_pc.chaves").open()
         elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
@@ -134,8 +193,10 @@ function M.local_ssh()
       "(sem digitar a chave: um caractere trocado = acesso negado) e a",
       "impressão digital para conferir com `ssh-keygen -lf ~/.ssh/id_ed25519.pub`.",
       "",
-      "> Pela internet (fora da sua rede) **não** é recomendado abrir o SSH do PC de casa:",
-      "> use uma VPS (`<leader>kw`) ou compartilhe só uma pasta/app (`<leader>ke`).",
+      "> **De outra rede** (ou numa rede que isola os aparelhos): depois de ligar,",
+      "> abra `<leader>kh` de novo → **Acesso de outra rede**. Cria um link temporário",
+      "> pela porta 443 (pinggy.io, máx. 1 h, só com chave) e copia o comando para o",
+      "> outro computador. Para algo fixo, prefira uma VPS (`<leader>kw`).",
     })
     M.ask_key(function(key)
       vim.ui.select(

@@ -159,6 +159,19 @@ cmd("Requests", call("custom.web.requests", "open"), { desc = "Coleção de requ
 cmd("RequestsFromRoutes", call("custom.web.requests", "generate"), { desc = "Gerar requisições das rotas" })
 
 cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })
+cmd("Esp", function(o)
+  require("custom.codigo.esp").command(o)
+end, {
+  nargs = "*",
+  complete = function(_, line)
+    if #vim.split(line, "%s+", { trimempty = true }) <= 2 then
+      return require("custom.codigo.esp").subcommands
+    end
+    return {}
+  end,
+  desc = "ESP32: novo, renomear, build, upload, monitor, up, portas, placas, clangd",
+})
+
 cmd("LiveServerOpen", call("custom.web.liveserver", "open"), { desc = "Abrir no navegador" })
 cmd("LiveServerRede", call("custom.web.liveserver", "lan_toggle"), { desc = "Live Server na rede local" })
 

@@ -19,6 +19,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | CMake (`<leader>m`) | `lua/custom/codigo/cmake.lua` |
 | Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
 | Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
+| ESP32 / PlatformIO (`<leader>E`, `:Esp`): lógica no script `~/.local/bin/esp`, o módulo só pergunta e abre o terminal | `lua/custom/codigo/esp.lua` |
 | Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose) |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
@@ -51,6 +52,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
 | ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,cloudflare}.lua` |
 | **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
+| ↳ link reserva pela 443 (pinggy.io); também o SSH de outra rede do `<leader>kh` | `compartilhar/pinggy.lua` |
 | ↳ preparar servidor / containers / Oracle Cloud | `publicar/{preparar,stack,oracle}.lua` |
 | ↳ dados de stack/deploy | `publicar/comum.lua` |
 
@@ -61,6 +63,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | `<leader>r*` (runner), GoogleTest, clangd | `lua/plugins/codigo.lua` |
 | `<leader>m*` | `lua/plugins/cmake.lua` |
 | `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
+| `<leader>E*` (ESP32) | `lua/plugins/esp.lua` |
 | `<leader>k*` (servidores) | `lua/plugins/servidores.lua` |
 | `<leader>kk/ka/kd/kc/kD/kK` (Kubernetes/Docker) | `lua/plugins/cloud.lua` |
 | `<leader>T*`, `<leader>U*` | `lua/plugins/projetos.lua` |

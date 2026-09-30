@@ -72,6 +72,8 @@ return {
       opts.servers = opts.servers or {}
       opts.servers.clangd = opts.servers.clangd or {}
       opts.servers.clangd.cmd = {
+        -- ESP32/PlatformIO: deixa o clangd perguntar ao xtensa/riscv-gcc onde estão os headers (lua/custom/codigo/esp.lua)
+        "--query-driver=**/.platformio/packages/toolchain-*/bin/*",
         "clangd",
         "--background-index",
         "--clang-tidy",

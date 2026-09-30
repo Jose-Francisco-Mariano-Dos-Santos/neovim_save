@@ -917,6 +917,7 @@ Serve para mostrar algo **deste PC** a outras pessoas, **sem VPS**.
 Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, `scp`/`rsync`, rodar programas.
 1. No **outro aparelho**, gere a chave com `ssh-keygen -t ed25519` e copie o conteúdo de `~/.ssh/id_ed25519.pub`.
 2. Aqui: `<leader>kh` → cole a chave → escolha por quanto tempo (1 h, 4 h, 1 dia ou até desligar) → revise a prévia → `Enter`.
+- **Rede que bloqueia a Cloudflare** (escolas, empresas, Wi-Fi público costumam fechar a porta 7844): o Neovim troca sozinho para o **link reserva** pela porta 443, do [pinggy.io](https://pinggy.io) (grátis, sem conta, usa só o `ssh`). O endereço fica `https://….free.pinggy.net/<código>/` e dura **no máximo 1 hora** (limite do plano grátis).
 3. **O que é feito:**
    - instala o servidor SSH, se faltar;
    - **só chave** (sem senha e sem root);
@@ -932,9 +933,21 @@ Serve para usar este PC a partir de outro aparelho da **mesma rede**: terminal, 
 4. No outro aparelho, rode o comando mostrado no fim, por exemplo `ssh zezinho@192.168.0.10`.
 5. **Ao vencer o prazo**, o Neovim pergunta se desliga. Se o Neovim estiver fechado nessa hora, pergunta na próxima abertura.
 
-Com o SSH já ligado, `<leader>kh` oferece **desligar**, **endurecer** (tirar senha e root) ou **autorizar outra chave**.
+Com o SSH já ligado, `<leader>kh` oferece **desligar**, **endurecer** (tirar senha e root), **autorizar outra chave** ou **acesso de outra rede**.
 
-> **Não abra o SSH do PC de casa para a internet** (redirecionamento no roteador). Para acessar de fora, use uma VPS, ou compartilhe só uma pasta ou app.
+**Acesso de outra rede (link temporário, 1 h):** para quando o outro computador está em outra rede, ou quando a rede isola os aparelhos (escola, empresa, Wi-Fi público) e o `ssh usuario@IP` não chega.
+1. Ligue o SSH como acima e autorize a chave do outro computador.
+2. `<leader>kh` de novo → **Acesso de outra rede** → **Abrir por 1 hora**.
+3. O comando fica copiado. Rode no **outro computador** (precisa do `openssl`; no Windows, use o Git Bash):
+   ```sh
+   ssh -o ProxyCommand="openssl s_client -quiet -connect HOST:443 -servername HOST" zezinho@HOST
+   ```
+- Passa só pela porta **443**, a mesma do HTTPS, nos dois lados. Por isso funciona mesmo em rede que bloqueia a porta 22.
+- É um túnel do [pinggy.io](https://pinggy.io) (grátis, sem conta). O SSH continua cifrado de ponta a ponta: o pinggy não vê o que você digita.
+- **Só com chave:** se o SSH ainda aceitar senha, o Neovim recusa e pede para endurecer antes.
+- Aparece na tela de Segurança (`<leader>kz`) como risco **alto**. Fecha em 1 hora, ou antes por lá. O endereço muda a cada vez.
+
+> **Não abra o SSH do PC de casa para a internet** pelo roteador (redirecionamento de porta). Para uso eventual, use o **acesso de outra rede** acima; para algo fixo, use uma VPS.
 
 ### 18.7.1 Chaves SSH autorizadas (`<leader>kA`): quem pode entrar
 O arquivo `~/.ssh/authorized_keys` tem uma chave pública por linha: quem tem a chave **privada** correspondente entra. A tela mostra cada linha com o nome e a impressão digital (`SHA256:...`, igual ao `ssh-keygen -l`).
@@ -1455,7 +1468,7 @@ Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar`
 
 **Visto do celular:** `tests/celular.lua` abre, a partir do celular, a pasta compartilhada na rede local, o "Receber chave" e o link da internet. Roda num container isolado no Termux, criado por `tests/termux-container.sh`, que também tem o comando para desfazer tudo.
 
-**Link da internet de verdade:** `NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar` cria um link `trycloudflare.com` para uma pasta de teste, abre pela internet e fecha. Sem `cloudflared` instalado, baixa um só para o teste.
+**Link da internet de verdade:** `NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar` cria um link `trycloudflare.com` (ou o reserva `pinggy`, se a rede bloquear a Cloudflare) para uma pasta de teste, abre pela internet e fecha. Sem `cloudflared` instalado, baixa um só para o teste.
 
 O que ainda falta testar, e o que é preciso para cada item, está em `TESTES_PENDENTES.txt`.
 

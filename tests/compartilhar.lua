@@ -119,6 +119,70 @@ if not O.is_win then
     "rede que bloqueia a Cloudflare: não diz 'no ar' com link quebrado; explica e dá alternativa",
     tostring(blocked_url) .. " · " .. tostring(blocked_err)
   )
+  -- ssh falso no papel do pinggy.io: endereço colorido (ESC[…m) na saída
+  local Pinggy = require("custom.servidores.compartilhar.pinggy")
+  vim.fn.writefile({
+    "#!/bin/sh",
+    'echo "$@" > "$(dirname "$0")/ssh_args"',
+    "printf 'Your tunnel will expire in 60 minutes. Upgrade to Pinggy Pro https://dashboard.pinggy.io\\r\\n'",
+    [[case "$*" in *tls@*) printf '\033[32mtls://abc-1-2.run.pinggy-free.link\033[0m\r\n' ;;]],
+    [[*) printf '\033[32mhttps://abc-1-2.free.pinggy.net\033[0m\r\n' ;; esac]],
+    "sleep 5",
+  }, fake .. "/ssh")
+  vim.fn.setfperm(fake .. "/ssh", "rwxr-xr-x")
+  vim.env.PATH = fake .. ":" .. old_path
+  local got = {}
+  for _, mode in ipairs({ "http", "tls" }) do
+    local p = Pinggy.tunnel(22, mode, function(u, e)
+      got[mode] = u or e or false
+    end)
+    wait(function()
+      return got[mode] ~= nil
+    end, 10000)
+    pcall(p.kill, p, 15)
+  end
+  local sargs = table.concat(vim.fn.readfile(fake .. "/ssh_args"), " ")
+  ok(
+    got.http == "https://abc-1-2.free.pinggy.net"
+      and got.tls == "tls://abc-1-2.run.pinggy-free.link"
+      and sargs:find("-p 443", 1, true)
+      and sargs:find("tls@a.pinggy.io", 1, true),
+    "link reserva (pinggy, porta 443): lê o endereço http e tls sem as cores",
+    vim.inspect(got) .. " · " .. sargs
+  )
+  ok(
+    Pinggy.ssh_command("ze", "h.link")
+      == 'ssh -o ProxyCommand="openssl s_client -quiet -connect h.link:443 -servername h.link" ze@h.link',
+    "SSH de outra rede: comando para o outro computador passa só pela 443"
+  )
+  -- Cloudflare bloqueada (cloudflared falso de cima) → cai no link reserva, prazo máx. 1 h
+  local Share = require("custom.servidores.compartilhar")
+  local Registro = require("custom.servidores.seguranca.registro")
+  local r = H.user({ base .. "/pub", "Internet", "Sem prazo" }, function(rr)
+    H.with(Pasta, {
+      forbidden = function()
+        return false
+      end,
+    }, Share.folder)
+    wait(function()
+      return rr.said("no ar") or rr.said("Não consegui")
+    end, 15000)
+  end)
+  vim.env.PATH = old_path
+  local e
+  for _, it in pairs(Registro.items) do
+    e = (it.id:find("^pasta:") and it.audience == "internet") and it or e
+  end
+  ok(
+    e and e.url:match("^https://abc%-1%-2%.free%.pinggy%.net/%x+/$") and e.ttl == 3600 and r.said("porta 443"),
+    "Cloudflare bloqueada: usa o link reserva pela 443 sozinho e limita o prazo a 1 h",
+    r.all()
+  )
+  if e then
+    H.user({}, function()
+      Registro.close(e.id)
+    end)
+  end
 end
 
 ---------------------------------------------------------------
@@ -188,7 +252,7 @@ end
 -- Link de verdade pela internet (Cloudflare). Só com NVIM_TESTE_INTERNET=1:
 -- sem isso (e no CI) é pulado. Sem cloudflared no PATH, baixa um para a pasta
 -- temporária do teste (nada é instalado no sistema).
-section("Link da internet de verdade (Cloudflare)")
+section("Link da internet de verdade (Cloudflare ou reserva pela 443)")
 if vim.env.NVIM_TESTE_INTERNET ~= "1" or O.is_win then
   io.stdout:write("  (pulado: rode com NVIM_TESTE_INTERNET=1)\n")
 else
@@ -210,8 +274,8 @@ else
     e = (it.id:find("^pasta:") and it.audience == "internet") and it or e
   end
   ok(
-    e and e.url:match("^https://[%w%-]+%.trycloudflare%.com/%x+/$"),
-    "link https://….trycloudflare.com/<código>/ criado",
+    e and (e.url:match("^https://[%w%-]+%.trycloudflare%.com/%x+/$") or e.url:match("^https://[%w%-%.]*pinggy[%w%-%.]*/%x+/$")),
+    "link https://….trycloudflare.com/<código>/ criado (ou o reserva pinggy, se a rede bloquear a 7844)",
     r.all()
   )
   if e then

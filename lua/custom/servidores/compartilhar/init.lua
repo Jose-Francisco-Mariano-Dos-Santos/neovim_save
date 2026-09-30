@@ -8,6 +8,7 @@
 --   init.lua            este fluxo (o que, para quem, por quanto tempo)
 --   servidor_pasta.lua  servidor HTTP só leitura da pasta
 --   cloudflare.lua      link temporário da internet
+--   pinggy.lua          link reserva pela porta 443 (rede que bloqueia a Cloudflare)
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
@@ -16,6 +17,7 @@ local ui = require("custom.base.ui")
 local Registro = require("custom.servidores.seguranca.registro")
 local Pasta = require("custom.servidores.compartilhar.servidor_pasta")
 local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+local Pinggy = require("custom.servidores.compartilhar.pinggy")
 local PortaTemp = require("custom.servidores.seguranca.porta_temporaria")
 local notify = ui.notifier("Compartilhar")
 
@@ -93,22 +95,37 @@ local function expose(opts)
   if opts.audience == "internet" then
     notify("Criando o link temporário (uns 5 a 10 segundos)...")
     local proc
-    proc = Cloudflare.quick_tunnel(opts.port, function(url, err)
+    local function kill()
+      pcall(function()
+        proc:kill(15)
+      end)
+    end
+    local function on_url(url, err)
       if not url then
         pcall(opts.close)
-        pcall(function()
-          proc:kill(15)
-        end)
+        kill()
         return notify("Não consegui criar o link: " .. tostring(err), vim.log.levels.ERROR)
       end
       local inner = opts.close
       opts.close = function()
-        pcall(function()
-          proc:kill(15)
-        end)
+        kill()
         pcall(inner)
       end
       register(url .. (opts.suffix or ""))
+    end
+    proc = Cloudflare.quick_tunnel(opts.port, function(url, err)
+      if url or err ~= Cloudflare.BLOCKED then
+        return on_url(url, err)
+      end
+      -- porta 7844 fechada nesta rede: tenta o link reserva pela 443 (máx. 1 h)
+      kill()
+      if not opts.ttl or opts.ttl > Pinggy.MAX then
+        opts.ttl = Pinggy.MAX
+      end
+      notify("A Cloudflare está bloqueada nesta rede: usando o link reserva pela porta 443 (pinggy.io, máx. 1 h)...")
+      proc = Pinggy.tunnel(opts.port, "http", function(u, e)
+        on_url(u, e and (e .. "\n\n" .. Cloudflare.BLOCKED))
+      end, opts.host)
     end, opts.host)
   else
     -- ufw ligado: a porta só abre para a rede local enquanto durar
