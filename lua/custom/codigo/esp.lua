@@ -128,13 +128,16 @@ end
 ---------------------------------------------------------------
 --- troca o caminho dos buffers de `old` para `new` e reabre (o clangd sobe na raiz nova)
 function M.move_buffers(old, new)
+  -- no Windows o nome do buffer vem com "\" e a raiz com "/": compara normalizado
+  local norm = vim.fs.normalize
+  old, new = norm(old), norm(new)
   for _, client in ipairs(vim.lsp.get_clients({ name = "clangd" })) do
-    if client.root_dir == old then
+    if client.root_dir and norm(client.root_dir) == old then
       client:stop()
     end
   end
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    local name = vim.api.nvim_buf_get_name(b)
+    local name = norm(vim.api.nvim_buf_get_name(b))
     if name == old or vim.startswith(name, old .. "/") then
       vim.api.nvim_buf_set_name(b, new .. name:sub(#old + 1))
       if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].buftype == "" then
@@ -144,7 +147,7 @@ function M.move_buffers(old, new)
       end
     end
   end
-  local cwd = vim.fn.getcwd()
+  local cwd = norm(vim.fn.getcwd())
   if cwd == old or vim.startswith(cwd, old .. "/") then
     vim.cmd.cd(vim.fn.fnameescape(new .. cwd:sub(#old + 1)))
   end

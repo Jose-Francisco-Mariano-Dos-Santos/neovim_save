@@ -158,6 +158,14 @@ function M.lines(ctx, width)
   width = width or M.width
   local lines, hl = {}, {}
   local function add(l, group)
+    -- nada passa da caixa (mesma margem de 2 dos dois lados)
+    if vim.fn.strdisplaywidth(l) > width - 2 then
+      local n = vim.fn.strchars(l)
+      while n > 0 and vim.fn.strdisplaywidth(vim.fn.strcharpart(l, 0, n)) > width - 3 do
+        n = n - 1
+      end
+      l = vim.fn.strcharpart(l, 0, n) .. "…"
+    end
     lines[#lines + 1] = l
     if group then
       hl[#hl + 1] = { #lines - 1, group }
@@ -183,8 +191,19 @@ function M.lines(ctx, width)
   for _, row in ipairs(rows) do
     label_w = math.max(label_w, vim.fn.strdisplaywidth(row[1]))
   end
+  -- valor longo (pasta num tmp do macOS/Windows) é cortado pela esquerda: "…/projeto/app"
+  local avail = width - 4 - label_w - 3
   for _, row in ipairs(rows) do
-    add("  " .. row[1] .. string.rep(" ", label_w - vim.fn.strdisplaywidth(row[1]) + 3) .. row[2])
+    local value = row[2]
+    if vim.fn.strdisplaywidth(value) > avail then
+      local n = vim.fn.strchars(value)
+      local start = 0
+      while start < n and vim.fn.strdisplaywidth(vim.fn.strcharpart(value, start)) > avail - 1 do
+        start = start + 1
+      end
+      value = "…" .. vim.fn.strcharpart(value, start)
+    end
+    add("  " .. row[1] .. string.rep(" ", label_w - vim.fn.strdisplaywidth(row[1]) + 3) .. value)
   end
   add("  " .. string.rep("─", width - 4), "Comment")
   local acts = M.actions(ctx)

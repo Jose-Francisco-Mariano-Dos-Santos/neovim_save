@@ -271,6 +271,13 @@ do
     return lines
   end
   local lines = fits("Maven")
+  -- pasta comprida (tmp do macOS/Windows): corta pela esquerda e mantém o fim
+  local long = P.lines({ project = R.projects[1], root = "/" .. string.rep("pasta-longa/", 12) .. "fim-do-projeto", file = "", ft = "" }, P.width)
+  local pasta = vim.tbl_filter(function(l)
+    return l:find("Pasta")
+  end, long)[1]
+  ok(pasta and pasta:find("…", 1, true) and pasta:find("fim%-do%-projeto$") and vim.fn.strdisplaywidth(pasta) <= P.width - 2,
+    "pasta comprida: '…/fim-do-projeto' dentro da caixa", pasta)
   ok(lines[1]:find("Maven") and table.concat(lines, "\n"):find("com.ex.App", 1, true), "painel mostra Maven e a classe", table.concat(lines, "\n"))
   local keys = vim.tbl_map(function(a)
     return a[1]

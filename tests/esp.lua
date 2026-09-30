@@ -41,8 +41,15 @@ local root = E.root()
 assert(root)
 os.rename(root, vim.fs.dirname(root) .. "/novo")
 E.move_buffers(root, vim.fs.dirname(root) .. "/novo")
-ok(vim.api.nvim_buf_get_name(0):find("/novo/src/main.cpp$"), "buffer aponta para a pasta nova", vim.api.nvim_buf_get_name(0))
-ok(vim.fn.getcwd():find("/novo$"), ":cd foi para a pasta nova", vim.fn.getcwd())
+-- normalizado: no Windows os caminhos vêm com "\"
+ok(vim.fs.normalize(vim.api.nvim_buf_get_name(0)):find("/novo/src/main.cpp$"), "buffer aponta para a pasta nova", vim.api.nvim_buf_get_name(0))
+ok(vim.fs.normalize(vim.fn.getcwd()):find("/novo$"), ":cd foi para a pasta nova", vim.fn.getcwd())
+-- Windows: buffer com "\" e raiz com "/" também são trocados (antes não batiam)
+if H.O.is_win then
+  local nb = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
+  E.move_buffers(vim.fs.dirname(root) .. "/novo", vim.fs.dirname(root) .. "/novo2")
+  ok(vim.fs.normalize(vim.api.nvim_buf_get_name(0)):find("/novo2/src/main.cpp$"), "Windows: separadores diferentes", nb)
+end
 
 section("ESP32: novo recusa pasta existente")
 vim.cmd.cd(vim.fn.fnameescape(base)) -- o projeto novo é criado no cwd
