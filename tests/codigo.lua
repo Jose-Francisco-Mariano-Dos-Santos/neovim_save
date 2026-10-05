@@ -299,6 +299,81 @@ do
   vim.cmd("silent! %bwipeout!")
 end
 
+section("Aprender (:Aprender / <leader>aL): pasta do curso")
+do
+  local A = require("custom.codigo.aprender")
+  ok(A.slug("C++") == "cpp" and A.slug("C#") == "csharp" and A.slug(" Spring Boot ") == "spring-boot"
+    and A.slug("Programação em Áudio") == "programacao-em-audio", "nomes de pasta", A.slug("Programação em Áudio"))
+  ok(A.desktop() ~= "" and A.base():find("/aprender$"), "área de trabalho do sistema + /aprender", A.base())
+  local base = H.tmp .. "/aprender teste"
+  local dir = A.prepare("C++", base)
+  ok(dir == base .. "/cpp" and uv.fs_stat(dir .. "/aulas") and uv.fs_stat(dir .. "/exercicios"), "cria a pasta do curso", dir)
+  local claude = table.concat(vim.fn.readfile(dir .. "/CLAUDE.md"), "\n")
+  ok(claude:find("^# Professor de C%+%+") and claude:find("diagnóstico") and claude:find("sem as respostas")
+    and not claude:find("{{assunto}}", 1, true), "CLAUDE.md com as regras do professor para C++")
+  local okj, settings = pcall(vim.json.decode, table.concat(vim.fn.readfile(dir .. "/.claude/settings.json"), "\n"))
+  ok(okj and vim.tbl_contains(settings.permissions.allow, "Edit(./**)"), "permissão de escrever só na pasta do curso", vim.inspect(settings))
+  -- não sobrescreve o que o aluno (ou o professor) já mudou
+  vim.fn.writefile({ "# Professor de C++", "minha regra" }, dir .. "/CLAUDE.md")
+  A.prepare("C++", base)
+  ok(vim.fn.readfile(dir .. "/CLAUDE.md")[2] == "minha regra", "abrir de novo não apaga o CLAUDE.md editado")
+  -- o que abre em cima: sem aula → CLAUDE.md; com plano → PLANO.md; com aulas → a mais recente
+  ok(A.current_file(dir) == dir .. "/CLAUDE.md", "curso novo abre o CLAUDE.md")
+  ok(A.first_prompt(dir):find("diagnóstico"), "curso novo começa pelo diagnóstico")
+  vim.fn.writefile({ "# Plano" }, dir .. "/PLANO.md")
+  ok(A.current_file(dir) == dir .. "/PLANO.md" and A.first_prompt(dir):find("PROGRESSO"), "com plano: abre o plano e retoma")
+  vim.fn.writefile({ "# 1" }, dir .. "/aulas/01-binario.md")
+  vim.fn.writefile({ "# 2" }, dir .. "/aulas/02-cpu.md")
+  ok(A.current_file(dir) == dir .. "/aulas/02-cpu.md", "com aulas: abre a mais recente")
+  vim.fn.writefile({ "# 99" }, dir .. "/aulas/99-quase.md")
+  vim.fn.writefile({ "# 100" }, dir .. "/aulas/100-depois.md")
+  ok(A.current_file(dir) == dir .. "/aulas/100-depois.md", "aula 100 vem depois da 99", A.current_file(dir))
+
+  -- nome que não vira pasta: nada é criado (antes gravava CLAUDE.md solto em aprender/)
+  local vazio = H.tmp .. "/aprender vazio"
+  ok(A.prepare("...", vazio) == nil and A.prepare("日本語", vazio) == nil and not uv.fs_stat(vazio .. "/CLAUDE.md")
+    and not uv.fs_stat(vazio .. "/aulas"), "nome sem letra nem número não cria nada")
+  local avisos = H.user({}, function()
+    A.start("...")
+  end)
+  ok(#avisos.msgs == 1 and avisos.said("nome de pasta"), "…e :Aprender avisa o que fazer", avisos.all())
+
+  -- retomar vai pela pasta, mesmo com o título do CLAUDE.md editado
+  local base2 = H.tmp .. "/aprender titulo"
+  local d2 = A.prepare("C++", base2)
+  vim.fn.writefile({ "# Professor de C++ moderno", "regra minha" }, d2 .. "/CLAUDE.md")
+  local achou = A.find("C++ moderno", base2)
+  ok(achou and achou.dir == d2 and A.find("cpp", base2).dir == d2 and A.find("C++", base2).dir == d2,
+    "acha o curso pelo título editado, pela pasta e pelo nome original", vim.inspect(achou))
+  ok(A.find("Java", base2) == nil, "assunto que não existe não é confundido com outro")
+  ok(A.prepare(achou.title, base2, achou.dir) == d2 and not uv.fs_stat(base2 .. "/cpp-moderno"),
+    "retomar com o título editado não cria uma segunda pasta")
+
+  -- regras novas na config chegam aos cursos antigos, sem apagar nada sem perguntar
+  local base3 = H.tmp .. "/aprender regras"
+  local d3 = A.prepare("Go", base3)
+  ok(A.rules_state(d3) == "igual", "curso recém-criado: regras iguais às da config")
+  local antigas = A.protocol
+  A.protocol = antigas .. "\n## Regra nova\n- vale para {{assunto}}\n"
+  ok(A.rules_state(d3) == "antigo", "regras mudaram e o CLAUDE.md nunca foi editado", A.rules_state(d3))
+  A.rules_keep(d3)
+  ok(A.rules_state(d3) == "mantido" and not table.concat(vim.fn.readfile(d3 .. "/CLAUDE.md"), "\n"):find("Regra nova"),
+    "manter: o arquivo fica como está e não pergunta de novo")
+  A.protocol = antigas .. "\n## Outra regra\n"
+  vim.fn.writefile({ "# Professor de Go", "regra minha" }, d3 .. "/CLAUDE.md")
+  ok(A.rules_state(d3) == "editado", "regras mudaram de novo e o CLAUDE.md foi editado à mão", A.rules_state(d3))
+  A.rules_update(d3)
+  local novo = table.concat(vim.fn.readfile(d3 .. "/CLAUDE.md"), "\n")
+  ok(novo:find("^# Professor de Go") and novo:find("Outra regra") and A.rules_state(d3) == "igual",
+    "atualizar: CLAUDE.md com as regras novas, para o mesmo assunto")
+  ok(vim.fn.readfile(d3 .. "/CLAUDE.md.bak")[2] == "regra minha", "…e o anterior fica em CLAUDE.md.bak")
+  -- curso de antes desta checagem (sem a cópia das regras): trata como editado, nunca troca calado
+  vim.fn.delete(d3 .. "/.claude/regras-da-config.md")
+  vim.fn.writefile({ "# Professor de Go", "regras de uma versão antiga" }, d3 .. "/CLAUDE.md")
+  ok(A.rules_state(d3) == "editado", "curso antigo sem registro das regras: pergunta com o padrão em manter")
+  A.protocol = antigas
+end
+
 section("Windows e macOS simulados (rodam em qualquer sistema)")
 do
   local R = require("custom.codigo.runner")

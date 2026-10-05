@@ -156,6 +156,17 @@ cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snipp
 
 cmd("DevCheck", call("custom.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
 cmd("Projeto", call("custom.codigo.painel", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
+cmd("Aprender", function(o)
+  require("custom.codigo.aprender").open(o.args)
+end, {
+  nargs = "?",
+  complete = function()
+    return vim.tbl_map(function(s)
+      return s.title
+    end, require("custom.codigo.aprender").subjects())
+  end,
+  desc = "Curso de um assunto do zero, com o Claude como professor (<leader>aL)",
+})
 cmd("Requests", call("custom.web.requests", "open"), { desc = "Coleção de requisições HTTP" })
 cmd("RequestsFromRoutes", call("custom.web.requests", "generate"), { desc = "Gerar requisições das rotas" })
 

@@ -26,7 +26,7 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 10. [Web: live server, debug no navegador, Tailwind — `<leader>W`](#10-web--leaderw)
 11. [Requisições HTTP — `<leader>R`](#11-requisições-http--leaderr)
 12. [Refatoração — `<leader>cx`](#12-refatoração--leadercx)
-13. [IA: Claude Code — `<leader>a`](#13-ia-claude-code--leadera)
+13. [IA: Claude Code — `<leader>a`](#13-ia-claude-code--leadera) · [aprender um assunto do zero](#131-aprender-um-assunto-do-zero--leaderal--aprender)
 14. [Templates de arquivo e de projeto — `<leader>T`](#14-templates--leadert)
 15. [Snippets](#15-snippets)
 16. [Úteis — `<leader>U`](#16-úteis--leaderu)
@@ -590,6 +590,36 @@ Integra o Claude Code (terminal) ao Neovim: o Claude vê o arquivo, a seleção 
 | `<leader>aq` | Fechar diffs pendentes |
 
 Se o Claude não estiver aberto, ele abre sozinho, espera conectar e então envia.
+
+### 13.1 Aprender um assunto do zero — `<leader>aL` / `:Aprender`
+Arquivo: `lua/custom/codigo/aprender.lua`. Um **curso completo** com o Claude como professor: você diz o assunto (C++, Java, Docker, OpenGL, redes…) e ele ensina desde as bases até o estado da arte, em ordem de dependência. Exemplo com C++: como o computador funciona e o binário, depois compilador e árvore de sintaxe, tipos, operadores, memória, pré-processador, orientação a objetos, estruturas de dados, C++ moderno, arquivos, threads e otimização lendo o assembly.
+
+- **`:Aprender C++`** (ou `<leader>aL`, que lista os cursos começados e oferece um novo) abre o curso numa **aba própria**, com a aula em cima e o professor embaixo.
+- **Primeira sessão:** um diagnóstico do que você já sabe, depois o `PLANO.md`. O plano começa do zero e **não pula nenhum tópico**; o diagnóstico muda a profundidade e o nível dos exercícios.
+- **Aulas longas e densas**, uma por arquivo, sempre com a mesma estrutura:
+  - por que o conceito existe;
+  - o conceito completo;
+  - o que a máquina faz por dentro, com algo que você observa (assembly, endereços, bytes);
+  - exemplos que compilam;
+  - erros comuns, com a mensagem de erro real;
+  - exercícios **sem resposta** e perguntas de fixação;
+  - referências primárias (padrão da linguagem, documentação oficial).
+- **O professor não faz os exercícios por você:** dá dicas em níveis e corrige quando você pede (`corrigir 3`). Os exemplos rodam com o painel do projeto (`<leader>r`).
+- **Dá para parar e voltar dias depois:** tudo fica em arquivos, e a sessão seguinte lê o `PROGRESSO.md` e continua de onde parou.
+
+Cada assunto fica em `<Área de trabalho>/aprender/<assunto>/` (no macOS e no Windows, `~/Desktop/aprender/`):
+
+| Arquivo | Para quê |
+|---|---|
+| `CLAUDE.md` | regras do professor (o Claude Code lê sozinho a cada sessão; pode editar para mudar o estilo). Quando as regras desta config mudam, o curso pergunta ao abrir se quer **atualizar** (o anterior fica em `CLAUDE.md.bak`) ou **manter o seu**; quem mantém só é perguntado de novo na próxima mudança |
+| `PLANO.md` / `PROGRESSO.md` / `diagnostico.md` | plano com checkboxes · onde parou e dificuldades · respostas do diagnóstico |
+| `aulas/NN-tema.md` | as aulas (a de número mais alto abre em cima) |
+| `exercicios/NN-tema/` | exemplos e exercícios de cada aula, e a correção (`CORRECAO.md`) |
+| `.claude/settings.json` | deixa o professor escrever aulas **só nesta pasta** sem pedir licença; comandos (compilar, rodar) continuam pedindo |
+
+Na conversa você pode digitar: `próxima aula`, `corrigir N`, `explica de novo X`, `mais exercícios`, `prova do módulo`, `onde parei?`, `refazer o plano`. Só existe uma conversa com o Claude aberta por vez; se houver outra, ele pergunta antes de fechá-la (responder não também não cria a pasta do assunto novo).
+
+O curso é achado pelo título, pelo nome da pasta ou pelo nome original (`:Aprender cpp` e `:Aprender C++` abrem o mesmo), então editar o título no `CLAUDE.md` não cria um curso duplicado. Um nome sem letra nem número (`...`) é recusado com um aviso.
 
 ---
 
@@ -1434,6 +1464,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>Ro` `Ra` | coleção .http · gerar das rotas |
 | **IA** | |
 | `<leader>ae` `aR` `aT` `aD` `ax` `ap` `am` `aq` | explicar · revisar · testes · documentar · corrigir · pedido · modelo · fechar diffs |
+| `<leader>aL` | aprender um assunto do zero (curso com o Claude como professor) |
 | **Templates / Snippets / Úteis** | |
 | `<leader>Tn` `Ta` `Te` `To` | novo · aplicar · exportar · pasta |
 | `<leader>Ts` `Tl` `TS` | novo snippet · listar · pasta |
@@ -1453,6 +1484,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:SnippetNew`, `:Snippets`
 - `:DevCheck`
 - `:Projeto` (o mesmo painel do `<leader>r`)
+- `:Aprender [assunto]` (curso do zero, `<leader>aL`)
 - `:Esp [novo|renomear|build|upload|monitor|up|portas|placas|clangd]`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`

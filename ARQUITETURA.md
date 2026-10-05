@@ -21,6 +21,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
 | ESP32 / PlatformIO (`<leader>E`, `:Esp`): lógica no script `~/.local/bin/esp`, o módulo só pergunta e abre o terminal | `lua/custom/codigo/esp.lua` |
 | Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
+| Curso do zero com o Claude como professor (`<leader>aL`, `:Aprender`): as regras do professor estão em `M.protocol` e viram o `CLAUDE.md` da pasta do assunto (`<Área de trabalho>/aprender/<assunto>/`); o estado do curso mora nos arquivos (PLANO/PROGRESSO), nunca na conversa. Retomar vai pela **pasta** (`M.find`), não pelo título. `.claude/regras-da-config.md` guarda as últimas regras que o curso recebeu ou recusou: é com ela que `M.rules_state` decide se pergunta antes de trocar o `CLAUDE.md` (o anterior vai para `CLAUDE.md.bak`). Abre o terminal pelo `claudecode.terminal.open` (cwd = pasta, embaixo) | `lua/custom/codigo/aprender.lua` |
 | Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose) |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |

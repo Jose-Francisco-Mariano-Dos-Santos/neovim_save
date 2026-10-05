@@ -19,6 +19,13 @@ return {
       { "<leader>ax", ai("fix"), mode = { "n", "x" }, desc = "Corrigir Erros (linha/seleção)" },
       { "<leader>ap", ai("prompt"), mode = { "n", "x" }, desc = "Pedir Algo (com o trecho)" },
       { "<leader>am", "<cmd>ClaudeCodeSelectModel<cr>", desc = "Escolher Modelo" },
+      {
+        "<leader>aL",
+        function()
+          require("custom.codigo.aprender").open()
+        end,
+        desc = "Aprender (curso do zero, com professor)",
+      },
       { "<leader>aq", "<cmd>ClaudeCodeCloseAllDiffs<cr>", desc = "Fechar Diffs Pendentes" },
       -- no explorer do snacks: adicionar o arquivo/seleção ao contexto
       { "<leader>as", "<cmd>ClaudeCodeTreeAdd<cr>", ft = "snacks_picker_list", desc = "Adicionar Arquivo(s)" },
