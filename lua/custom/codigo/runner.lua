@@ -231,7 +231,7 @@ M.projects = {
     -- antes do cmake: projeto ESP-IDF tem CMakeLists.txt na mesma pasta do platformio.ini
     name = "platformio",
     markers = { "platformio.ini" },
-    -- ESP32: o módulo esp.lua (script ~/.local/bin/esp) grava, compila e abre o monitor
+    -- placas: o módulo esp.lua (script bin/esp) grava, compila e abre o monitor
     run = function()
       return ":lua require('custom.codigo.esp').up()"
     end,
@@ -239,10 +239,21 @@ M.projects = {
       return ":lua require('custom.codigo.esp').build()"
     end,
     test = function()
-      return "pio test"
+      return ":lua require('custom.codigo.esp').teste()"
     end,
     tasks = function()
-      return { "pio run", "pio run -t upload", "pio device monitor", "pio test", "pio run -t clean", "pio run -t compiledb" }
+      return {
+        "pio run",
+        "pio run -t upload",
+        "pio device monitor",
+        "pio test",
+        "pio run -t clean",
+        "pio run -t size",
+        "pio run -t uploadfs",
+        "pio run -t erase",
+        "pio run -t compiledb",
+        "pio pkg update",
+      }
     end,
   },
   {

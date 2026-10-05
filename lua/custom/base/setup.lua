@@ -174,13 +174,25 @@ cmd("Esp", function(o)
   require("custom.codigo.esp").command(o)
 end, {
   nargs = "*",
-  complete = function(_, line)
-    if #vim.split(line, "%s+", { trimempty = true }) <= 2 then
-      return require("custom.codigo.esp").subcommands
+  complete = function(lead, line)
+    local Esp = require("custom.codigo.esp")
+    local words = vim.split(line, "%s+", { trimempty = true })
+    local n = #words - (lead ~= "" and 1 or 0) -- palavras já completas (com o :Esp)
+    local list = {}
+    if n == 1 then
+      list = Esp.subcommands
+    elseif n == 2 and words[2] == "lib" then
+      list = Esp.lib_actions
+    elseif (n == 2 and words[2] == "placa") or (n == 3 and words[2] == "novo") then
+      list = vim.tbl_map(function(b)
+        return b[1]
+      end, Esp.boards)
     end
-    return {}
+    return vim.tbl_filter(function(v)
+      return vim.startswith(v, lead)
+    end, list)
   end,
-  desc = "ESP32: novo, renomear, build, upload, monitor, up, portas, placas, clangd",
+  desc = "Placas (ESP32, Arduino…): novo, importar, build, upload, monitor, up, lib, placa, portas…",
 })
 
 cmd("LiveServer", call("custom.web.liveserver", "toggle"), { desc = "Live Server liga/desliga" })

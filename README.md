@@ -20,7 +20,7 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 4. [Plugins desligados e seus substitutos](#4-plugins-desligados-e-seus-substitutos)
 5. [Linguagens: o que liga sozinho](#5-linguagens-o-que-liga-sozinho)
 6. [Executar, compilar e testar: painel do projeto — `<leader>r`](#6-executar-compilar-e-testar--leaderr)
-7. [C e C++](#7-c-e-c) · [ESP32 (PlatformIO) — `<leader>E`](#71-esp32-platformio--leadere)
+7. [C e C++](#7-c-e-c) · [Placas: ESP32, Arduino… (PlatformIO) — `<leader>E`](#71-placas-esp32-arduino-platformio--leadere)
 8. [CMake sem plugin — `<leader>m`](#8-cmake-sem-plugin--leaderm)
 9. [Java e Spring — `<leader>j`](#9-java-e-spring--leaderj)
 10. [Web: live server, debug no navegador, Tailwind — `<leader>W`](#10-web--leaderw)
@@ -181,7 +181,7 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 | Maven e Gradle (erros na quickfix, argumentos, entrada) | ✔ | ✔ | ✔ |
 | Sanitizers C/C++ (`<leader>rx`/`rX`) | ✔ gcc/clang | ✔ clang (libc++) | ◐ MinGW não tem ASan/TSan: roda com as checagens da STL e avisa; ASan com clang/MSVC |
 | CMake (`<leader>m`), kits e presets | ✔ | ✔ | ✔ o alvo roda como `build\app.exe`; o `compile_commands.json` da raiz é **cópia** (link simbólico exige admin) |
-| ESP32 / PlatformIO (`<leader>E`) | ✔ | ✔ | ◐ o script `esp` é bash: precisa do Git Bash ou WSL |
+| Placas: ESP32, Arduino… / PlatformIO (`<leader>E`) | ✔ | ✔ bash 3.2 e `sed` do sistema | ◐ o script `esp` é bash: roda pelo bash do **Git para Windows**, que o Neovim acha sozinho (o `bash.exe` do WSL não serve); portas `COM` pelo `pio` |
 | Live Server, debug no navegador | ✔ | ✔ acha o Chrome/Firefox em /Applications | ✔ acha em Arquivos de Programas |
 | Úteis: zip/unzip | ✔ zip/unzip | ✔ | ✔ pelo `tar` do Windows |
 | Portas abertas, rede, Painel, Segurança | ✔ `ss` | ✔ `lsof` | ✔ `netstat`/`tasklist` |
@@ -243,7 +243,7 @@ Arquivos: `lua/plugins/ui.lua` e `lua/custom/interface/wk_labels.lua`.
 | `<leader>c` | Código | `<leader>r` | Painel do projeto (executar/compilar) |
 | `<leader>cx` | Refatorar | `<leader>R` | HTTP (Rest) |
 | `<leader>d` | Depurar | `<leader>s` | Pesquisar |
-| `<leader>E` | ESP32 (PlatformIO) | | |
+| `<leader>E` | Placas: ESP32, Arduino… (PlatformIO) | | |
 | `<leader>f` | Arquivos | `<leader>t` | Testes |
 | `<leader>g` | Git | `<leader>T` | Templates/Snippets |
 | `<leader>j` | Java (só em .java) | `<leader>u` | Interface (toggles) |
@@ -404,22 +404,39 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 
 **Snippets de programação competitiva:** `cpmain`, `fastio`, `cpvec`, `cpbfs`, `cpdfs`, `cpgraph`, `forr` ([seção 15](#15-snippets)).
 
-### 7.1 ESP32 (PlatformIO) — `<leader>E`
-Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o script `~/.local/bin/esp` (a lógica; também funciona direto no terminal). Precisa do PlatformIO CLI (`pipx install platformio`). Também: `:Esp <subcomando>`.
+### 7.1 Placas: ESP32, Arduino… (PlatformIO) — `<leader>E`
+Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o script `bin/esp` desta config (a lógica; `~/.local/bin/esp` é um link para ele, então também funciona direto no terminal: `esp ajuda`). Também: `:Esp <subcomando>`.
+
+**Dependências** (o `:DevCheck` confere e instala, grupo "Placas"): PlatformIO CLI (Linux: ambiente próprio em `~/.local/platformio`, sem sudo; macOS: `brew install platformio`; Windows: `python -m pip install --user platformio`), Python, e por sistema: no Linux o grupo `dialout` (`uucp` no Arch) para abrir a porta serial; no Windows o Git (traz o bash).
+
+**Placas:** ao criar o projeto a placa é escolhida numa lista — ESP32 (DevKit, S3, C3, CAM), ESP8266 (NodeMCU, D1 mini, ESP-01), Arduino (Uno, Nano, Mega, Leonardo, Micro, Pro Mini, Due), Raspberry Pi Pico / Pico W, STM32 (Blue Pill, Nucleo) e Teensy 4.x. "Outra…" aceita qualquer placa do PlatformIO que tenha o framework Arduino (`:Esp placas stm32` procura o nome). O `platformio.ini`, o `main.cpp` e o `.clangd` saem certos para cada família; na primeira vez o PlatformIO baixa o compilador da placa.
 
 | Atalho | `:Esp` | O que faz |
 |---|---|---|
-| `<leader>En` | `novo` | Novo projeto (placa padrão `esp32dev`) na pasta atual |
+| `<leader>En` | `novo [nome] [placa]` | Novo projeto na pasta atual (placa escolhida na lista; padrão `esp32dev`) |
+| `<leader>Ei` | `importar [sketch.ino] [placa]` | Sketch da Arduino IDE vira projeto: põe o `#include <Arduino.h>`, leva os outros arquivos do sketch e a pasta `data/` |
 | `<leader>EN` | `renomear` | Renomear o projeto: leva junto os buffers abertos e o `:cd` |
 | `<leader>Eb` | `build` | Compilar |
 | `<leader>Eu` | `upload` | Gravar na placa |
 | `<leader>Em` | `monitor` | Monitor serial |
 | `<leader>Eg` | `up` | Gravar e abrir o monitor |
-| `<leader>Ep` | `portas` | Portas seriais (a placa não aparece? começa por aqui) |
-| `<leader>EP` | `placas` | Placas suportadas |
+| `<leader>Ee` | `ambiente [nome]` | Projeto com várias placas (`[env:...]`): qual compilar e gravar |
+| `<leader>Ea` | `placa [id]` | Acrescentar outra placa ao projeto (o mesmo código em duas placas) |
+| `<leader>Eo` | `porta [porta\|auto]` | Fixar a porta serial do projeto (duas placas ligadas ao mesmo tempo) |
+| `<leader>El` | `lib [buscar\|instalar\|remover\|listar]` | Bibliotecas: busca no registro, instala (grava no `lib_deps`) e remove |
+| `<leader>Ef` | `fs` | Gravar a pasta `data/` na placa (LittleFS/SPIFFS) |
+| `<leader>Es` | `tamanho` | Quanto de flash e RAM o programa ocupa |
+| `<leader>Et` | `teste` | Testes da pasta `test/` |
+| `<leader>Ex` | `limpar` | Apagar o que foi compilado |
+| `<leader>EX` | `apagar` | Apagar **toda** a flash da placa (pergunta antes; "Não" vem primeiro) |
+| `<leader>EU` | `atualizar` | Atualizar plataforma e bibliotecas do projeto |
+| `<leader>Ep` | `portas` | Portas seriais e qual placa está em cada uma (a placa não aparece? começa por aqui) |
+| `<leader>EP` | `placas [filtro]` | Placas mais usadas; com filtro, todas as do PlatformIO |
 | `<leader>Ec` | `clangd` | Gerar o `compile_commands.json` para o clangd |
 
-O painel do projeto (`<leader>r`) também reconhece o `platformio.ini`: `r` grava e abre o monitor, `b` compila, `s` lista as tarefas do `pio`. O clangd acha os headers do compilador do ESP32 (xtensa/riscv) pelo `--query-driver`.
+A placa (`<leader>Ee`) e a porta (`<leader>Eo`) escolhidas ficam guardadas por projeto e valem para compilar, gravar, monitor, arquivos, tamanho e testes. No terminal: `esp up -e uno --porta /dev/ttyUSB0`.
+
+O painel do projeto (`<leader>r`) também reconhece o `platformio.ini`: `r` grava e abre o monitor, `b` compila, `t` testa, `s` lista as tarefas do `pio`. O clangd acha os headers do compilador de cada placa (xtensa, riscv, avr, arm) pelo `--query-driver`.
 
 ---
 
@@ -1410,7 +1427,7 @@ O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções 
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
 │   ├── plugins/                 QUAIS plugins e QUAIS atalhos (um arquivo por área)
 │   │   ├── ui.lua  editor.lua  disable.lua  noice.lua  refactor.lua  ai.lua
-│   │   ├── codigo.lua           <leader>r (painel), GoogleTest, clangd   cmake.lua   CMake   esp.lua   ESP32
+│   │   ├── codigo.lua           <leader>r (painel), GoogleTest, clangd   cmake.lua   CMake   esp.lua   Placas
 │   │   ├── java.lua             Java/Spring                        cloud.lua   Kubernetes/Docker
 │   │   ├── servidores.lua       <leader>k*                         web.lua     live server, emmet, HTTP
 │   │   └── projetos.lua         templates, snippets, úteis
@@ -1451,8 +1468,10 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | **CMake** | |
 | `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
 | `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |
-| **ESP32** | |
-| `<leader>En` `EN` `Eb` `Eu` `Em` `Eg` `Ep` `EP` `Ec` | novo · renomear · compilar · gravar · monitor · gravar+monitor · portas · placas · clangd |
+| **Placas (ESP32, Arduino…)** | |
+| `<leader>En` `Ei` `EN` `Eb` `Eu` `Em` `Eg` | novo · importar `.ino` · renomear · compilar · gravar · monitor · gravar+monitor |
+| `<leader>Ee` `Ea` `Eo` `El` `Ef` `Es` `Et` | placa do projeto · acrescentar placa · porta · bibliotecas · gravar `data/` · tamanho · testes |
+| `<leader>Ex` `EX` `EU` `Ep` `EP` `Ec` | limpar · apagar flash · atualizar · portas · placas · clangd |
 | **Código** | |
 | `<leader>ci` `ch` `cH` `cT` `cI` `cX` `cM` | C++: implementar · .h/.cpp · split · tipos · info · AST · memória |
 | `<leader>cx` + `f F v i I s p e l c` | refatorar (ver [seção 12](#12-refatoração--leadercx)) |
@@ -1485,7 +1504,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 - `:DevCheck`
 - `:Projeto` (o mesmo painel do `<leader>r`)
 - `:Aprender [assunto]` (curso do zero, `<leader>aL`)
-- `:Esp [novo|renomear|build|upload|monitor|up|portas|placas|clangd]`
+- `:Esp [novo|importar|renomear|build|upload|monitor|up|ambiente|placa|porta|lib|fs|tamanho|teste|limpar|apagar|atualizar|portas|placas|clangd]`
 - `:Requests`, `:RequestsFromRoutes`
 - `:LiveServer`, `:LiveServerOpen`
 - `:Servers [painel|portas|rede|remoto|checks|tuneis|servicos|docker|firewall|preparar|deploy|stack|vps|monitor|editar|exportar|importar|ocultos|seguranca|compartilhar|ssh-local|chaves]`
@@ -1522,7 +1541,7 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Geração:** templates de projeto, stack de containers (compose + Caddy), compilar e rodar um `.c`, configurar com `cmake` o projeto do template.
 - **Painel do projeto e compilação:** erros de gcc/clang, linker, CMake, Maven, Kotlin e Go viram itens da quickfix com arquivo e linha (erro repetido conta uma vez); terminal único; Maven acha a classe com `main()` e apaga `.class` com erro do jdtls; argumentos e entrada no jeito de cada ferramenta; nenhuma linha do painel passa da caixa; toda letra dos atalhos antigos `<leader>r*` existe no painel.
 - **Windows e macOS simulados** (rodam nos três sistemas, trocando `O.is_win`): `mvn.cmd`/`mvnw.cmd` via `cmd.exe /c`, alvo do CMake como `build\app.exe`, cópia do `compile_commands.json` no lugar do link, caminho `file:///C:/…` do Kotlin, e o `/var` → `/private/var` do macOS (mesmo projeto por link não conta como "movido").
-- **ESP32:** nome do projeto, raiz, e renomear saindo da pasta antes (o Windows não renomeia pasta em uso), levando buffers e `:cd` para a pasta nova.
+- **Placas (ESP32, Arduino…):** nome do projeto, raiz, e renomear saindo da pasta antes (o Windows não renomeia pasta em uso), levando buffers e `:cd` para a pasta nova. Lista de placas, placa/porta por projeto, bibliotecas e apagar a flash só com "Sim". O script `bin/esp` roda **nos três sistemas** (no Windows, pelo bash do Git) com um `pio` de mentira: cada família gera o `platformio.ini`/`.clangd` certo, importar `.ino`, e cada subcomando chama o `pio` com `-e`/porta.
 - **Servidores:** cadastro (`IP:porta`, `http://`, `usuario@`), monitor e a barra "󰒍 1 fora", remover servidor, prazos da segurança.
 - **DevCheck:** a verificação e os scripts de instalação do Homebrew e do winget.
 

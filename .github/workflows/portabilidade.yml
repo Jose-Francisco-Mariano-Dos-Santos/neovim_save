@@ -7,7 +7,7 @@ name: portabilidade
 # minutos do GitHub Actions). Dá para rodar à mão na aba Actions.
 on:
   push:
-    paths: ["lua/**", "tests/**", "templates/**", "snippets/**", "init.lua", ".github/workflows/**"]
+    paths: ["lua/**", "bin/**", "tests/**", "templates/**", "snippets/**", "init.lua", ".github/workflows/**"]
   pull_request:
   workflow_dispatch:
 

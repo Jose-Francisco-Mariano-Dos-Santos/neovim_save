@@ -11,7 +11,7 @@ local R = require("custom.codigo.runner")
 M.width = 68
 
 local kinds = {
-  platformio = { "󰻠", "ESP32 (PlatformIO)" },
+  platformio = { "󰻠", "Placa (PlatformIO)" },
   cmake = { "󱌢", "CMake" },
   maven = { "󰬷", "Maven" },
   gradle = { "󰬷", "Gradle" },

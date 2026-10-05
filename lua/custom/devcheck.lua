@@ -91,7 +91,19 @@ esac
 latest() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4; }
 ]]
 
+-- pasta desta config (este arquivo é lua/custom/devcheck.lua)
+M.config_dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))))
+
 local scripts = {
+  -- num ambiente próprio: não mexe no Python do sistema nem pede sudo
+  platformio = [[python3 -m venv "$HOME/.local/platformio"
+"$HOME/.local/platformio/bin/pip" install -q -U platformio
+for b in pio platformio; do ln -sf "$HOME/.local/platformio/bin/$b" "$B/$b"; done]],
+  esp = ('ln -sf "%s/bin/esp" "$B/esp"'):format(M.config_dir),
+  -- a porta serial (/dev/ttyUSB0) é do grupo dialout (uucp no Arch)
+  serial = [[g=$(getent group dialout >/dev/null && echo dialout || echo uucp)
+sudo usermod -aG "$g" "$USER"
+echo ">> Entrou no grupo $g: saia da sessão e entre de novo para valer"]],
   lazygit = [[v=$(latest jesseduffield/lazygit)
 curl -fsSL "https://github.com/jesseduffield/lazygit/releases/download/$v/lazygit_${v#v}_Linux_$X.tar.gz" | tar xz lazygit
 install -m755 lazygit "$B/"]],
@@ -209,6 +221,41 @@ local function has_venv()
   end
   vim.fn.system({ py, "-c", "import ensurepip, venv" })
   return vim.v.shell_error == 0 and "venv" or nil
+end
+
+--- grupo que pode abrir a porta serial da placa (Linux)
+local function serial_group()
+  local groups = " " .. vim.trim(vim.fn.system({ "id", "-nG" })) .. " "
+  for _, g in ipairs({ "dialout", "uucp" }) do
+    if groups:find(" " .. g .. " ", 1, true) then
+      return g
+    end
+  end
+end
+
+--- Windows: o bash que vem com o Git (o script bin/esp é bash). O bash.exe do
+--- System32 é o WSL e não serve. A mesma busca de lua/custom/codigo/esp.lua (M.bash).
+local function git_bash()
+  local found = {}
+  local git = vim.fn.exepath("git")
+  if git ~= "" then
+    local dir = vim.fs.dirname(vim.fs.normalize(git))
+    for _ = 1, 3 do
+      found[#found + 1] = dir .. "/bin/bash.exe"
+      dir = vim.fs.dirname(dir)
+    end
+  end
+  for _, var in ipairs({ "ProgramFiles", "ProgramFiles(x86)", "LocalAppData" }) do
+    local base = vim.env[var]
+    if base then
+      found[#found + 1] = vim.fs.normalize(base) .. (var == "LocalAppData" and "/Programs" or "") .. "/Git/bin/bash.exe"
+    end
+  end
+  for _, c in ipairs(found) do
+    if vim.fn.executable(c) == 1 then
+      return c
+    end
+  end
 end
 
 --- navegador: no macOS/Windows os apps não ficam no PATH
@@ -391,6 +438,41 @@ M.groups = {
         },
       },
       { bin = "valgrind", why = "vazamentos de memória (além dos sanitizers)", pkg = "valgrind", only = { "linux" } },
+    },
+  },
+  {
+    -- o compilador de cada placa (xtensa, avr, arm...) o PlatformIO baixa sozinho no 1º uso
+    name = "Placas: ESP32, Arduino… (<leader>E)",
+    tools = {
+      {
+        bin = { "pio", "platformio" },
+        label = "platformio",
+        why = "compilar e gravar na placa (precisa do python3-venv)",
+        script = scripts.platformio,
+        brew = "platformio",
+        manual = { windows = "python -m pip install --user platformio (e a pasta Scripts do Python no PATH)" },
+      },
+      {
+        check = git_bash,
+        label = "bash (Git)",
+        why = "o script bin/esp é bash: no Windows roda pelo bash do Git",
+        winget = "Git.Git",
+        only = { "windows" },
+      },
+      {
+        check = serial_group,
+        label = "grupo dialout",
+        why = "permissão para abrir a porta serial da placa",
+        script = scripts.serial,
+        only = { "linux" },
+      },
+      {
+        bin = "esp",
+        why = "usar o esp também no terminal (o Neovim já acha o bin/esp)",
+        script = scripts.esp,
+        manual = { mac = 'ln -sf "' .. M.config_dir .. '/bin/esp" /usr/local/bin/esp' },
+        only = { "linux", "mac" },
+      },
     },
   },
   {

@@ -1,0 +1,552 @@
+#!/usr/bin/env bash
+# esp: projetos de placas (ESP32, ESP8266, Arduino, Pico, STM32, Teensy…) pelo
+# terminal, com o PlatformIO CLI e sem interface gráfica.
+# Também usado pelo Neovim (~/.config/nvim/lua/custom/codigo/esp.lua).
+#
+#   esp novo <nome> [placa]        cria ./<nome>/ (placa padrão: esp32dev)
+#   esp importar <sketch.ino> [placa] [nome]   sketch da Arduino IDE vira projeto
+#   esp renomear <novo>            renomeia o projeto atual
+#   esp renomear <antigo> <novo>   renomeia a pasta <antigo>
+#   esp placa <id>                 acrescenta outra placa ([env]) ao projeto
+#   esp ambientes                  placas ([env]) do projeto
+#
+#   esp build | upload | monitor | up (upload + monitor)
+#   esp fs                         grava a pasta data/ na placa (LittleFS/SPIFFS)
+#   esp tamanho                    quanto de flash e RAM o programa ocupa
+#   esp teste                      testes da pasta test/
+#   esp limpar                     apaga o que foi compilado
+#   esp apagar                     apaga TODA a flash da placa
+#     -e <ambiente>   só essa placa do projeto      --porta <porta>   usa essa porta
+#
+#   esp lib buscar <termo> | instalar <nome> | remover <nome> | listar
+#   esp atualizar                  atualiza plataforma e bibliotecas do projeto
+#   esp portas                     portas seriais (e por que a placa não aparece)
+#   esp placas [filtro]            placas mais usadas; com filtro, todas (pio boards)
+#   esp clangd                     gera o compile_commands.json de novo
+set -euo pipefail
+
+# Linux, macOS (bash 3.2, sed/awk do BSD) e Windows (Git Bash)
+case "${OSTYPE:-}" in
+  msys* | cygwin*) NO_WINDOWS=1; PATH="$PATH:/usr/bin:/mingw64/bin" ;;
+  *) NO_WINDOWS="" ;;
+esac
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+
+PLACA_PADRAO="${ESP_PLACA:-esp32dev}"
+MARCA="; projeto:"
+
+# plataforma  id  nome   (a mesma lista do Neovim: M.boards em esp.lua)
+PLACAS="\
+espressif32 esp32dev ESP32 DevKit (a mais comum)
+espressif32 esp32-s3-devkitc-1 ESP32-S3 DevKitC
+espressif32 esp32-c3-devkitm-1 ESP32-C3 DevKitM
+espressif32 esp32cam ESP32-CAM
+espressif8266 nodemcuv2 NodeMCU (ESP8266)
+espressif8266 d1_mini Wemos D1 mini
+espressif8266 esp01_1m ESP-01 (1 MB)
+atmelavr uno Arduino Uno
+atmelavr nanoatmega328 Arduino Nano
+atmelavr nanoatmega328new Arduino Nano (bootloader novo)
+atmelavr megaatmega2560 Arduino Mega 2560
+atmelavr leonardo Arduino Leonardo
+atmelavr micro Arduino Micro
+atmelavr pro16MHzatmega328 Arduino Pro Mini 5V
+atmelsam due Arduino Due
+raspberrypi pico Raspberry Pi Pico
+raspberrypi rpipicow Raspberry Pi Pico W
+ststm32 bluepill_f103c8 STM32 Blue Pill
+ststm32 nucleo_f401re STM32 Nucleo F401RE
+teensy teensy40 Teensy 4.0
+teensy teensy41 Teensy 4.1"
+
+erro() { printf '\033[31merro:\033[0m %s\n' "$*" >&2; exit 1; }
+info() { printf '\033[36m==>\033[0m %s\n' "$*"; }
+aviso() { printf '\033[33maviso:\033[0m %s\n' "$*" >&2; }
+
+# python de verdade (no Windows o "python3" pode ser só o atalho da loja, que não roda nada)
+PY=""
+python_ou_erro() {
+  local c
+  if [[ -z "$PY" ]]; then
+    for c in python3 python py; do
+      if command -v "$c" >/dev/null && "$c" -c "" >/dev/null 2>&1; then PY="$c"; break; fi
+    done
+  fi
+  [[ -n "$PY" ]] || erro "Python não encontrado (o PlatformIO precisa dele). Veja :DevCheck"
+}
+
+precisa_pio() {
+  command -v pio >/dev/null || erro "PlatformIO não instalado. Rode: pipx install platformio"
+}
+
+nome_valido() {
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] ||
+    erro "nome “$1” inválido: use letras, números, _ ou - (sem espaço, sem começar com -)"
+}
+
+# sobe pastas a partir de $1 (ou $PWD) até achar o platformio.ini
+raiz() {
+  local d="${1:-$PWD}"
+  d="$(cd "$d" && pwd)"
+  while [[ "$d" != "/" ]]; do
+    [[ -f "$d/platformio.ini" ]] && { echo "$d"; return 0; }
+    d="$(dirname "$d")"
+  done
+  return 1
+}
+
+raiz_ou_erro() {
+  raiz "${1:-}" || erro "não estou dentro de um projeto (sem platformio.ini). Crie um com: esp novo <nome>"
+}
+
+# plataforma da placa $1: pela lista acima ou, fora dela, perguntando ao pio
+plataforma_de() {
+  local placa="$1" achou
+  [[ "$placa" =~ ^[A-Za-z0-9_-]+$ ]] || erro "placa “$placa” inválida. Veja os nomes com: esp placas"
+  achou="$(awk -v id="$placa" '$2 == id { print $1; exit }' <<<"$PLACAS")"
+  [[ -n "$achou" ]] && { echo "$achou"; return 0; }
+  precisa_pio
+  python_ou_erro
+  # o python só responde em ASCII ("ok plataforma" / "sem" / "semarduino a,b"): as mensagens ficam aqui
+  achou="$(pio boards --json-output "$placa" 2>/dev/null | "$PY" -c '
+import json, sys
+board = sys.argv[1]
+try:
+    found = [b for b in json.load(sys.stdin) if b.get("id") == board]
+except ValueError:
+    found = []
+if not found:
+    print("sem")
+elif "arduino" not in found[0].get("frameworks", []):
+    print("semarduino " + (",".join(found[0].get("frameworks", [])) or "nenhum"))
+else:
+    print("ok " + found[0]["platform"])
+' "$placa" | tr -d '\r' || true)"
+  case "$achou" in
+    "ok "*) echo "${achou#ok }" ;;
+    "semarduino "*) erro "a placa “$placa” não tem o framework Arduino (tem: ${achou#semarduino })" ;;
+    *) erro "placa “$placa” não existe. Procure o nome certo com: esp placas <filtro>" ;;
+  esac
+}
+
+# bloco [env:placa] do platformio.ini
+bloco_env() {
+  local placa="$1" plataforma="$2"
+  cat <<EOF
+[env:$placa]
+platform = $plataforma
+board = $placa
+framework = arduino
+monitor_speed = 115200
+EOF
+  # traduz o endereço de uma queda (Guru Meditation / Exception) em arquivo:linha
+  case "$plataforma" in
+    espressif32) echo "monitor_filters = esp32_exception_decoder" ;;
+    espressif8266) echo "monitor_filters = esp8266_exception_decoder" ;;
+  esac
+}
+
+# flags do gcc de cada placa que o clangd não entende
+arquivo_clangd() {
+  echo "CompileFlags:"
+  echo "  Remove:"
+  case "$1" in
+    espressif32 | espressif8266)
+      cat <<'EOF'
+    - -mlongcalls
+    - -mtext-section-literals
+    - -mfix-esp32-psram-cache-issue
+    - -mfix-esp32-psram-cache-strategy=*
+    - -mdisable-hardware-atomics
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fipa-pta
+    - -free
+    - -fno-shrink-wrap
+    - -march=*
+    - -mabi=*
+EOF
+      ;;
+    *)
+      cat <<'EOF'
+    - -fno-fat-lto-objects
+    - -fuse-linker-plugin
+    - -fsingle-precision-constant
+    - -fno-tree-switch-conversion
+    - -fno-move-loop-invariants
+EOF
+      ;;
+  esac
+  echo "Diagnostics:"
+  echo "  UnusedIncludes: None"
+}
+
+gerar_clangd() {
+  info "gerando compile_commands.json (o 1º uso baixa o compilador da placa, pode demorar)"
+  if (cd "$1" && pio run -t compiledb -s); then
+    absolutizar_compilador "$1/compile_commands.json"
+  else
+    aviso "compile_commands.json não gerado; rode depois: esp clangd"
+  fi
+}
+
+# o pio grava só "xtensa-esp32-elf-g++" (fora do PATH); com o caminho completo o
+# clangd (--query-driver) consegue perguntar ao gcc onde estão os headers do sistema
+absolutizar_compilador() {
+  python_ou_erro
+  "$PY" - "$1" <<'PY'
+import glob, json, os, sys
+path = sys.argv[1]
+if not os.path.exists(path):
+    sys.exit()
+bins = glob.glob(os.path.expanduser("~/.platformio/packages/toolchain-*/bin/*"))
+by_name = {os.path.basename(b): b.replace("\\", "/") for b in bins}
+by_name.update({k[:-4]: v for k, v in list(by_name.items()) if k.lower().endswith(".exe")})
+db = json.load(open(path))
+for e in db:
+    exe, _, rest = e.get("command", "").partition(" ")
+    if "/" not in exe and exe in by_name:
+        e["command"] = by_name[exe] + " " + rest
+json.dump(db, open(path, "w"), indent=1)
+PY
+}
+
+# pasta ./<nome> com platformio.ini, src/main.cpp, .clangd e .gitignore
+criar_projeto() {
+  local nome="$1" placa="$2" plataforma
+  nome_valido "$nome"
+  [[ -e "$nome" ]] && erro "“$nome” já existe aqui. Escolha outro nome ou use: esp renomear"
+  plataforma="$(plataforma_de "$placa")"
+  precisa_pio
+
+  mkdir -p "$nome/src" "$nome/include" "$nome/lib"
+  { echo "$MARCA $nome"; bloco_env "$placa" "$plataforma"; } >"$nome/platformio.ini"
+  {
+    echo "#include <Arduino.h>"
+    echo
+    if [[ "$plataforma" == espressif32 ]]; then
+      cat <<'EOF'
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2  // LED azul da maioria das placas esp32dev
+#endif
+
+EOF
+    fi
+    cat <<EOF
+void setup() {
+    Serial.begin(115200);
+    pinMode(LED_BUILTIN, OUTPUT);
+    Serial.println("Projeto: $nome");
+}
+
+void loop() {
+    digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
+    Serial.println(digitalRead(LED_BUILTIN) ? "LED ligado" : "LED desligado");
+    delay(500);
+}
+EOF
+  } >"$nome/src/main.cpp"
+  arquivo_clangd "$plataforma" >"$nome/.clangd"
+  printf '.pio/\ncompile_commands.json\n.cache/\n' >"$nome/.gitignore"
+  info "projeto criado em $(cd "$nome" && pwd) (placa $placa, plataforma $plataforma)"
+}
+
+cmd_novo() {
+  local nome="${1:-}" placa="${2:-$PLACA_PADRAO}"
+  [[ -n "$nome" ]] || erro "uso: esp novo <nome> [placa]"
+  criar_projeto "$nome" "$placa"
+  gerar_clangd "$nome"
+  info "próximo passo: cd $nome && esp up"
+}
+
+cmd_importar() {
+  local ino="${1:-}" placa="${2:-$PLACA_PADRAO}" nome pasta f
+  [[ -n "$ino" ]] || erro "uso: esp importar <sketch.ino> [placa] [nome]"
+  [[ -f "$ino" ]] || erro "“$ino” não existe"
+  [[ "$ino" == *.ino ]] || erro "“$ino” não é um sketch (.ino)"
+  nome="${3:-$(basename "$ino" .ino)}"
+  pasta="$(cd "$(dirname "$ino")" && pwd)"
+  ino="$pasta/$(basename "$ino")"
+  criar_projeto "$nome" "$placa"
+
+  if grep -qE '^[[:space:]]*#[[:space:]]*include[[:space:]]*<Arduino\.h>' "$ino"; then
+    cp "$ino" "$nome/src/main.cpp"
+  else
+    { echo "#include <Arduino.h>"; echo; cat "$ino"; } >"$nome/src/main.cpp"
+  fi
+  # pasta do sketch (mesmo nome do .ino): leva junto os outros arquivos de código
+  if [[ "$(basename "$pasta")" == "$(basename "$ino" .ino)" ]]; then
+    for f in "$pasta"/*.h "$pasta"/*.hpp "$pasta"/*.c "$pasta"/*.cpp; do
+      [[ -f "$f" ]] && cp "$f" "$nome/src/"
+    done
+    if compgen -G "$pasta/*.ino" | grep -qvxF "$ino"; then
+      aviso "o sketch tem outras abas .ino: copie o conteúdo delas para src/ como .cpp/.h"
+    fi
+    [[ -d "$pasta/data" ]] && cp -R "$pasta/data" "$nome/data"
+  fi
+  info "sketch copiado para $nome/src/main.cpp"
+  echo "    num .cpp a função precisa ser declarada antes de ser usada (a Arduino IDE fazia isso sozinha)"
+  echo "    bibliotecas do sketch: esp lib instalar <nome>"
+  gerar_clangd "$nome"
+  info "próximo passo: cd $nome && esp up"
+}
+
+# sed no arquivo, sem o "-i" (que é diferente no macOS)
+trocar() {
+  sed "$1" "$2" >"$2.tmp" && mv "$2.tmp" "$2"
+}
+
+cmd_renomear() {
+  local dir novo
+  case $# in
+    1) dir="$(raiz_ou_erro)"; novo="$1" ;;
+    2) [[ -f "$1/platformio.ini" ]] || erro "“$1” não é um projeto (sem platformio.ini)"
+       dir="$(cd "$1" && pwd)"; novo="$2" ;;
+    *) erro "uso: esp renomear <novo>  ou  esp renomear <antigo> <novo>" ;;
+  esac
+  nome_valido "$novo"
+  local antigo destino
+  antigo="$(basename "$dir")"
+  destino="$(dirname "$dir")/$novo"
+  [[ "$antigo" == "$novo" ]] && erro "o projeto já se chama “$novo”"
+  [[ -e "$destino" ]] && erro "“$destino” já existe. Escolha outro nome"
+
+  mv "$dir" "$destino"
+  # nome dentro dos arquivos (só as marcas criadas pelo esp novo)
+  local ini="$destino/platformio.ini"
+  if grep -q "^$MARCA" "$ini"; then
+    trocar "s|^$MARCA .*|$MARCA $novo|" "$ini"
+  else
+    { echo "$MARCA $novo"; cat "$ini"; } >"$ini.tmp" && mv "$ini.tmp" "$ini"
+  fi
+  [[ -f "$destino/src/main.cpp" ]] &&
+    trocar "s|\"Projeto: $antigo\"|\"Projeto: $novo\"|" "$destino/src/main.cpp"
+  # build e compile_commands guardam caminhos absolutos da pasta antiga
+  rm -rf "$destino/.pio/build" "$destino/compile_commands.json" "$destino/.cache"
+  info "“$antigo” → “$novo”: $destino"
+  if command -v pio >/dev/null; then gerar_clangd "$destino"; fi
+  echo "ESP_NOVO_CAMINHO=$destino"
+}
+
+ambientes() {
+  sed -n 's/^\[env:\([^]]*\)\].*/\1/p' "$1/platformio.ini"
+}
+
+cmd_placa() {
+  local placa="${1:-}" dir plataforma
+  [[ -n "$placa" ]] || erro "uso: esp placa <id>   (nomes: esp placas)"
+  dir="$(raiz_ou_erro)"
+  ambientes "$dir" | grep -qxF "$placa" && erro "o projeto já tem a placa “$placa”"
+  plataforma="$(plataforma_de "$placa")"
+  { echo; bloco_env "$placa" "$plataforma"; } >>"$dir/platformio.ini"
+  info "placa $placa ($plataforma) acrescentada ao platformio.ini"
+  echo "    compilar/gravar só nela: esp up -e $placa"
+}
+
+portas() {
+  # Windows: as portas são COM3, COM4…; só o pio sabe quais são de placa
+  if [[ -n "$NO_WINDOWS" ]]; then
+    command -v pio >/dev/null || return 0
+    python_ou_erro
+    pio device list --json-output 2>/dev/null | "$PY" -c '
+import json, sys
+try:
+    for d in json.load(sys.stdin):
+        if d.get("hwid", "n/a") != "n/a":
+            print(d["port"])
+except ValueError:
+    pass
+' | tr -d '\r'
+    return 0
+  fi
+  compgen -G '/dev/ttyUSB*' || true
+  compgen -G '/dev/ttyACM*' || true
+  # macOS
+  compgen -G '/dev/cu.usb*' || true
+  compgen -G '/dev/cu.wchusb*' || true
+  compgen -G '/dev/cu.SLAB*' || true
+}
+
+# "porta<TAB>descrição" de cada porta (descrição vazia sem o pio)
+portas_descritas() {
+  local lista
+  lista="$(portas)"
+  [[ -n "$lista" ]] || return 0
+  if command -v pio >/dev/null; then
+    python_ou_erro
+    pio device list --json-output 2>/dev/null | "$PY" -c '
+import json, sys
+wanted = sys.argv[1].split()
+try:
+    desc = {d["port"]: d.get("description", "") for d in json.load(sys.stdin)}
+except ValueError:
+    desc = {}
+for port in wanted:
+    text = desc.get(port, "")
+    print(port + "\t" + ("" if text == "n/a" else text))
+' "$lista" | tr -d '\r'
+  else
+    printf '%s\t\n' $lista
+  fi
+}
+
+cmd_portas() {
+  if [[ "${1:-}" == --lista ]]; then
+    portas_descritas
+    return
+  fi
+  local lista p desc
+  lista="$(portas_descritas)"
+  if [[ -n "$lista" ]]; then
+    info "portas seriais:"
+    while IFS=$'\t' read -r p desc; do
+      [[ -n "$desc" ]] && desc="  $desc"
+      if [[ -r "$p" && -w "$p" ]]; then echo "  $p$desc"; else echo "  $p$desc  (sem permissão: veja o grupo dialout abaixo)"; fi
+    done <<<"$lista"
+  else
+    printf '\033[33mnenhuma placa encontrada.\033[0m Causas prováveis:\n'
+    echo "  - placa desconectada ou cabo USB que só carrega (troque o cabo)"
+  fi
+  [[ "$(uname)" == Linux ]] || return 0
+  if ! id -nG | grep -qw dialout; then
+    if getent group dialout | grep -qw "$USER"; then
+      echo "  - você já está no grupo dialout, mas a sessão ainda não sabe:"
+      echo "      encerre a sessão e entre de novo (ou, só neste terminal: newgrp dialout)"
+    else
+      echo "  - seu usuário não está no grupo dialout:"
+      echo "      sudo usermod -aG dialout \$USER   (depois saia e entre na sessão)"
+    fi
+  fi
+  # "apt remove" deixa o pacote como "deinstall ... config-files": só conta se estiver instalado de fato
+  if [[ "$(dpkg-query -W -f='${Status}' brltty 2>/dev/null)" == "install ok installed" ]]; then
+    echo "  - o brltty está instalado e costuma tomar placas com chip CH340:"
+    echo "      sudo apt remove brltty"
+  fi
+}
+
+cmd_placas() {
+  if [[ $# -gt 0 ]]; then
+    precisa_pio
+    pio boards "$1"
+    return
+  fi
+  info "placas mais usadas (todas: esp placas <filtro>, ex.: esp placas stm32)"
+  awk '{ id = $2; plat = $1; $1 = $2 = ""; sub(/^ +/, ""); printf "  %-22s %-14s %s\n", id, plat, $0 }' <<<"$PLACAS"
+}
+
+# separa -e <ambiente> e --porta <porta> do resto: AMB, PORTA, RESTO
+AMB="" PORTA="" RESTO=()
+ler_opcoes() {
+  while (($#)); do
+    case "$1" in
+      -e | --environment)
+        [[ $# -ge 2 ]] || erro "faltou o nome do ambiente depois de $1"
+        AMB="$2"; shift 2 ;;
+      --porta | --port)
+        [[ $# -ge 2 ]] || erro "faltou a porta depois de $1 (veja: esp portas)"
+        PORTA="$2"; shift 2 ;;
+      *) RESTO+=("$1"); shift ;;
+    esac
+  done
+}
+
+# upload/monitor: sem porta, mostra o diagnóstico em vez do erro do pio
+exige_porta() {
+  [[ -n "$PORTA" ]] && return 0
+  [[ -n "$(portas)" ]] || { cmd_portas; exit 1; }
+}
+
+# (dir em linha separada: o erro de dentro do $(...) precisa parar o script)
+no_projeto() {
+  precisa_pio
+  local dir
+  dir="$(raiz_ou_erro)"
+  cd "$dir"
+}
+
+# pio run [-e amb] [-t alvo] [--upload-port porta] resto…
+pio_run() {
+  local alvo="$1" args=(run)
+  [[ -n "$AMB" ]] && args+=(-e "$AMB")
+  [[ -n "$alvo" ]] && args+=(-t "$alvo")
+  [[ -n "$PORTA" && "$alvo" =~ ^(upload|uploadfs|erase)$ ]] && args+=(--upload-port "$PORTA")
+  pio "${args[@]}" ${RESTO[@]+"${RESTO[@]}"}
+}
+
+pio_monitor() {
+  local args=(device monitor)
+  [[ -n "$AMB" ]] && args+=(-e "$AMB")
+  [[ -n "$PORTA" ]] && args+=(--port "$PORTA")
+  pio "${args[@]}" "$@"
+}
+
+cmd_fs() {
+  [[ -d data ]] || erro "sem a pasta data/ na raiz do projeto: crie-a e ponha nela os arquivos que vão para a placa"
+  exige_porta
+  pio_run uploadfs
+}
+
+cmd_teste() {
+  [[ -d test ]] && compgen -G 'test/*' >/dev/null ||
+    erro "sem testes: crie test/test_main.cpp (exemplos: https://docs.platformio.org/en/latest/advanced/unit-testing)"
+  local args=(test)
+  [[ -n "$AMB" ]] && args+=(-e "$AMB")
+  [[ -n "$PORTA" ]] && args+=(--upload-port "$PORTA" --test-port "$PORTA")
+  pio "${args[@]}" ${RESTO[@]+"${RESTO[@]}"}
+}
+
+cmd_lib() {
+  local acao="${1:-}"
+  shift || true
+  case "$acao" in
+    buscar | search)
+      [[ $# -gt 0 ]] || erro "uso: esp lib buscar <termo>"
+      precisa_pio
+      pio pkg search "$*"
+      echo
+      info "instalar: esp lib instalar \"<Nome>\"   (ou \"dono/Nome\")"
+      ;;
+    instalar | install)
+      [[ $# -gt 0 ]] || erro "uso: esp lib instalar <nome>   (procure com: esp lib buscar <termo>)"
+      no_projeto
+      pio pkg install -l "$*"
+      gerar_clangd "$PWD"
+      ;;
+    remover | uninstall)
+      [[ $# -gt 0 ]] || erro "uso: esp lib remover <nome>   (veja: esp lib listar)"
+      no_projeto
+      pio pkg uninstall -l "$*"
+      gerar_clangd "$PWD"
+      ;;
+    listar | list) no_projeto; pio pkg list ;;
+    *) erro "uso: esp lib buscar <termo> | instalar <nome> | remover <nome> | listar" ;;
+  esac
+}
+
+sub="${1:-ajuda}"
+shift || true
+case "$sub" in
+  novo | new) cmd_novo "$@" ;;
+  importar | import) cmd_importar "$@" ;;
+  renomear | rename | mv) cmd_renomear "$@" ;;
+  placa) cmd_placa "$@" ;;
+  ambientes | envs) dir="$(raiz_ou_erro)"; ambientes "$dir" ;;
+  build | b) ler_opcoes "$@"; no_projeto; pio_run "" ;;
+  upload | u) ler_opcoes "$@"; exige_porta; no_projeto; pio_run upload ;;
+  monitor | m) ler_opcoes "$@"; exige_porta; no_projeto; pio_monitor ${RESTO[@]+"${RESTO[@]}"} ;;
+  up) ler_opcoes "$@"; exige_porta; no_projeto; pio_run upload && pio_monitor ;;
+  fs) ler_opcoes "$@"; no_projeto; cmd_fs ;;
+  tamanho | size) ler_opcoes "$@"; no_projeto; pio_run size ;;
+  teste | test) ler_opcoes "$@"; no_projeto; cmd_teste ;;
+  limpar | clean) ler_opcoes "$@"; no_projeto; pio_run clean ;;
+  apagar | erase) ler_opcoes "$@"; exige_porta; no_projeto; pio_run erase ;;
+  lib) cmd_lib "$@" ;;
+  atualizar | update) no_projeto; pio pkg update ;;
+  portas | p) cmd_portas "$@" ;;
+  placas) cmd_placas "$@" ;;
+  placas-conhecidas) awk '{ print $1, $2 }' <<<"$PLACAS" ;;
+  clangd) precisa_pio; dir="$(raiz_ou_erro)"; gerar_clangd "$dir" ;;
+  raiz) raiz_ou_erro ;;
+  ajuda | -h | --help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0" ;;
+  *) erro "comando “$sub” desconhecido. Veja: esp ajuda" ;;
+esac

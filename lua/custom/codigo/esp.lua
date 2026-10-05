@@ -1,9 +1,14 @@
 ------------------------------------------------------------------
--- ESP32 (PlatformIO, sem interface gráfica): <leader>E / :Esp
+-- Placas (PlatformIO, sem interface gráfica): <leader>E / :Esp
+-- ESP32, ESP8266, Arduino (Uno, Nano, Mega…), Pico, STM32, Teensy.
 --
--- Toda a lógica fica no script ~/.local/bin/esp (também usado no terminal).
--- Este módulo só pergunta o que falta, abre o terminal e, depois de
--- renomear, leva os buffers e o :cd para a pasta nova.
+-- Toda a lógica fica no script bin/esp desta config (~/.local/bin/esp é um
+-- link para ele; também usado no terminal). Este módulo só pergunta o que
+-- falta, abre o terminal e, depois de renomear, leva os buffers e o :cd
+-- para a pasta nova.
+--
+-- Por projeto (no projetos.json do runner): `esp_env` = placa escolhida
+-- quando o platformio.ini tem vários [env], `esp_port` = porta serial fixa.
 --
 -- clangd: o `esp` gera compile_commands.json + .clangd em cada projeto, e o
 -- --query-driver está no cmd do clangd (lua/plugins/codigo.lua).
@@ -11,19 +16,127 @@
 local M = {}
 local uv = vim.uv
 local ui = require("custom.base.ui")
-local notify = ui.notifier("ESP32", { id = "custom_esp" })
+local O = require("custom.base.os")
+local notify = ui.notifier("Placas", { id = "custom_esp" })
 
-M.subcommands = { "novo", "renomear", "build", "upload", "monitor", "up", "portas", "placas", "clangd" }
+M.subcommands = {
+  "novo",
+  "importar",
+  "renomear",
+  "build",
+  "upload",
+  "monitor",
+  "up",
+  "ambiente",
+  "porta",
+  "placa",
+  "lib",
+  "fs",
+  "tamanho",
+  "teste",
+  "limpar",
+  "apagar",
+  "atualizar",
+  "portas",
+  "placas",
+  "clangd",
+}
 M.default_board = "esp32dev"
 
---- caminho do script (fora do PATH ainda funciona)
+--- placas mais usadas: { id, família, nome } (a mesma lista do script: PLACAS)
+M.boards = {
+  { "esp32dev", "ESP32", "ESP32 DevKit (a mais comum)" },
+  { "esp32-s3-devkitc-1", "ESP32", "ESP32-S3 DevKitC" },
+  { "esp32-c3-devkitm-1", "ESP32", "ESP32-C3 DevKitM" },
+  { "esp32cam", "ESP32", "ESP32-CAM" },
+  { "nodemcuv2", "ESP8266", "NodeMCU (ESP8266)" },
+  { "d1_mini", "ESP8266", "Wemos D1 mini" },
+  { "esp01_1m", "ESP8266", "ESP-01 (1 MB)" },
+  { "uno", "Arduino", "Arduino Uno" },
+  { "nanoatmega328", "Arduino", "Arduino Nano" },
+  { "nanoatmega328new", "Arduino", "Arduino Nano (bootloader novo)" },
+  { "megaatmega2560", "Arduino", "Arduino Mega 2560" },
+  { "leonardo", "Arduino", "Arduino Leonardo" },
+  { "micro", "Arduino", "Arduino Micro" },
+  { "pro16MHzatmega328", "Arduino", "Arduino Pro Mini 5V" },
+  { "due", "Arduino", "Arduino Due" },
+  { "pico", "Pico", "Raspberry Pi Pico" },
+  { "rpipicow", "Pico", "Raspberry Pi Pico W" },
+  { "bluepill_f103c8", "STM32", "STM32 Blue Pill" },
+  { "nucleo_f401re", "STM32", "STM32 Nucleo F401RE" },
+  { "teensy40", "Teensy", "Teensy 4.0" },
+  { "teensy41", "Teensy", "Teensy 4.1" },
+}
+
+--- caminho do script: PATH, ~/.local/bin ou o bin/esp desta config (máquina nova)
 function M.bin()
+  local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
+  local own = here:gsub("/lua/custom/codigo/esp%.lua$", "/bin/esp")
+  if O.is_win then -- script bash não é "executável" no Windows: quem roda é o bash (M.cmd)
+    return vim.fn.filereadable(own) == 1 and own or nil
+  end
   local p = vim.fn.exepath("esp")
   if p ~= "" then
     return p
   end
-  p = vim.fn.expand("~/.local/bin/esp")
-  return vim.fn.executable(p) == 1 and p or nil
+  for _, c in ipairs({ vim.fn.expand("~/.local/bin/esp"), own }) do
+    if vim.fn.executable(c) == 1 then
+      return c
+    end
+  end
+end
+
+--- Windows: o bash do Git (entende C:/...). O bash.exe do System32 é o WSL,
+--- que não enxerga o PlatformIO nem as portas COM do Windows.
+---@return string?
+function M.bash()
+  local found = {}
+  local git = vim.fn.exepath("git")
+  if git ~= "" then
+    local dir = vim.fs.dirname(vim.fs.normalize(git))
+    for _ = 1, 3 do -- Git/cmd/git.exe, Git/bin/git.exe ou Git/mingw64/bin/git.exe
+      found[#found + 1] = dir .. "/bin/bash.exe"
+      dir = vim.fs.dirname(dir)
+    end
+  end
+  for _, var in ipairs({ "ProgramFiles", "ProgramFiles(x86)", "LocalAppData" }) do
+    local base = vim.env[var]
+    if base then
+      found[#found + 1] = vim.fs.normalize(base) .. (var == "LocalAppData" and "/Programs" or "") .. "/Git/bin/bash.exe"
+    end
+  end
+  for _, c in ipairs(found) do
+    if vim.fn.executable(c) == 1 then
+      return c
+    end
+  end
+end
+
+--- comando completo de `esp <args>`: no Windows vai pelo bash do Git → lista, ou nil e o motivo
+---@param args string[]
+---@return string[]?, string?
+function M.cmd(args)
+  local bin = M.bin()
+  if not bin then
+    return nil, "Script `esp` não encontrado (bin/esp da config do Neovim)"
+  end
+  if not O.is_win then
+    return vim.list_extend({ bin }, args)
+  end
+  local bash = M.bash()
+  if not bash then
+    return nil, "O script `esp` precisa do bash do Git para Windows. Instale com :DevCheck (ou: winget install Git.Git)"
+  end
+  return vim.list_extend({ bash, bin }, args)
+end
+
+--- mesma regra do script para o ID da placa
+---@return boolean, string?
+function M.valid_board(id)
+  if id:match("^[%w_%-]+$") then
+    return true
+  end
+  return false, "Placa inválida: “" .. id .. "” — veja os nomes com :Esp placas <filtro>"
 end
 
 --- mesma regra do script: letras, números, _ e -, sem começar com -
@@ -45,29 +158,128 @@ function M.root(buf)
 end
 
 local function need_bin()
-  local bin = M.bin()
-  if not bin then
-    notify("Script `esp` não encontrado em ~/.local/bin. Instale o PlatformIO (pipx install platformio)", vim.log.levels.ERROR)
+  local cmd, why = M.cmd({})
+  if not cmd then
+    notify(why, vim.log.levels.ERROR)
   end
-  return bin
+  return cmd ~= nil
 end
 
 local function need_root()
   local root = M.root()
   if not root then
-    notify("Fora de um projeto ESP32 (sem platformio.ini). Crie um com <leader>En ou :Esp novo", vim.log.levels.WARN)
+    notify("Fora de um projeto de placa (sem platformio.ini). Crie um com <leader>En ou :Esp novo", vim.log.levels.WARN)
   end
   return root
 end
 
+---------------------------------------------------------------
+-- Escolhas guardadas por projeto, ambientes e lista de placas
+---------------------------------------------------------------
+---@return {esp_env?:string, esp_port?:string}
+function M.state(root)
+  return require("custom.codigo.runner").settings(root)
+end
+
+function M.save_state()
+  require("custom.codigo.runner").save_settings()
+end
+
+--- placas ([env:...]) do platformio.ini, na ordem do arquivo
+---@return string[]
+function M.envs(root)
+  local out = {}
+  local f = io.open(root .. "/platformio.ini")
+  if f then
+    for line in f:lines() do
+      out[#out + 1] = line:match("^%[env:([^%]]+)%]")
+    end
+    f:close()
+  end
+  return out
+end
+
+--- bibliotecas do lib_deps (todas as placas do projeto, sem repetir)
+---@return string[]
+function M.libs(root)
+  local out, seen, inside = {}, {}, false
+  local function add(v)
+    v = vim.trim(v)
+    if v ~= "" and not seen[v] then
+      seen[v] = true
+      out[#out + 1] = v
+    end
+  end
+  local f = io.open(root .. "/platformio.ini")
+  if f then
+    for line in f:lines() do
+      local first = line:match("^lib_deps%s*=%s*(.*)$")
+      if first then
+        inside = true
+        add(first)
+      elseif line:match("^%s*[;#]") or line:match("^%s*$") then
+        -- comentário ou linha vazia: não é biblioteca
+        inside = inside and line:match("^%s*$") == nil
+      elseif inside and line:match("^%s") then
+        add(line)
+      else
+        inside = false
+      end
+    end
+    f:close()
+  end
+  return out
+end
+
+--- opções do script com o que foi escolhido para o projeto: -e <placa> e
+--- --porta <porta>. Escolha que deixou de existir é ignorada (com aviso).
+---@param want {env?:boolean, port?:boolean}
+---@return string[]
+function M.options(root, want)
+  local s, out = M.state(root), {}
+  if want.env and s.esp_env then
+    if vim.tbl_contains(M.envs(root), s.esp_env) then
+      vim.list_extend(out, { "-e", s.esp_env })
+    else
+      notify("A placa “" .. s.esp_env .. "” saiu do platformio.ini: usando todas. Escolha outra com <leader>Ee", vim.log.levels.WARN)
+      s.esp_env = nil
+      M.save_state()
+    end
+  end
+  if want.port and s.esp_port then
+    if uv.fs_stat(s.esp_port) then
+      vim.list_extend(out, { "--porta", s.esp_port })
+    else
+      notify("A porta " .. s.esp_port .. " não está conectada: usando a automática. Troque com <leader>Eo", vim.log.levels.WARN)
+    end
+  end
+  return out
+end
+
+--- escolhe a placa numa lista (as mais usadas + digitar o ID); cb(id)
+function M.pick_board(prompt, cb)
+  local items = vim.list_extend({}, M.boards)
+  items[#items + 1] = { other = true }
+  ui.select(items, prompt, function(b)
+    if b.other then
+      return "Outra… (digitar o nome; lista: :Esp placas <filtro>)"
+    end
+    return ("%-8s %s  [%s]"):format(b[2], b[3], b[1])
+  end, function(b)
+    if not b.other then
+      return cb(b[1])
+    end
+    ui.input_valid("Nome da placa no PlatformIO (ex.: nucleo_f103rb): ", "", M.valid_board, cb)
+  end)
+end
+
 --- roda `esp <args>` no terminal de baixo; on_ok() se terminar com sucesso
 function M.term(args, cwd, on_ok)
-  local bin = need_bin()
-  if not bin then
+  if not need_bin() then
     return
   end
   pcall(vim.cmd, "silent! wall")
-  local cmd = vim.list_extend({ bin }, args)
+  local cmd = M.cmd(args)
   local win = Snacks.terminal.open(cmd, {
     cwd = cwd,
     auto_close = false,
@@ -114,13 +326,67 @@ function M.novo(name, board)
     end
     return create(name, board or M.default_board)
   end
-  ui.input_valid("Nome do projeto ESP32: ", "", check, function(n)
-    ui.input_valid("Placa (esp32dev, esp32-s3-devkitc-1, esp32-c3-devkitm-1…): ", M.default_board, function(b)
-      return b:match("^[%w_%-]+$") ~= nil, "Placa inválida: veja os nomes com :Esp placas"
-    end, function(b)
+  ui.input_valid("Nome do projeto: ", "", check, function(n)
+    M.pick_board("Placa do projeto “" .. n .. "”", function(b)
       create(n, b)
     end)
   end)
+end
+
+--- :Esp importar [sketch.ino] [placa]; sem arquivo, usa o .ino do buffer ou pergunta.
+--- O projeto é criado em cwd, com o nome do sketch (pergunta outro se não servir).
+function M.importar(file, board)
+  local base = vim.fn.getcwd()
+  local function check_file(v)
+    v = vim.fn.expand(v)
+    if not v:match("%.ino$") then
+      return false, "Não é um sketch: escolha um arquivo .ino"
+    end
+    if vim.fn.filereadable(v) == 0 then
+      return false, "Arquivo não existe: " .. v
+    end
+    return true
+  end
+  local function check_name(v)
+    local good, why = M.valid_name(v)
+    if good and uv.fs_stat(base .. "/" .. v) then
+      return false, "Já existe: “" .. v .. "” em " .. vim.fn.fnamemodify(base, ":~") .. ". Escolha outro nome"
+    end
+    return good, why
+  end
+  local function create(ino, name, b)
+    M.term({ "importar", ino, b, name }, base, function()
+      local dir = base .. "/" .. name
+      vim.cmd.cd(vim.fn.fnameescape(dir))
+      vim.cmd.edit(vim.fn.fnameescape(dir .. "/src/main.cpp"))
+      notify("Sketch importado em “" .. name .. "”. Bibliotecas: <leader>El · gravar: <leader>Eg")
+    end)
+  end
+  local function with_file(v)
+    local ino = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(v), ":p")) -- com "/": o script é bash
+    local function with_name(name)
+      if board then
+        return create(ino, name, board)
+      end
+      M.pick_board("Placa do sketch “" .. name .. "”", function(b)
+        create(ino, name, b)
+      end)
+    end
+    local name = vim.fn.fnamemodify(ino, ":t:r")
+    if check_name(name) then
+      return with_name(name)
+    end
+    ui.input_valid("Nome do projeto: ", name:gsub("[^%w_%-]", "_"):gsub("^%-", "_"), check_name, with_name)
+  end
+  if file then
+    local good, why = check_file(file)
+    if not good then
+      return notify(why, vim.log.levels.WARN)
+    end
+    return with_file(file)
+  end
+  local current = vim.api.nvim_buf_get_name(0)
+  ui.input_valid("Sketch da Arduino IDE (.ino): ", current:match("%.ino$") and current or "", check_file, with_file, { completion = "file" })
 end
 
 ---------------------------------------------------------------
@@ -199,7 +465,7 @@ function M.renomear(new_name)
     pcall(vim.cmd, "silent! wall")
     notify("Renomeando “" .. current .. "” → “" .. v .. "” (gerando compile_commands.json)…")
     local back = M.leave_project(root)
-    vim.system({ bin, "renomear", root, v }, { text = true }, function(res)
+    vim.system(M.cmd({ "renomear", root, v }), { text = true }, function(res)
       vim.schedule(function()
         if res.code ~= 0 then
           back(vim.fs.normalize(root))
@@ -207,6 +473,12 @@ function M.renomear(new_name)
           return notify(msg ~= "" and msg or "Falha ao renomear", vim.log.levels.ERROR)
         end
         local new = parent .. "/" .. v
+        local old_state = M.state(root)
+        if old_state.esp_env or old_state.esp_port then
+          local st = M.state(new)
+          st.esp_env, st.esp_port = old_state.esp_env, old_state.esp_port
+          M.save_state()
+        end
         M.move_buffers(root, new)
         back(vim.fs.normalize(new))
         local warn = (res.stderr or ""):find("aviso") and "  (compile_commands.json não gerado: <leader>Ec)" or ""
@@ -225,36 +497,241 @@ function M.renomear(new_name)
 end
 
 ---------------------------------------------------------------
--- Compilar / gravar / monitor / portas
+-- Compilar / gravar / monitor
 ---------------------------------------------------------------
-local function in_project(sub)
+--- comando que roda na raiz do projeto, com a placa/porta escolhidas
+---@param want? {env?:boolean, port?:boolean}
+local function in_project(sub, want)
   return function(...)
     local root = need_root()
     if root then
-      M.term(vim.list_extend({ sub }, { ... }), root)
+      local args = vim.list_extend({ sub }, M.options(root, want or {}))
+      M.term(vim.list_extend(args, { ... }), root)
     end
   end
 end
 
-M.build = in_project("build")
-M.upload = in_project("upload")
-M.monitor = in_project("monitor")
-M.up = in_project("up")
+M.build = in_project("build", { env = true })
+M.upload = in_project("upload", { env = true, port = true })
+M.monitor = in_project("monitor", { env = true, port = true })
+M.up = in_project("up", { env = true, port = true })
+M.fs = in_project("fs", { env = true, port = true })
+M.tamanho = in_project("tamanho", { env = true })
+M.teste = in_project("teste", { env = true, port = true })
+M.limpar = in_project("limpar", { env = true })
+M.atualizar = in_project("atualizar")
 M.clangd = in_project("clangd")
+
+local erase = in_project("apagar", { env = true, port = true })
+--- apaga a flash inteira: só depois do "Sim" ("Não" vem primeiro)
+function M.apagar()
+  if need_root() then
+    ui.ask_yes("Apagar TODA a flash? Programa e arquivos somem", erase, true)
+  end
+end
+
+---------------------------------------------------------------
+-- Placa (ambiente) e porta do projeto
+---------------------------------------------------------------
+--- :Esp ambiente [nome]; qual [env] compilar/gravar quando o projeto tem vários
+function M.ambiente(name)
+  local root = need_root()
+  if not root then
+    return
+  end
+  local envs, s = M.envs(root), M.state(root)
+  local function set(v)
+    s.esp_env = v
+    M.save_state()
+    notify(v and ("Placa do projeto: " .. v) or "Placa do projeto: todas (como está no platformio.ini)")
+  end
+  if name then
+    if not vim.tbl_contains(envs, name) then
+      return notify("O projeto não tem a placa “" .. name .. "”. Tem: " .. table.concat(envs, ", "), vim.log.levels.WARN)
+    end
+    return set(name)
+  end
+  if #envs < 2 then
+    return notify("O projeto só tem uma placa (" .. (envs[1] or "nenhuma") .. "). Acrescente outra com <leader>Ea")
+  end
+  local items = vim.list_extend({ "" }, envs) -- "" = todas
+  ui.select(items, "Placa usada ao compilar e gravar", function(e)
+    local mark = (e ~= "" and e or nil) == s.esp_env and "● " or "  "
+    return mark .. (e ~= "" and e or "Todas (como está no platformio.ini)")
+  end, function(e)
+    set(e ~= "" and e or nil)
+  end)
+end
+
+--- :Esp placa [id]; acrescenta um [env:<id>] ao projeto (o mesmo código em outra placa)
+function M.placa(id)
+  local root = need_root()
+  if not root then
+    return
+  end
+  local function add(b)
+    if vim.tbl_contains(M.envs(root), b) then
+      return notify("O projeto já tem a placa “" .. b .. "”. Escolha qual usar com <leader>Ee", vim.log.levels.WARN)
+    end
+    M.term({ "placa", b }, root, function()
+      vim.cmd("silent! checktime")
+      notify("Placa “" .. b .. "” acrescentada. Escolha qual usar com <leader>Ee")
+    end)
+  end
+  if id then
+    local good, why = M.valid_board(id)
+    if not good then
+      return notify(why, vim.log.levels.WARN)
+    end
+    return add(id)
+  end
+  M.pick_board("Acrescentar placa ao projeto", add)
+end
+
+--- "porta<TAB>descrição" por linha (saída de `esp portas --lista`)
+---@return {port:string, desc:string}[]
+function M.parse_ports(text)
+  local out = {}
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local port, desc = line:match("^([^\t]+)\t?(.*)$")
+    if port then
+      out[#out + 1] = { port = port, desc = desc or "" }
+    end
+  end
+  return out
+end
+
+--- :Esp porta [porta|auto]; fixa a porta do projeto (duas placas ligadas ao mesmo tempo)
+function M.porta(port)
+  local root, bin = need_root(), need_bin()
+  if not (root and bin) then
+    return
+  end
+  local s = M.state(root)
+  local function set(v)
+    s.esp_port = v
+    M.save_state()
+    notify(v and ("Porta do projeto: " .. v) or "Porta do projeto: automática (o PlatformIO procura a placa)")
+  end
+  if port then
+    return set(port ~= "auto" and port or nil)
+  end
+  vim.system(M.cmd({ "portas", "--lista" }), { text = true }, function(res)
+    vim.schedule(function()
+      local ports = M.parse_ports(res.stdout)
+      if #ports == 0 then
+        return M.portas() -- nenhuma placa: mostra o diagnóstico
+      end
+      local items = vim.list_extend({ { auto = true } }, ports)
+      ui.select(items, "Porta serial do projeto", function(p)
+        if p.auto then
+          return (s.esp_port and "  " or "● ") .. "Automática"
+        end
+        return (p.port == s.esp_port and "● " or "  ") .. p.port .. (p.desc ~= "" and ("  " .. p.desc) or "")
+      end, function(p)
+        set(p.port)
+      end)
+    end)
+  end)
+end
 
 function M.portas()
   M.term({ "portas" }, vim.fn.getcwd())
 end
 
+--- :Esp placas [filtro]; sem filtro, as mais usadas
 function M.placas(filter)
-  M.term({ "placas", filter or "esp32" }, vim.fn.getcwd())
+  M.term(filter and { "placas", filter } or { "placas" }, vim.fn.getcwd())
+end
+
+---------------------------------------------------------------
+-- Bibliotecas
+---------------------------------------------------------------
+M.lib_actions = { "buscar", "instalar", "remover", "listar" }
+local lib_labels = {
+  buscar = "Buscar no registro do PlatformIO",
+  instalar = "Instalar (grava no lib_deps do projeto)",
+  remover = "Remover",
+  listar = "Listar as instaladas",
+}
+
+--- :Esp lib [buscar|instalar|remover|listar] [nome]
+function M.lib(action, ...)
+  local name = select("#", ...) > 0 and table.concat({ ... }, " ") or nil
+  local function not_empty(v)
+    return v ~= "", "Nome vazio: digite o nome da biblioteca"
+  end
+  local run = {
+    buscar = function()
+      local function go(v)
+        M.term({ "lib", "buscar", v }, vim.fn.getcwd())
+      end
+      if name then
+        return go(name)
+      end
+      ui.input_valid("Buscar biblioteca (ex.: dht, oled, mqtt): ", "", not_empty, go)
+    end,
+    instalar = function()
+      local root = need_root()
+      if not root then
+        return
+      end
+      local function go(v)
+        M.term({ "lib", "instalar", v }, root, function()
+          vim.cmd("silent! checktime")
+          notify("Biblioteca “" .. v .. "” instalada")
+        end)
+      end
+      if name then
+        return go(name)
+      end
+      ui.input_valid("Biblioteca (nome ou dono/nome; ache com Buscar): ", "", not_empty, go)
+    end,
+    remover = function()
+      local root = need_root()
+      if not root then
+        return
+      end
+      local function go(v)
+        M.term({ "lib", "remover", v }, root, function()
+          vim.cmd("silent! checktime")
+          notify("Biblioteca “" .. v .. "” removida")
+        end)
+      end
+      if name then
+        return go(name)
+      end
+      local libs = M.libs(root)
+      if #libs == 0 then
+        return notify("O projeto não tem bibliotecas no lib_deps. Instale uma com <leader>El")
+      end
+      ui.select(libs, "Remover biblioteca", nil, go)
+    end,
+    listar = function()
+      local root = need_root()
+      if root then
+        M.term({ "lib", "listar" }, root)
+      end
+    end,
+  }
+  if action then
+    if not run[action] then
+      return notify("“" .. action .. "” não existe. Use: " .. table.concat(M.lib_actions, ", "), vim.log.levels.WARN)
+    end
+    return run[action]()
+  end
+  ui.select(M.lib_actions, "Bibliotecas", function(a)
+    return lib_labels[a]
+  end, function(a)
+    run[a]()
+  end)
 end
 
 --- :Esp <subcomando> [args]
 function M.command(opts)
   local sub, args = opts.fargs[1], vim.list_slice(opts.fargs, 2)
   if not sub then
-    return ui.select(M.subcommands, "ESP32", nil, function(s)
+    return ui.select(M.subcommands, "Placas", nil, function(s)
       M[s]()
     end)
   end
