@@ -41,7 +41,12 @@ for _, g in ipairs(DC.groups) do
 end
 local pm = DC.manager()
 io.stdout:write(("== DevCheck das placas: %s, gerenciador %s\n"):format(DC.os, pm and pm.name or "nenhum"))
-ok(pm ~= nil, "gerenciador de pacotes reconhecido")
+if pm or DC.os == "linux" then
+  ok(pm ~= nil, "gerenciador de pacotes reconhecido")
+else
+  -- a máquina Windows do GitHub não tem winget: lá só valem os passos à mão (o Git já vem instalado)
+  io.stdout:write("   sem gerenciador de pacotes aqui: " .. DC.manager_hint[DC.os] .. "\n")
+end
 local missing = vim.tbl_filter(function(t)
   return not DC.found(t)
 end, wanted)

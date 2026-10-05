@@ -14,7 +14,7 @@ NVIM_DIR=$(dirname "$(dirname "$(dirname "$NVIM_BIN")")")
 # gerenciador  imagem  como instalar o sudo (o resto é o DevCheck que instala)
 DISTROS="\
 apt ubuntu:24.04 apt-get update -qq && apt-get install -y -qq sudo ca-certificates >/dev/null
-dnf fedora:latest dnf install -y -q sudo shadow-utils >/dev/null
+dnf fedora:latest dnf install -y -q sudo shadow-utils util-linux >/dev/null
 pacman archlinux:latest pacman -Sy --noconfirm --needed sudo >/dev/null
 zypper opensuse/tumbleweed:latest zypper -n -q install sudo shadow >/dev/null"
 
