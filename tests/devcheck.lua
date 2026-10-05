@@ -113,3 +113,56 @@ if pio and gbash and serial and link then
   end
   ok(listed.pio and listed.python3 and listed.git, "o que o script esp usa (pio, python, git) é conferido pelo DevCheck")
 end
+
+section("DevCheck: bibliotecas dos templates gráficos (raylib, OpenGL, Vulkan)")
+local graficos
+for _, g in ipairs(DC.groups) do
+  if g.name:find("Gráficos", 1, true) then
+    graficos = g
+  end
+end
+ok(graficos ~= nil, "grupo dos gráficos existe")
+if graficos then
+  local function plan_g(os_name, pm_name)
+    local saved_os, saved_pm = DC.os, DC.manager
+    DC.os = os_name
+    DC.manager = function()
+      return vim.tbl_filter(function(m)
+        return m.name == pm_name
+      end, DC.managers)[1]
+    end
+    local tools = vim.tbl_filter(function(t)
+      return not t.only or vim.tbl_contains(t.only, os_name)
+    end, graficos.tools)
+    local script, manual = DC.install_script(tools)
+    DC.os, DC.manager = saved_os, saved_pm
+    return script, table.concat(manual, " | ")
+  end
+  -- o container de tests/graficos.sh compila e roda os quatro templates: tudo o
+  -- que ele instala de biblioteca tem de ser instalado também pelo DevCheck
+  local apt = plan_g("linux", "apt")
+  local docker = io.open(root .. "/tests/graficos/Dockerfile"):read("*a")
+  local faltam = {}
+  for pkg in docker:gmatch("[%w.+-]+") do
+    if (pkg:match("^lib.+%-dev$") or pkg == "glslc" or pkg == "vulkan-validationlayers") and not apt:find(" " .. pkg, 1, true) then
+      faltam[#faltam + 1] = pkg
+    end
+  end
+  ok(#faltam == 0, "apt: o DevCheck instala toda biblioteca usada em tests/graficos/Dockerfile", table.concat(faltam, " "))
+  -- cada distribuição tem pacote para janela (GLFW + X11), Vulkan e validação
+  for pm, pkgs in pairs({
+    dnf = { "glfw-devel", "libX11-devel", "libXrandr-devel", "vulkan-loader-devel", "vulkan-validation-layers", "glslc" },
+    pacman = { "glfw", "libx11", "libxrandr", "vulkan-headers", "vulkan-validation-layers", "shaderc" },
+    zypper = { "libglfw-devel", "libX11-devel", "libXrandr-devel", "vulkan-devel", "vulkan-validationlayers", "shaderc" },
+  }) do
+    local script, manual = plan_g("linux", pm)
+    local sem = vim.tbl_filter(function(p)
+      return not script:find(" " .. p, 1, true)
+    end, pkgs)
+    ok(#sem == 0 and manual == "", "Linux/" .. pm .. ": janela, Vulkan e validação pelo gerenciador", table.concat(sem, " ") .. manual)
+  end
+  local brew = plan_g("mac", "brew")
+  ok(brew:find("vulkan-headers", 1, true) and brew:find("molten-vk", 1, true) and brew:find("vulkan-validationlayers", 1, true) and brew:find("shaderc", 1, true), "macOS: Vulkan (MoltenVK), validação e glslc pelo Homebrew", brew)
+  local win, win_manual = plan_g("windows", "winget")
+  ok(win:find("--id KhronosGroup.VulkanSDK", 1, true) and select(2, win:gsub("KhronosGroup.VulkanSDK", "")) == 2, "Windows: o Vulkan SDK (uma vez só) traz cabeçalhos, validação e glslc", win .. win_manual)
+end

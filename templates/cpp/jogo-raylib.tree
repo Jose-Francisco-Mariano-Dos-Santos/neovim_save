@@ -105,5 +105,6 @@ EOF
 build/
 .cache/
 compile_commands.json
-EOF
+EOF,
+  ?bin:cmake
 )

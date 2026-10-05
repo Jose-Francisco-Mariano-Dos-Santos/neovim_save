@@ -262,6 +262,44 @@ local function has_cairo()
   return vim.v.shell_error == 0 and "cairo" or nil
 end
 
+--- cabeçalhos de biblioteca C/C++ instalados (todos os pedidos)? Os templates
+--- gráficos compilam com eles; o nome do pacote muda em cada distribuição
+local function has_headers(...)
+  local dirs = { "/usr/include", "/usr/local/include", "/opt/homebrew/include" }
+  if vim.env.VULKAN_SDK then
+    dirs[#dirs + 1] = vim.fs.normalize(vim.env.VULKAN_SDK) .. "/include"
+  end
+  for _, rel in ipairs({ ... }) do
+    local here = false
+    for _, d in ipairs(dirs) do
+      here = here or vim.uv.fs_stat(d .. "/" .. rel) ~= nil
+    end
+    if not here then
+      return nil
+    end
+  end
+  return (select(1, ...)):match("[^/]+$")
+end
+
+--- camada de validação do Vulkan (o template vulkan-triangulo liga em Debug)
+local function has_vk_validation()
+  local sdk = vim.env.VULKAN_SDK and vim.fs.normalize(vim.env.VULKAN_SDK)
+  local dirs = {
+    "/usr/share/vulkan/explicit_layer.d",
+    "/usr/local/share/vulkan/explicit_layer.d",
+    "/etc/vulkan/explicit_layer.d",
+    "/opt/homebrew/share/vulkan/explicit_layer.d",
+    vim.fn.expand("~/.local/share/vulkan/explicit_layer.d"),
+    sdk and (sdk .. "/Bin"),
+    sdk and (sdk .. "/share/vulkan/explicit_layer.d"),
+  }
+  for _, d in pairs(dirs) do
+    if d and vim.uv.fs_stat(d .. "/VkLayer_khronos_validation.json") then
+      return "validation"
+    end
+  end
+end
+
 --- grupo que pode abrir a porta serial da placa (Linux)
 local function serial_group()
   local groups = " " .. vim.trim(vim.fn.system({ "id", "-nG" })) .. " "
@@ -519,9 +557,67 @@ M.groups = {
     },
   },
   {
-    -- raylib, GLFW, glad e glm o CMake dos templates baixa sozinho
+    -- raylib, raygui, glad e glm o CMake dos templates baixa sozinho. Do sistema
+    -- vêm os cabeçalhos abaixo (tests/graficos.sh compila só com eles). No macOS e
+    -- no Windows o CMake compila o GLFW baixado sem precisar de mais nada.
     name = "Gráficos (raylib, OpenGL, Vulkan)",
     tools = {
+      {
+        check = function()
+          return has_headers("GLFW/glfw3.h", "GL/gl.h")
+        end,
+        label = "glfw (dev)",
+        why = "janela e OpenGL dos templates raylib, opengl-glfw e vulkan",
+        pkg = {
+          apt = "libglfw3-dev libgl1-mesa-dev",
+          dnf = "glfw-devel mesa-libGL-devel",
+          pacman = "glfw mesa",
+          zypper = "libglfw-devel Mesa-libGL-devel",
+        },
+        only = { "linux" },
+      },
+      {
+        check = function()
+          return has_headers("X11/Xlib.h", "X11/extensions/Xrandr.h")
+        end,
+        label = "X11 (dev)",
+        why = "a raylib inclui o X11 (e o GLFW baixado compila com eles)",
+        pkg = {
+          apt = "libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev",
+          dnf = "libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel",
+          pacman = "libx11 libxrandr libxinerama libxcursor libxi",
+          zypper = "libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel",
+        },
+        only = { "linux" },
+      },
+      {
+        check = function()
+          return has_headers("vulkan/vulkan.h")
+        end,
+        label = "vulkan (dev)",
+        why = "cabeçalhos e loader do Vulkan (template vulkan-triangulo)",
+        pkg = {
+          apt = "libvulkan-dev",
+          dnf = "vulkan-loader-devel",
+          pacman = "vulkan-headers vulkan-icd-loader",
+          zypper = "vulkan-devel",
+        },
+        brew = "vulkan-headers vulkan-loader molten-vk",
+        winget = "KhronosGroup.VulkanSDK",
+      },
+      {
+        check = has_vk_validation,
+        label = "validation",
+        why = "camada de validação do Vulkan: erros de uso no terminal (Debug)",
+        pkg = {
+          apt = "vulkan-validationlayers",
+          dnf = "vulkan-validation-layers",
+          pacman = "vulkan-validation-layers",
+          zypper = "vulkan-validationlayers",
+        },
+        brew = "vulkan-validationlayers",
+        winget = "KhronosGroup.VulkanSDK",
+      },
       {
         bin = "glslc",
         why = "compilar shaders do Vulkan (template vulkan-triangulo)",

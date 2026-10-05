@@ -662,10 +662,10 @@ Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categori
 |---|---|---|
 | C++ | `projeto-cmake` | CMake + GoogleTest + compile_commands |
 | C++ | `projeto-biblioteca` | biblioteca (lógica) + executável + testes + **CMakePresets** (debug/release/asan) |
-| C++ | `jogo-raylib` | jogo 2D com raylib 6.0 (baixada pelo CMake; usa o GLFW do sistema) |
+| C++ | `jogo-raylib` | jogo 2D com raylib 6.0 (baixada pelo CMake; usa o GLFW do sistema, que o `:DevCheck` instala no grupo Gráficos) |
 | C++ | `jogo-raylib-raygui` | raylib + raygui: menu com botões, slider e caixa de seleção |
 | C++ | `opengl-glfw` | OpenGL 3.3 core: GLFW + glad (vem com o GLFW, sem Python) + glm; shaders em arquivos |
-| C++ | `vulkan-triangulo` | Vulkan 1.3 com *dynamic rendering*, validação em Debug, shaders pelo `glslc` (`:DevCheck` instala) |
+| C++ | `vulkan-triangulo` | Vulkan 1.3 com *dynamic rendering*, validação em Debug, shaders pelo `glslc` (o `:DevCheck` instala o Vulkan de desenvolvimento, a validação e o `glslc`) |
 | Java | `projeto-maven` / `projeto-gradle` | Java 21 + JUnit 5 |
 | Java | `projeto-spring-boot` | Spring Boot 3 + JPA + H2 + testes |
 | Java | `projeto-spring-postgres` | Spring completo: Postgres + Flyway + DTOs + erros RFC 9457 + Actuator + Compose + Testcontainers |
@@ -1385,6 +1385,7 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 |---|---|
 | **Essencial (Neovim / LazyVim)** | git, curl, unzip, tar, gzip, gcc/make (WinLibs no Windows), node, npm, python3, python3-venv, clipboard (xclip/wl-copy · pbcopy · win32yank), rg, fd, lazygit, Nerd Font |
 | **C++** | g++, cmake, ninja, gdb, valgrind |
+| **Gráficos (raylib, OpenGL, Vulkan)** | bibliotecas de desenvolvimento que os templates gráficos usam: GLFW + OpenGL e X11 (só Linux), Vulkan (cabeçalhos e loader; MoltenVK no macOS, Vulkan SDK no Windows), camada de validação, glslc, vulkaninfo. raylib, raygui, glad e glm o CMake de cada template baixa |
 | **Java / Spring Boot** | java, mvn, gradle |
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
 | **Back-end** | php, composer, go, psql, mysql, sqlite3, redis-cli, mongosh, sqlcmd, cqlsh, sqlplus |
