@@ -59,6 +59,7 @@ ststm32 nucleo_f401re STM32 Nucleo F401RE
 teensy teensy40 Teensy 4.0
 teensy teensy41 Teensy 4.1"
 
+# bash 3.2 (macOS): variável colada em aspas “ ” ou acento precisa de chaves: ${nome}”
 erro() { printf '\033[31merro:\033[0m %s\n' "$*" >&2; exit 1; }
 info() { printf '\033[36m==>\033[0m %s\n' "$*"; }
 aviso() { printf '\033[33maviso:\033[0m %s\n' "$*" >&2; }
@@ -81,7 +82,7 @@ precisa_pio() {
 
 nome_valido() {
   [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] ||
-    erro "nome “$1” inválido: use letras, números, _ ou - (sem espaço, sem começar com -)"
+    erro "nome “${1}” inválido: use letras, números, _ ou - (sem espaço, sem começar com -)"
 }
 
 # sobe pastas a partir de $1 (ou $PWD) até achar o platformio.ini
@@ -102,7 +103,7 @@ raiz_ou_erro() {
 # plataforma da placa $1: pela lista acima ou, fora dela, perguntando ao pio
 plataforma_de() {
   local placa="$1" achou
-  [[ "$placa" =~ ^[A-Za-z0-9_-]+$ ]] || erro "placa “$placa” inválida. Veja os nomes com: esp placas"
+  [[ "$placa" =~ ^[A-Za-z0-9_-]+$ ]] || erro "placa “${placa}” inválida. Veja os nomes com: esp placas"
   achou="$(awk -v id="$placa" '$2 == id { print $1; exit }' <<<"$PLACAS")"
   [[ -n "$achou" ]] && { echo "$achou"; return 0; }
   precisa_pio
@@ -124,8 +125,8 @@ else:
 ' "$placa" | tr -d '\r' || true)"
   case "$achou" in
     "ok "*) echo "${achou#ok }" ;;
-    "semarduino "*) erro "a placa “$placa” não tem o framework Arduino (tem: ${achou#semarduino })" ;;
-    *) erro "placa “$placa” não existe. Procure o nome certo com: esp placas <filtro>" ;;
+    "semarduino "*) erro "a placa “${placa}” não tem o framework Arduino (tem: ${achou#semarduino })" ;;
+    *) erro "placa “${placa}” não existe. Procure o nome certo com: esp placas <filtro>" ;;
   esac
 }
 
@@ -215,7 +216,7 @@ PY
 criar_projeto() {
   local nome="$1" placa="$2" plataforma
   nome_valido "$nome"
-  [[ -e "$nome" ]] && erro "“$nome” já existe aqui. Escolha outro nome ou use: esp renomear"
+  [[ -e "$nome" ]] && erro "“${nome}” já existe aqui. Escolha outro nome ou use: esp renomear"
   plataforma="$(plataforma_de "$placa")"
   precisa_pio
 
@@ -262,8 +263,8 @@ cmd_novo() {
 cmd_importar() {
   local ino="${1:-}" placa="${2:-$PLACA_PADRAO}" nome pasta f
   [[ -n "$ino" ]] || erro "uso: esp importar <sketch.ino> [placa] [nome]"
-  [[ -f "$ino" ]] || erro "“$ino” não existe"
-  [[ "$ino" == *.ino ]] || erro "“$ino” não é um sketch (.ino)"
+  [[ -f "$ino" ]] || erro "“${ino}” não existe"
+  [[ "$ino" == *.ino ]] || erro "“${ino}” não é um sketch (.ino)"
   nome="${3:-$(basename "$ino" .ino)}"
   pasta="$(cd "$(dirname "$ino")" && pwd)"
   ino="$pasta/$(basename "$ino")"
@@ -300,7 +301,7 @@ cmd_renomear() {
   local dir novo
   case $# in
     1) dir="$(raiz_ou_erro)"; novo="$1" ;;
-    2) [[ -f "$1/platformio.ini" ]] || erro "“$1” não é um projeto (sem platformio.ini)"
+    2) [[ -f "$1/platformio.ini" ]] || erro "“${1}” não é um projeto (sem platformio.ini)"
        dir="$(cd "$1" && pwd)"; novo="$2" ;;
     *) erro "uso: esp renomear <novo>  ou  esp renomear <antigo> <novo>" ;;
   esac
@@ -308,8 +309,8 @@ cmd_renomear() {
   local antigo destino
   antigo="$(basename "$dir")"
   destino="$(dirname "$dir")/$novo"
-  [[ "$antigo" == "$novo" ]] && erro "o projeto já se chama “$novo”"
-  [[ -e "$destino" ]] && erro "“$destino” já existe. Escolha outro nome"
+  [[ "$antigo" == "$novo" ]] && erro "o projeto já se chama “${novo}”"
+  [[ -e "$destino" ]] && erro "“${destino}” já existe. Escolha outro nome"
 
   mv "$dir" "$destino"
   # nome dentro dos arquivos (só as marcas criadas pelo esp novo)
@@ -323,7 +324,7 @@ cmd_renomear() {
     trocar "s|\"Projeto: $antigo\"|\"Projeto: $novo\"|" "$destino/src/main.cpp"
   # build e compile_commands guardam caminhos absolutos da pasta antiga
   rm -rf "$destino/.pio/build" "$destino/compile_commands.json" "$destino/.cache"
-  info "“$antigo” → “$novo”: $destino"
+  info "“${antigo}” → “${novo}”: $destino"
   if command -v pio >/dev/null; then gerar_clangd "$destino"; fi
   echo "ESP_NOVO_CAMINHO=$destino"
 }
@@ -336,7 +337,7 @@ cmd_placa() {
   local placa="${1:-}" dir plataforma
   [[ -n "$placa" ]] || erro "uso: esp placa <id>   (nomes: esp placas)"
   dir="$(raiz_ou_erro)"
-  ambientes "$dir" | grep -qxF "$placa" && erro "o projeto já tem a placa “$placa”"
+  ambientes "$dir" | grep -qxF "$placa" && erro "o projeto já tem a placa “${placa}”"
   plataforma="$(plataforma_de "$placa")"
   { echo; bloco_env "$placa" "$plataforma"; } >>"$dir/platformio.ini"
   info "placa $placa ($plataforma) acrescentada ao platformio.ini"
@@ -548,5 +549,5 @@ case "$sub" in
   clangd) precisa_pio; dir="$(raiz_ou_erro)"; gerar_clangd "$dir" ;;
   raiz) raiz_ou_erro ;;
   ajuda | -h | --help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0" ;;
-  *) erro "comando “$sub” desconhecido. Veja: esp ajuda" ;;
+  *) erro "comando “${sub}” desconhecido. Veja: esp ajuda" ;;
 esac
