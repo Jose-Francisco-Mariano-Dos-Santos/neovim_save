@@ -94,6 +94,8 @@ bash tests/vps.sh                                     # remoto de verdade: conta
 bash tests/vps.sh preparar                            # VPS zerada com systemd: "Preparar servidor" + SSH deste PC
 bash tests/vps.sh escola                              # este PC numa rede de escola (só 80/443 saem)
 bash tests/graficos.sh                                # templates raylib/OpenGL/Vulkan: compila e roda (container)
+bash tests/placas.sh                                  # DevCheck das placas em apt/dnf/pacman/zypper (containers) + PlatformIO de verdade
+bash tests/placas-real.sh uno                         # <leader>E com o pio de verdade neste PC: Uno completo (completo = + ESP32)
 bash tests/servidores-prontos.sh                      # templates/servidor/: compose up + /health + banco
 bash tests/dockerfiles.sh                             # templates/docker/Dockerfile.*: build + healthy + sem root
 bash tests/vps.sh parar                               # apaga os containers
@@ -108,5 +110,6 @@ O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENT
 - `tests/remoto.lua` só roda via `tests/vps.sh`: SSH, túneis e um **deploy de ponta a ponta** (site estático por IP:porta).
 - `tests/preparar.lua` só roda via `tests/vps.sh preparar`: os 5 passos do `<leader>kb` pelo menu, e os scripts de ligar/desligar o SSH deste PC.
 - `tests/escola.lua` só roda via `tests/vps.sh escola`: o que funciona numa rede que só deixa sair 80/443, e se as mensagens dizem que o bloqueio é da rede.
+- `tests/placas.lua` (não entra no `run.lua`) **instala de verdade** o que o DevCheck manda para as placas e confere; `tests/placas-real.sh` usa o `pio` real (cria, compila, biblioteca, importar, renomear; nunca grava em placa). Os dois rodam em containers (`tests/placas.sh`) e nos três sistemas pelo workflow `placas` (`.github/workflows/placas.yml`: só à mão ou quando esses testes mudam, porque baixa ~1 GB de compiladores).
 - `tests/celular.lua` só roda com `NVIM_TESTE_CELULAR=...` (veja o começo do arquivo): pasta na rede local, receber chave e link da internet **vistos do celular**, dentro de um container isolado no Termux (`tests/termux-container.sh`).
 - Os testes nunca leem nem gravam o estado real (`seguranca.json`, `servers.json`): usam arquivos na pasta temporária.

@@ -1,0 +1,37 @@
+# Placas (<leader>E) com o PlatformIO DE VERDADE em Linux, macOS e Windows:
+# instala o que o DevCheck manda instalar em cada sistema, cria projetos de
+# Arduino Uno e ESP32 e compila (não grava em placa: não há placa no CI).
+#
+# Baixa compiladores (~1 GB por sistema) e leva vários minutos, por isso NÃO
+# roda a cada push: só à mão (aba Actions → placas → Run workflow) ou quando
+# este arquivo ou os testes de placas mudam.
+name: placas
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/placas.yml", "tests/placas.lua", "tests/placas-real.sh"]
+
+jobs:
+  placas:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+
+      - name: DevCheck das placas (instala de verdade o que falta neste sistema)
+        run: nvim -l tests/placas.lua
+
+      - name: Projetos de verdade (Uno e ESP32, compilar)
+        shell: bash
+        run: bash tests/placas-real.sh completo

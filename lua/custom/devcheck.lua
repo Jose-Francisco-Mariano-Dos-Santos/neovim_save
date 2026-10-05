@@ -473,7 +473,8 @@ M.groups = {
         bin = "esp",
         why = "usar o esp também no terminal (o Neovim já acha o bin/esp)",
         script = scripts.esp,
-        manual = { mac = 'ln -sf "' .. M.config_dir .. '/bin/esp" /usr/local/bin/esp' },
+        -- pasta do Homebrew: já está no PATH e não pede sudo (Intel e Apple Silicon)
+        manual = { mac = 'ln -sf "' .. M.config_dir .. '/bin/esp" "$(brew --prefix)/bin/esp"' },
         only = { "linux", "mac" },
       },
     },

@@ -1557,6 +1557,7 @@ Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar`
 - **SSH deste PC (`<leader>kh`):** roda os scripts de desligar e ligar dentro do container. Confere a porta 22, a chave do "celular" entrando e o ufw só para a rede local. O seu PC não é tocado.
 
 **Templates (Docker, nada instalado no PC):**
+- `bash tests/placas.sh` roda, em containers de Ubuntu, Fedora, Arch e openSUSE, o que o DevCheck manda instalar para as placas (PlatformIO, grupo da porta serial, link do `esp`) e depois usa o PlatformIO de verdade. `bash tests/placas-real.sh uno` faz o mesmo uso real neste PC (cria, compila, biblioteca, importar `.ino`, renomear; não grava em placa). No GitHub, o workflow **placas** repete isso em Linux, macOS e Windows, com Uno e ESP32; roda só à mão (aba Actions), porque baixa ~1 GB de compiladores.
 - `bash tests/graficos.sh` cria os templates gráficos de C/C++ (raylib, raygui, OpenGL e Vulkan). Depois compila sem avisos e roda cada um 4 s numa tela virtual, com mesa/lavapipe.
 - `bash tests/servidores-prontos.sh` sobe cada servidor pronto com `docker compose`. Depois testa `/health` e uma gravação no banco, e apaga tudo.
 - `bash tests/dockerfiles.sh` monta cada Dockerfile avulso com um app mínimo e espera o `HEALTHCHECK` ficar `healthy`, rodando sem root.
