@@ -453,7 +453,10 @@ M.groups = {
         manual = { windows = "python -m pip install --user platformio (e a pasta Scripts do Python no PATH)" },
       },
       {
-        check = git_bash,
+        -- nome curto na lista (o caminho inteiro desalinha as colunas)
+        check = function()
+          return git_bash() and "bash (Git)" or nil
+        end,
         label = "bash (Git)",
         why = "o script bin/esp é bash: no Windows roda pelo bash do Git",
         winget = "Git.Git",

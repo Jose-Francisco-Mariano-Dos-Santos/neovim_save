@@ -97,7 +97,8 @@ if pio and gbash and serial and link then
   -- o DevCheck (que roda sem módulos) e o esp.lua procuram o bash do Git do mesmo jeito
   local Esp = require("custom.codigo.esp")
   if O.is_win then
-    ok(gbash.check() == Esp.bash(), "Windows: DevCheck e <leader>E acham o mesmo bash", tostring(gbash.check()) .. " / " .. tostring(Esp.bash()))
+    ok((gbash.check() ~= nil) == (Esp.bash() ~= nil), "Windows: DevCheck e <leader>E concordam se há bash do Git", tostring(gbash.check()) .. " / " .. tostring(Esp.bash()))
+    ok(gbash.check() == nil or #gbash.check() <= 13, "Windows: o nome achado cabe na coluna da lista", gbash.check())
   else
     ok(gbash.check() == nil and Esp.bash() == nil, "fora do Windows não se procura o bash do Git")
   end
