@@ -1,0 +1,140 @@
+# Projeto Zig (0.17+): executável, módulo separado e testes
+#   zig build run -- 3 1.5 8 (ou <leader>rr) · zig build test
+# Exemplo pronto: resumo estatístico dos números passados na linha de comando.
+# A primeira compilação demora (o Zig compila as próprias ferramentas e guarda em cache).
+# @no-header
+{{_ask:Projeto_}}(
+  build.zig: <<<EOF
+const std = @import("std");
+
+pub fn build(b: *std.Build) void {
+    // -Dtarget=... e -Doptimize=ReleaseSafe na linha de comando
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const modulo = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const exe = b.addExecutable(.{ .name = "{{_ask:Projeto_}}", .root_module = modulo });
+    b.installArtifact(exe); // zig build → zig-out/bin/
+
+    const rodar = b.addRunArtifact(exe);
+    rodar.step.dependOn(b.getInstallStep());
+    rodar.addPassthruArgs(); // zig build run -- argumentos
+    b.step("run", "Roda o programa").dependOn(&rodar.step);
+
+    const testes = b.addTest(.{ .root_module = modulo });
+    b.step("test", "Roda os testes").dependOn(&b.addRunArtifact(testes).step);
+}
+EOF,
+  src(
+    main.zig: <<<EOF
+const std = @import("std");
+const Io = std.Io;
+
+const estatistica = @import("estatistica.zig");
+
+pub fn main(init: std.process.Init) !void {
+    // arena: tudo que for alocado nela é liberado de uma vez no fim do programa
+    const arena = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(arena);
+
+    // saída padrão com buffer: precisa de flush no fim
+    var buffer: [1024]u8 = undefined;
+    var arquivo: Io.File.Writer = .init(.stdout(), init.io, &buffer);
+    const saida = &arquivo.interface;
+
+    var numeros: std.ArrayList(f64) = .empty;
+    for (args[1..]) |texto| {
+        const numero = std.fmt.parseFloat(f64, texto) catch {
+            std.debug.print("ignorado (não é número): {s}\n", .{texto});
+            continue;
+        };
+        try numeros.append(arena, numero);
+    }
+    if (numeros.items.len == 0) {
+        try saida.print("uso: zig build run -- 3 1.5 8   (sem números, uso estes de exemplo)\n", .{});
+        try numeros.appendSlice(arena, &.{ 3, 1.5, 8 });
+    }
+
+    // resumir devolve null para lista vazia; aqui sempre há pelo menos um número
+    const r = estatistica.resumir(numeros.items).?;
+    try saida.print("n = {d}  média = {d:.3}  mínimo = {d}  máximo = {d}\n", .{ r.n, r.media, r.minimo, r.maximo });
+    try saida.flush();
+}
+
+test {
+    // inclui os testes dos outros arquivos em `zig build test`
+    _ = estatistica;
+}
+EOF,
+    estatistica.zig: <<<EOF
+const std = @import("std");
+
+pub const Resumo = struct {
+    n: usize,
+    media: f64,
+    minimo: f64,
+    maximo: f64,
+};
+
+/// Resumo de uma lista de números; `null` se a lista estiver vazia.
+pub fn resumir(valores: []const f64) ?Resumo {
+    if (valores.len == 0) return null;
+    var soma: f64 = 0;
+    var minimo = valores[0];
+    var maximo = valores[0];
+    for (valores) |v| {
+        soma += v;
+        minimo = @min(minimo, v);
+        maximo = @max(maximo, v);
+    }
+    return .{
+        .n = valores.len,
+        .media = soma / @as(f64, @floatFromInt(valores.len)),
+        .minimo = minimo,
+        .maximo = maximo,
+    };
+}
+
+test "lista vazia não tem resumo" {
+    try std.testing.expect(resumir(&.{}) == null);
+}
+
+test "resumo de três números" {
+    const r = resumir(&.{ 3, 1.5, 8 }).?;
+    try std.testing.expectEqual(@as(usize, 3), r.n);
+    try std.testing.expectApproxEqAbs(@as(f64, 12.5 / 3.0), r.media, 1e-12);
+    try std.testing.expectEqual(@as(f64, 1.5), r.minimo);
+    try std.testing.expectEqual(@as(f64, 8), r.maximo);
+}
+
+test "um número só" {
+    const r = resumir(&.{-2}).?;
+    try std.testing.expectEqual(r.minimo, r.maximo);
+    try std.testing.expectEqual(@as(f64, -2), r.media);
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+.zig-cache/
+zig-out/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Projeto Zig (0.17 ou mais novo).
+
+- Rodar: `zig build run -- 3 1.5 8` (no Neovim: `<leader>rr`)
+- Testar: `zig build test`
+- Executável otimizado: `zig build -Doptimize=ReleaseSafe` → `zig-out/bin/{{_ask:Projeto_}}`
+- Formatar: `zig fmt .`
+
+`src/main.zig` cuida de argumentos e saída; `src/estatistica.zig` tem a lógica e os testes.
+O Zig muda entre versões: este projeto segue o que `zig init` gera na 0.17 (`main` recebe `std.process.Init`).
+EOF,
+  ?bin:zig
+)

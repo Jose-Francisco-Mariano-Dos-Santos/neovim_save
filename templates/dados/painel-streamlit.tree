@@ -1,0 +1,209 @@
+# Painel de dados interativo no navegador com Streamlit: filtros, indicadores, gráficos e tabela
+#   make run (ou <leader>rr) → http://127.0.0.1:8501 · make test
+# Abre com dados de exemplo ou com um CSV enviado pela própria página.
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Dados do painel. Troque `exemplo` por uma leitura do seu banco ou arquivo."""
+
+import numpy as np
+import pandas as pd
+
+COLUNAS = ["data", "regiao", "produto", "quantidade", "receita"]
+
+
+def exemplo(dias: int = 180, semente: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(semente)
+    datas = pd.date_range("2026-01-01", periods=dias, freq="D")
+    linhas = []
+    for regiao, peso in {"Norte": 0.6, "Sul": 1.0, "Sudeste": 1.6}.items():
+        for produto, preco in {"Básico": 30.0, "Padrão": 60.0, "Premium": 120.0}.items():
+            quantidade = rng.poisson(8 * peso * (1 + np.arange(dias) / dias), dias)
+            linhas.append(
+                pd.DataFrame(
+                    {"data": datas, "regiao": regiao, "produto": produto, "quantidade": quantidade,
+                     "receita": quantidade * preco}
+                )
+            )
+    return pd.concat(linhas, ignore_index=True)
+
+
+def ler_csv(arquivo) -> pd.DataFrame:
+    """CSV enviado pela página. Levanta ValueError com uma mensagem clara se faltar coluna."""
+    tabela = pd.read_csv(arquivo)
+    faltando = [c for c in COLUNAS if c not in tabela.columns]
+    if faltando:
+        raise ValueError(f"faltam as colunas: {', '.join(faltando)}")
+    tabela["data"] = pd.to_datetime(tabela["data"])
+    return tabela[COLUNAS]
+
+
+def filtrar(tabela: pd.DataFrame, regioes: list[str], produtos: list[str], inicio, fim) -> pd.DataFrame:
+    dentro = tabela["data"].between(pd.Timestamp(inicio), pd.Timestamp(fim))
+    return tabela[dentro & tabela["regiao"].isin(regioes) & tabela["produto"].isin(produtos)]
+
+
+def indicadores(tabela: pd.DataFrame) -> dict[str, float]:
+    quantidade = int(tabela["quantidade"].sum())
+    receita = float(tabela["receita"].sum())
+    return {
+        "receita": receita,
+        "quantidade": quantidade,
+        "ticket_medio": receita / quantidade if quantidade else 0.0,
+    }
+EOF,
+  app.py: <<<EOF
+"""Painel: streamlit run app.py"""
+
+import pandas as pd
+import streamlit as st
+
+from dados import exemplo, filtrar, indicadores, ler_csv
+
+st.set_page_config(page_title="{{_ask:Projeto_}}", layout="wide")
+st.title("{{_ask:Projeto_}}")
+
+
+@st.cache_data  # não refaz a cada clique
+def carregar_exemplo() -> pd.DataFrame:
+    return exemplo()
+
+
+with st.sidebar:
+    st.header("Dados")
+    enviado = st.file_uploader("CSV (data, regiao, produto, quantidade, receita)", type="csv")
+    try:
+        tabela = ler_csv(enviado) if enviado else carregar_exemplo()
+    except ValueError as erro:
+        st.error(f"Não consegui usar esse arquivo: {erro}")
+        st.stop()
+
+    st.header("Filtros")
+    regioes = st.multiselect("Região", sorted(tabela["regiao"].unique()), default=sorted(tabela["regiao"].unique()))
+    produtos = st.multiselect("Produto", sorted(tabela["produto"].unique()), default=sorted(tabela["produto"].unique()))
+    primeiro, ultimo = tabela["data"].min().date(), tabela["data"].max().date()
+    periodo = st.date_input("Período", (primeiro, ultimo), min_value=primeiro, max_value=ultimo)
+
+# enquanto a pessoa escolhe a segunda data, o período vem com uma só
+inicio, fim = periodo if len(periodo) == 2 else (periodo[0], periodo[0])
+visivel = filtrar(tabela, regioes, produtos, inicio, fim)
+
+if visivel.empty:
+    st.warning("Nenhuma linha com esses filtros.")
+    st.stop()
+
+numeros = indicadores(visivel)
+a, b, c = st.columns(3)
+a.metric("Receita", f"R$ {numeros['receita']:,.0f}".replace(",", "."))
+b.metric("Quantidade", f"{numeros['quantidade']:,}".replace(",", "."))
+c.metric("Ticket médio", f"R$ {numeros['ticket_medio']:.2f}".replace(".", ","))
+
+esquerda, direita = st.columns([2, 1])
+with esquerda:
+    st.subheader("Receita por semana")
+    semanal = visivel.groupby([pd.Grouper(key="data", freq="W"), "regiao"])["receita"].sum().unstack("regiao")
+    st.line_chart(semanal)
+with direita:
+    st.subheader("Receita por produto")
+    st.bar_chart(visivel.groupby("produto")["receita"].sum())
+
+st.subheader("Linhas")
+st.dataframe(visivel, hide_index=True, width="stretch")
+st.download_button("Baixar o que está filtrado (CSV)", visivel.to_csv(index=False), "filtrado.csv", "text/csv")
+EOF,
+  tests(
+    test_painel.py: <<<EOF
+import io
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from dados import exemplo, filtrar, indicadores, ler_csv
+
+APP = str(Path(__file__).parent.parent / "app.py")
+
+
+def test_filtro_por_regiao_e_periodo():
+    tabela = exemplo()
+    parte = filtrar(tabela, ["Sul"], ["Premium"], "2026-01-01", "2026-01-31")
+    assert len(parte) == 31
+    assert set(parte["regiao"]) == {"Sul"}
+
+
+def test_indicadores_batem_com_a_soma():
+    tabela = exemplo()
+    numeros = indicadores(tabela)
+    assert numeros["receita"] == tabela["receita"].sum()
+    assert numeros["ticket_medio"] == pytest.approx(numeros["receita"] / numeros["quantidade"])
+    assert indicadores(tabela.iloc[0:0])["ticket_medio"] == 0
+
+
+def test_csv_sem_coluna_explica_o_que_falta():
+    with pytest.raises(ValueError, match="receita"):
+        ler_csv(io.StringIO("data,regiao,produto,quantidade\n2026-01-01,Sul,Básico,3\n"))
+
+
+def test_pagina_abre_sem_erro():
+    pagina = AppTest.from_file(APP, default_timeout=30).run()
+    assert not pagina.exception
+    assert len(pagina.metric) == 3
+
+
+def test_filtro_vazio_mostra_aviso():
+    pagina = AppTest.from_file(APP, default_timeout=30).run()
+    pagina.multiselect[0].set_value([]).run()
+    assert not pagina.exception
+    assert "Nenhuma linha" in pagina.warning[0].value
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (dados, app)
+EOF,
+  requirements.txt: <<<EOF
+streamlit==1.65.0
+pandas==3.0.6
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+# só neste PC; para abrir na rede local troque por --server.address 0.0.0.0
+run: .venv
+	$(PY) -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Painel de dados com Streamlit.
+
+- Abrir: `make run` (no Neovim: `<leader>rr`) → http://127.0.0.1:8501
+- Testar: `make test` (inclui abrir a página sem navegador)
+
+A página recarrega sozinha quando você salva `app.py`.
+
+- `dados.py`: de onde vêm os dados, o filtro e os indicadores (testável sem a página)
+- `app.py`: só a tela (barra lateral com filtros, indicadores, gráficos, tabela e download)
+
+O CSV enviado pela página precisa das colunas `data`, `regiao`, `produto`, `quantidade` e `receita`.
+EOF,
+  ?bin:python3
+)

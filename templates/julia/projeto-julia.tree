@@ -1,0 +1,111 @@
+# Projeto Julia: módulo em src/, programa principal e testes (sem dependências externas)
+#   julia --project=. main.jl (ou <leader>rr) · julia --project=. test/runtests.jl
+# Exemplo pronto: estatísticas e regressão linear escritas à mão, com tipos e multiple dispatch.
+# @no-header
+{{_ask:Projeto_}}(
+  Project.toml: <<<EOF
+# Dependências do projeto. Para adicionar uma:
+#   julia --project=. -e 'using Pkg; Pkg.add("NomeDoPacote")'
+[deps]
+EOF,
+  src(
+    Nucleo.jl: <<<EOF
+"""
+Funções do projeto. Carregue com `include("src/Nucleo.jl"); using .Nucleo`.
+"""
+module Nucleo
+
+export Reta, media, variancia, desvio, ajustar, prever
+
+"Reta y = inclinacao * x + intercepto."
+struct Reta
+    inclinacao::Float64
+    intercepto::Float64
+end
+
+media(xs) = sum(xs) / length(xs)
+
+"Variância amostral (divide por n - 1)."
+function variancia(xs)
+    length(xs) > 1 || throw(ArgumentError("variância precisa de pelo menos 2 valores"))
+    m = media(xs)
+    return sum(x -> (x - m)^2, xs) / (length(xs) - 1)
+end
+
+desvio(xs) = sqrt(variancia(xs))
+
+"Regressão linear por mínimos quadrados."
+function ajustar(xs, ys)
+    length(xs) == length(ys) || throw(DimensionMismatch("xs e ys têm tamanhos diferentes"))
+    mx, my = media(xs), media(ys)
+    sxx = sum(x -> (x - mx)^2, xs)
+    sxx > 0 || throw(ArgumentError("todos os x são iguais"))
+    inclinacao = sum((x - mx) * (y - my) for (x, y) in zip(xs, ys)) / sxx
+    return Reta(inclinacao, my - inclinacao * mx)
+end
+
+# mesmo nome, um método para cada tipo de argumento (multiple dispatch)
+prever(r::Reta, x::Real) = r.inclinacao * x + r.intercepto
+prever(r::Reta, xs::AbstractVector) = [prever(r, x) for x in xs]
+
+end
+EOF
+  ),
+  main.jl: <<<EOF
+include("src/Nucleo.jl")
+using .Nucleo
+using Printf
+
+function main()
+    horas = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    notas = [4.1, 5.2, 5.8, 7.1, 7.9, 9.2]
+
+    @printf("média das notas: %.2f (desvio %.2f)\n", media(notas), desvio(notas))
+    reta = ajustar(horas, notas)
+    @printf("nota ≈ %.3f × horas + %.3f\n", reta.inclinacao, reta.intercepto)
+    @printf("previsão para 8 horas: %.2f\n", prever(reta, 8))
+end
+
+main()
+EOF,
+  test(
+    runtests.jl: <<<EOF
+include("../src/Nucleo.jl")
+using .Nucleo
+using Test
+
+@testset "estatísticas" begin
+    @test media([1, 2, 3]) == 2
+    @test variancia([2, 4, 4, 4, 5, 5, 7, 9]) ≈ 32 / 7
+    @test desvio([1, 1, 1]) == 0
+    @test_throws ArgumentError variancia([1])
+end
+
+@testset "regressão" begin
+    reta = ajustar([0, 1, 2, 3], [1, 3, 5, 7]) # y = 2x + 1
+    @test reta.inclinacao ≈ 2
+    @test reta.intercepto ≈ 1
+    @test prever(reta, 10) ≈ 21
+    @test prever(reta, [0, 1]) ≈ [1, 3]
+    @test_throws DimensionMismatch ajustar([1, 2], [1])
+    @test_throws ArgumentError ajustar([1, 1], [1, 2])
+end
+EOF
+  ),
+  .gitignore: <<<EOF
+Manifest.toml
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Projeto Julia sem dependências externas.
+
+- Rodar: `julia --project=. main.jl` (no Neovim: `<leader>rr`)
+- Testar: `julia --project=. test/runtests.jl`
+- Explorar: `julia --project=.` e, no prompt, `include("src/Nucleo.jl"); using .Nucleo`
+- Adicionar pacote: `julia --project=. -e 'using Pkg; Pkg.add("DataFrames")'`
+
+O código fica em `src/Nucleo.jl`; `main.jl` só usa o módulo.
+EOF,
+  ?bin:julia
+)

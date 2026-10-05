@@ -1,0 +1,283 @@
+# Análise estatística em Python (pandas + scipy): descritiva, testes de hipótese, intervalo de
+# confiança, tamanho de efeito, correlação, regressão e gráficos
+#   make run (ou <leader>rr) · make test
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Carrega a tabela. Troque `carregar` para ler o seu CSV."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+CSV = Path("dados/alunos.csv")
+
+
+def gerar(n: int = 120, semente: int = 0) -> pd.DataFrame:
+    """Dados de exemplo: dois grupos de alunos, horas de estudo, nota e aprovação."""
+    rng = np.random.default_rng(semente)
+    grupo = np.repeat(["controle", "tutoria"], n // 2)
+    horas = rng.gamma(shape=4, scale=1.0, size=n).round(1)
+    nota = 3.5 + 0.6 * horas + np.where(grupo == "tutoria", 0.8, 0.0) + rng.normal(0, 1.0, n)
+    nota = np.clip(nota, 0, 10).round(1)
+    return pd.DataFrame({"grupo": grupo, "horas_estudo": horas, "nota": nota, "aprovado": nota >= 6})
+
+
+def carregar() -> pd.DataFrame:
+    if not CSV.exists():
+        CSV.parent.mkdir(parents=True, exist_ok=True)
+        gerar().to_csv(CSV, index=False)
+    return pd.read_csv(CSV)
+EOF,
+  estatistica.py: <<<EOF
+"""Funções de análise. Cada uma devolve um dicionário com os números e uma frase de leitura."""
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+ALFA = 0.05
+
+
+def descritiva(tabela: pd.DataFrame, valor: str, por: str) -> pd.DataFrame:
+    resumo = tabela.groupby(por)[valor].agg(["count", "mean", "std", "median", "min", "max"])
+    resumo["erro_padrao"] = resumo["std"] / np.sqrt(resumo["count"])
+    return resumo.round(3)
+
+
+def d_cohen(a, b) -> float:
+    """Diferença das médias em desvios-padrão: ~0,2 pequeno, ~0,5 médio, ~0,8 grande."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    conjunto = np.sqrt(((len(a) - 1) * a.var(ddof=1) + (len(b) - 1) * b.var(ddof=1)) / (len(a) + len(b) - 2))
+    return float((a.mean() - b.mean()) / conjunto)
+
+
+def comparar_medias(a, b) -> dict:
+    """Teste t de Welch (não supõe variâncias iguais) com IC 95% da diferença."""
+    teste = stats.ttest_ind(a, b, equal_var=False)
+    ic = teste.confidence_interval(1 - ALFA)
+    normal = min(stats.shapiro(a).pvalue, stats.shapiro(b).pvalue) > ALFA
+    # se a normalidade for rejeitada, olhe também o teste que não depende dela
+    mann_whitney = stats.mannwhitneyu(a, b).pvalue
+    return {
+        "diferenca": float(np.mean(a) - np.mean(b)),
+        "ic95": (float(ic.low), float(ic.high)),
+        "p": float(teste.pvalue),
+        "p_mann_whitney": float(mann_whitney),
+        "d_cohen": d_cohen(a, b),
+        "dados_parecem_normais": bool(normal),
+        "significativo": bool(teste.pvalue < ALFA),
+    }
+
+
+def correlacao(x, y) -> dict:
+    pearson = stats.pearsonr(x, y)
+    ic = pearson.confidence_interval(1 - ALFA)
+    return {
+        "pearson": float(pearson.statistic),
+        "ic95": (float(ic.low), float(ic.high)),
+        "p": float(pearson.pvalue),
+        "spearman": float(stats.spearmanr(x, y).statistic),  # robusta a valores extremos
+    }
+
+
+def regressao(x, y) -> dict:
+    """Reta y = inclinacao * x + intercepto por mínimos quadrados."""
+    r = stats.linregress(x, y)
+    t = stats.t.ppf(1 - ALFA / 2, len(x) - 2)
+    return {
+        "inclinacao": float(r.slope),
+        "intercepto": float(r.intercept),
+        "ic95_inclinacao": (float(r.slope - t * r.stderr), float(r.slope + t * r.stderr)),
+        "r2": float(r.rvalue**2),
+        "p": float(r.pvalue),
+    }
+
+
+def associacao(tabela: pd.DataFrame, linha: str, coluna: str) -> dict:
+    """Qui-quadrado para duas variáveis de categoria (ex: grupo × aprovado)."""
+    cruzada = pd.crosstab(tabela[linha], tabela[coluna])
+    qui2, p, graus, esperado = stats.chi2_contingency(cruzada)
+    return {
+        "tabela": cruzada,
+        "qui2": float(qui2),
+        "p": float(p),
+        "graus": int(graus),
+        "esperado_minimo": float(esperado.min()),  # abaixo de 5 o teste fica pouco confiável
+    }
+EOF,
+  analise.py: <<<EOF
+"""Roteiro da análise: python analise.py"""
+
+from pathlib import Path
+
+from dados import carregar
+from estatistica import associacao, comparar_medias, correlacao, descritiva, regressao
+
+SAIDA = Path("saida")
+
+
+def desenhar(tabela, reta: dict) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")  # sem tela
+    import matplotlib.pyplot as plt
+
+    SAIDA.mkdir(exist_ok=True)
+    figura, (esq, dir_) = plt.subplots(1, 2, figsize=(11, 4))
+    grupos = sorted(tabela["grupo"].unique())
+    esq.boxplot([tabela.loc[tabela["grupo"] == g, "nota"] for g in grupos], tick_labels=grupos)
+    esq.set_title("Nota por grupo")
+    for g in grupos:
+        parte = tabela[tabela["grupo"] == g]
+        dir_.scatter(parte["horas_estudo"], parte["nota"], label=g, alpha=0.7)
+    xs = [tabela["horas_estudo"].min(), tabela["horas_estudo"].max()]
+    dir_.plot(xs, [reta["intercepto"] + reta["inclinacao"] * x for x in xs], color="black")
+    dir_.set_xlabel("horas de estudo")
+    dir_.set_ylabel("nota")
+    dir_.set_title(f"Nota × horas (R² = {reta['r2']:.2f})")
+    dir_.legend()
+    figura.tight_layout()
+    destino = SAIDA / "analise.png"
+    figura.savefig(destino, dpi=120)
+    return destino
+
+
+if __name__ == "__main__":
+    tabela = carregar()
+    print(f"{len(tabela)} linhas, {tabela.isna().sum().sum()} valores faltando\n")
+
+    print("== Descritiva")
+    print(descritiva(tabela, "nota", "grupo").to_string())
+
+    print("\n== A tutoria muda a nota?")
+    tutoria = tabela.loc[tabela["grupo"] == "tutoria", "nota"]
+    controle = tabela.loc[tabela["grupo"] == "controle", "nota"]
+    c = comparar_medias(tutoria, controle)
+    print(f"diferença das médias: {c['diferenca']:.2f} (IC 95%: {c['ic95'][0]:.2f} a {c['ic95'][1]:.2f})")
+    print(f"p = {c['p']:.4f} (Mann-Whitney: {c['p_mann_whitney']:.4f}), d de Cohen = {c['d_cohen']:.2f}")
+    print("→ diferença significativa a 5%" if c["significativo"] else "→ sem evidência de diferença a 5%")
+
+    print("\n== Horas de estudo e nota andam juntas?")
+    r = correlacao(tabela["horas_estudo"], tabela["nota"])
+    print(f"Pearson {r['pearson']:.2f} (IC 95%: {r['ic95'][0]:.2f} a {r['ic95'][1]:.2f}), Spearman {r['spearman']:.2f}")
+    reta = regressao(tabela["horas_estudo"], tabela["nota"])
+    print(f"cada hora a mais ≈ {reta['inclinacao']:.2f} ponto na nota (R² = {reta['r2']:.2f})")
+
+    print("\n== Grupo e aprovação estão associados?")
+    a = associacao(tabela, "grupo", "aprovado")
+    print(a["tabela"].to_string())
+    print(f"qui-quadrado = {a['qui2']:.2f}, p = {a['p']:.4f}")
+
+    print(f"\ngráficos em {desenhar(tabela, reta)}")
+EOF,
+  tests(
+    test_estatistica.py: <<<EOF
+import numpy as np
+import pytest
+
+from dados import gerar
+from estatistica import associacao, comparar_medias, correlacao, d_cohen, descritiva, regressao
+
+
+def test_descritiva_tem_uma_linha_por_grupo():
+    resumo = descritiva(gerar(), "nota", "grupo")
+    assert list(resumo.index) == ["controle", "tutoria"]
+    assert (resumo["count"] == 60).all()
+
+
+def test_d_cohen_de_um_desvio():
+    assert d_cohen([2, 3, 4], [1, 2, 3]) == pytest.approx(1.0)
+
+
+def test_diferenca_real_e_detectada():
+    rng = np.random.default_rng(1)
+    c = comparar_medias(rng.normal(1, 1, 200), rng.normal(0, 1, 200))
+    assert c["significativo"]
+    assert c["ic95"][0] < c["diferenca"] < c["ic95"][1]
+    assert c["ic95"][0] > 0
+
+
+def test_grupos_iguais_nao_dao_alarme_falso():
+    rng = np.random.default_rng(2)
+    c = comparar_medias(rng.normal(0, 1, 200), rng.normal(0, 1, 200))
+    assert not c["significativo"]
+    assert c["ic95"][0] < 0 < c["ic95"][1]
+
+
+def test_regressao_recupera_a_reta():
+    x = np.arange(20.0)
+    reta = regressao(x, 3 * x + 2)
+    assert reta["inclinacao"] == pytest.approx(3)
+    assert reta["intercepto"] == pytest.approx(2)
+    assert reta["r2"] == pytest.approx(1)
+
+
+def test_correlacao_perfeita():
+    x = np.arange(10.0)
+    assert correlacao(x, -2 * x)["pearson"] == pytest.approx(-1)
+
+
+def test_associacao_monta_a_tabela_cruzada():
+    a = associacao(gerar(), "grupo", "aprovado")
+    assert a["tabela"].to_numpy().sum() == 120
+    assert a["graus"] == 1
+    assert 0 <= a["p"] <= 1
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (dados, estatistica)
+EOF,
+  requirements.txt: <<<EOF
+pandas==3.0.6
+scipy==1.18.1
+matplotlib==3.11.2
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) analise.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv saida .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Análise estatística com pandas e scipy.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`) → resultados no terminal e `saida/analise.png`
+- Testar: `make test`
+
+| Pergunta | Função em `estatistica.py` |
+|---|---|
+| Como são os dados em cada grupo? | `descritiva` |
+| Dois grupos têm médias diferentes? | `comparar_medias` (t de Welch, IC 95%, Mann-Whitney, d de Cohen) |
+| Duas medidas andam juntas? | `correlacao` (Pearson e Spearman) |
+| Quanto uma medida muda com a outra? | `regressao` |
+| Duas categorias estão associadas? | `associacao` (qui-quadrado) |
+
+Leia sempre o **intervalo de confiança** e o **tamanho de efeito**, não só o valor de p.
+Para os seus dados, troque `carregar` em `dados.py` e os nomes das colunas em `analise.py`.
+EOF,
+  ?bin:python3
+)

@@ -7,7 +7,8 @@
 -- Partes (lua/custom/servidores/publicar/):
 --   init.lua      este fluxo: projeto atual → servidor (deploy, remover)
 --   preparar.lua  1) preparar um servidor novo (segurança + Docker)
---   stack.lua     2) containers do servidor (Postgres, Redis, proxy/HTTPS)
+--   stack.lua     2) containers do servidor (bancos, proxy/HTTPS)
+--   bancos.lua    os bancos da stack e o banco próprio de cada app
 --   oracle.lua    criar VPS grátis na Oracle Cloud / abrir portas
 --   comum.lua     dados de stack/deploy no servers.json
 -- Prévia editável + terminal: ../executar.lua
@@ -17,7 +18,7 @@
 --                 "port": 3000, "publish": { "mode": "sslip", "domain": "api.1-2-3-4.sslip.io" } }]
 --   "stacks":  [{ "server": "vps", "proxy": "caddy", "email": "", "postgres": true, "redis": false,
 --                 "cloudflared": false }]
--- Senhas (Postgres/Redis) e o token do Cloudflare ficam só no servidor, em ~/stack/.env.
+-- Senhas dos bancos e o token do Cloudflare ficam só no servidor, em ~/stack/.env.
 ------------------------------------------------------------------
 local M = {}
 local api = vim.api
@@ -29,6 +30,7 @@ local Remotos = require("custom.servidores.remotos")
 local Ssh = require("custom.servidores.ssh")
 local Exec = require("custom.servidores.executar")
 local Comum = require("custom.servidores.publicar.comum")
+local Bancos = require("custom.servidores.publicar.bancos")
 local sh, where = Comum.sh, Comum.where
 local notify = require("custom.base.ui").notifier("Deploy")
 
@@ -672,6 +674,95 @@ function M.app_name(dir)
   return name ~= "" and name or "app"
 end
 
+--- bancos que o projeto parece usar, pelo compose.yaml dele (as imagens dos serviços)
+function M.guess_dbs(dir)
+  local imagens = {
+    postgres = "image:%s*postgres",
+    mysql = "image:%s*mysql",
+    oracle = "image:%s*[%w%./-]*oracle",
+    sqlserver = "image:%s*[%w%./-]*mssql",
+    mongodb = "image:%s*mongo",
+    cassandra = "image:%s*cassandra",
+    redis = "image:%s*redis",
+  }
+  local text = ""
+  for _, name in ipairs({ "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml" }) do
+    local f = io.open(dir .. "/" .. name)
+    if f then
+      text = f:read("*a")
+      f:close()
+      break
+    end
+  end
+  local out = {}
+  for _, b in ipairs(Bancos.lista) do
+    if text:find(imagens[b.id]) then
+      out[#out + 1] = b.id
+    end
+  end
+  return out
+end
+
+--- Lista de marcar: os bancos da stack que ESTA app usa → cb(lista de ids).
+--- A app recebe só as variáveis deles e ganha um banco próprio com o nome dela.
+function M.choose_dbs(d, marcados, cb)
+  local set = {}
+  for _, id in ipairs(marcados) do
+    set[id] = true
+  end
+  local function menu()
+    local items = {}
+    for _, b in ipairs(Bancos.lista) do
+      items[#items + 1] = { b.id, ("[%s] %s"):format(set[b.id] and "x" or " ", b.nome) }
+    end
+    items[#items + 1] = { false, "▶ Continuar" }
+    select(
+      items,
+      ("Bancos que %s usa (banco próprio: %s)"):format(d.name, Bancos.nome_do_banco({ name = d.name, bancos = {} })),
+      function(x)
+        return x[2]
+      end,
+      function(x)
+        if x[1] then
+          set[x[1]] = not set[x[1]] or nil
+          return menu()
+        end
+        local ids = {}
+        for _, b in ipairs(Bancos.lista) do
+          if set[b.id] then
+            ids[#ids + 1] = b.id
+          end
+        end
+        cb(ids)
+      end
+    )
+  end
+  menu()
+end
+
+--- grava os bancos da app e liga na stack do servidor os que faltavam
+function M.set_dbs(d, ids)
+  d.bancos = ids
+  local st = Comum.stack_of(d.server)
+  local novos = {}
+  for _, id in ipairs(ids) do
+    if not st[id] then
+      st[id] = true
+      novos[#novos + 1] = Bancos.por_id[id].nome
+    end
+  end
+  if #novos > 0 then
+    Comum.save_stack(st)
+    notify(("%s ligado na stack de %s (sobe no próximo deploy)"):format(table.concat(novos, ", "), d.server))
+    for _, id in ipairs(ids) do
+      local b = Bancos.por_id[id]
+      if b.nota and vim.tbl_contains(novos, b.nome) then
+        notify(b.nota)
+      end
+    end
+  end
+end
+
 --- Cria a configuração de deploy do projeto (assistente)
 local function new_deploy(dir)
   if vim.fs.normalize(dir) == vim.fs.normalize(vim.fn.expand("~")) then
@@ -750,6 +841,17 @@ function M._new_deploy_rest(dir, kind, port, name, server)
               M.deploy(d)
             end)
           end)
+        end
+        local publicar = finish
+        if m[1] == "docker" and kind == "static" then
+          d.bancos = {} -- site só de arquivos: não pergunta
+        elseif m[1] == "docker" then
+          finish = function()
+            M.choose_dbs(d, M.guess_dbs(dir), function(ids)
+              M.set_dbs(d, ids)
+              publicar()
+            end)
+          end
         end
         if m[1] == "systemd" then
           local exec = ({
@@ -928,64 +1030,91 @@ function M.deploy_menu(d)
       d.name,
       d.name
     )
-  select(
-    {
-      {
-        "▶ Deploy agora (enviar código e reiniciar)",
-        function()
-          M.deploy(d)
-        end,
-      },
-      {
-        "Logs ao vivo",
-        function()
-          Exec.run_script(server, logs, "logs " .. d.name)
-        end,
-      },
-      {
-        "Abrir no navegador: " .. url,
-        function()
-          if url:match("^https?://") then
-            vim.ui.open(url)
-          else
-            notify(url)
-          end
-        end,
-      },
-      {
-        "Mudar forma de publicar",
-        function()
-          choose_publish(d, server, function(publish)
-            d.publish = publish
-            Comum.save_deploy(d)
-            ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
-              require("custom.servidores.publicar.stack").apply_stack(server, { cf_token = M._cf_token })
-              M._cf_token = nil
-            end)
-          end)
-        end,
-      },
-      {
-        "Editar .env de produção (no servidor)",
-        function()
-          Exec.run_script(server, ("${EDITOR:-nano} ~/apps/%s/.env"):format(d.name), ".env " .. d.name)
-        end,
-      },
-      {
-        "Remover (só da lista, ou desligando no servidor)",
-        function()
-          M.remove(d)
-        end,
-      },
-    },
-    ("%s → %s (%s)"):format(d.name, d.server, d.mode),
-    function(x)
-      return x[1]
+  local bancos_item = {
+    "Bancos desta app: "
+      .. (d.bancos == nil and "todos os da stack, banco compartilhado “app”" or (#d.bancos == 0 and "nenhum" or table.concat(
+        vim.tbl_map(function(id)
+          return Bancos.por_id[id] and Bancos.por_id[id].nome or id
+        end, d.bancos),
+        ", "
+      )))
+      .. " (trocar)",
+    function()
+      if d.bancos == nil then
+        notify(
+          ("Hoje %s usa o banco compartilhado “app”. Ao escolher os bancos ela passa a usar um banco próprio (“%s”), que começa vazio; os dados antigos continuam no banco “app”."):format(
+            d.name,
+            Bancos.nome_do_banco({ name = d.name, bancos = {} })
+          ),
+          vim.log.levels.WARN
+        )
+      end
+      M.choose_dbs(d, d.bancos or M.guess_dbs(d.dir or ""), function(ids)
+        M.set_dbs(d, ids)
+        Comum.save_deploy(d)
+        notify("Bancos de " .. d.name .. " salvos: valem no próximo ▶ Deploy")
+        M.deploy_menu(d)
+      end)
     end,
-    function(x)
-      x[2]()
-    end
-  )
+  }
+
+  local items = {
+    {
+      "▶ Deploy agora (enviar código e reiniciar)",
+      function()
+        M.deploy(d)
+      end,
+    },
+    {
+      "Logs ao vivo",
+      function()
+        Exec.run_script(server, logs, "logs " .. d.name)
+      end,
+    },
+    {
+      "Abrir no navegador: " .. url,
+      function()
+        if url:match("^https?://") then
+          vim.ui.open(url)
+        else
+          notify(url)
+        end
+      end,
+    },
+    {
+      "Mudar forma de publicar",
+      function()
+        choose_publish(d, server, function(publish)
+          d.publish = publish
+          Comum.save_deploy(d)
+          ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
+            require("custom.servidores.publicar.stack").apply_stack(server, { cf_token = M._cf_token })
+            M._cf_token = nil
+          end)
+        end)
+      end,
+    },
+    {
+      "Editar .env de produção (no servidor)",
+      function()
+        Exec.run_script(server, ("${EDITOR:-nano} ~/apps/%s/.env"):format(d.name), ".env " .. d.name)
+      end,
+    },
+    {
+      "Remover (só da lista, ou desligando no servidor)",
+      function()
+        M.remove(d)
+      end,
+    },
+  }
+  if d.mode ~= "systemd" then
+    table.insert(items, 5, bancos_item)
+  end
+  select(items, ("%s → %s (%s)"):format(d.name, d.server, d.mode), function(x)
+    return x[1]
+  end, function(x)
+    x[2]()
+  end)
 end
 
 --- <leader>kw: deploy do projeto atual (cria a configuração na 1ª vez)

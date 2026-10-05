@@ -1,0 +1,246 @@
+# Teste A/B de taxa de conversão: planejar o tamanho da amostra e analisar o resultado
+#   make planejar · make run (ou <leader>rr) analisa · make test
+# Análise por três caminhos que devem concordar: teste z, bootstrap e Bayes (beta-binomial).
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Carrega o experimento: uma linha por visitante (variante A ou B, converteu 0 ou 1)."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+CSV = Path("dados/experimento.csv")
+
+
+def gerar(n_por_variante: int = 4000, taxa_a: float = 0.10, taxa_b: float = 0.12, semente: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(semente)
+    return pd.DataFrame(
+        {
+            "variante": np.repeat(["A", "B"], n_por_variante),
+            "converteu": np.concatenate(
+                [rng.binomial(1, taxa_a, n_por_variante), rng.binomial(1, taxa_b, n_por_variante)]
+            ),
+        }
+    )
+
+
+def carregar() -> pd.DataFrame:
+    if not CSV.exists():
+        CSV.parent.mkdir(parents=True, exist_ok=True)
+        gerar().to_csv(CSV, index=False)
+    return pd.read_csv(CSV)
+EOF,
+  ab.py: <<<EOF
+"""Contas do teste A/B para proporções (taxa de conversão)."""
+
+import math
+
+import numpy as np
+from scipy import stats
+
+
+def tamanho_da_amostra(taxa_base: float, efeito_minimo: float, alfa: float = 0.05, poder: float = 0.8) -> int:
+    """Visitantes POR VARIANTE para detectar `efeito_minimo` (diferença absoluta, ex: 0.02).
+
+    Decida isso ANTES de começar: parar o teste quando "deu significativo" infla o falso positivo.
+    """
+    p1, p2 = taxa_base, taxa_base + efeito_minimo
+    z_alfa = stats.norm.ppf(1 - alfa / 2)
+    z_poder = stats.norm.ppf(poder)
+    media = (p1 + p2) / 2
+    n = (
+        z_alfa * math.sqrt(2 * media * (1 - media)) + z_poder * math.sqrt(p1 * (1 - p1) + p2 * (1 - p2))
+    ) ** 2 / efeito_minimo**2
+    return math.ceil(n)
+
+
+def teste_z(conv_a: int, n_a: int, conv_b: int, n_b: int, alfa: float = 0.05) -> dict:
+    """Teste z bilateral de duas proporções, com IC da diferença (B - A)."""
+    p_a, p_b = conv_a / n_a, conv_b / n_b
+    conjunta = (conv_a + conv_b) / (n_a + n_b)
+    erro_teste = math.sqrt(conjunta * (1 - conjunta) * (1 / n_a + 1 / n_b))
+    z = (p_b - p_a) / erro_teste
+    erro_ic = math.sqrt(p_a * (1 - p_a) / n_a + p_b * (1 - p_b) / n_b)
+    margem = stats.norm.ppf(1 - alfa / 2) * erro_ic
+    return {
+        "taxa_a": p_a,
+        "taxa_b": p_b,
+        "diferenca": p_b - p_a,
+        "ganho_relativo": (p_b - p_a) / p_a,
+        "ic": (p_b - p_a - margem, p_b - p_a + margem),
+        "z": z,
+        "p": float(2 * stats.norm.sf(abs(z))),
+    }
+
+
+def bootstrap(a: np.ndarray, b: np.ndarray, repeticoes: int = 5000, alfa: float = 0.05, semente: int = 0):
+    """IC da diferença por reamostragem: não supõe nenhuma distribuição."""
+    rng = np.random.default_rng(semente)
+    # reamostrar 0/1 com reposição equivale a sortear a contagem de uma binomial
+    taxa_a = rng.binomial(len(a), a.mean(), repeticoes) / len(a)
+    taxa_b = rng.binomial(len(b), b.mean(), repeticoes) / len(b)
+    baixo, alto = np.quantile(taxa_b - taxa_a, [alfa / 2, 1 - alfa / 2])
+    return float(baixo), float(alto)
+
+
+def prob_b_melhor(conv_a: int, n_a: int, conv_b: int, n_b: int, amostras: int = 100_000, semente: int = 0) -> float:
+    """P(taxa de B > taxa de A) com priori uniforme: posteriori Beta(1 + sucessos, 1 + fracassos)."""
+    rng = np.random.default_rng(semente)
+    a = rng.beta(1 + conv_a, 1 + n_a - conv_a, amostras)
+    b = rng.beta(1 + conv_b, 1 + n_b - conv_b, amostras)
+    return float((b > a).mean())
+EOF,
+  planejar.py: <<<EOF
+"""Quantos visitantes o teste precisa: python planejar.py [taxa_base] [efeito_minimo]"""
+
+import sys
+
+from ab import tamanho_da_amostra
+
+if __name__ == "__main__":
+    taxa = float(sys.argv[1]) if len(sys.argv) > 1 else 0.10
+    efeito = float(sys.argv[2]) if len(sys.argv) > 2 else 0.02
+    print(f"taxa atual {taxa:.1%}, menor diferença que interessa {efeito:.1%} (em pontos percentuais)")
+    print(f"{'poder':>6} {'por variante':>13} {'total':>8}")
+    for poder in (0.8, 0.9, 0.95):
+        n = tamanho_da_amostra(taxa, efeito, poder=poder)
+        print(f"{poder:>6.0%} {n:>13} {2 * n:>8}")
+    print("\npoder = chance de detectar a diferença se ela existir; alfa = 5% (falso positivo)")
+EOF,
+  analisar.py: <<<EOF
+"""Analisa dados/experimento.csv: python analisar.py"""
+
+from ab import bootstrap, prob_b_melhor, tamanho_da_amostra, teste_z
+from dados import carregar
+
+if __name__ == "__main__":
+    tabela = carregar()
+    resumo = tabela.groupby("variante")["converteu"].agg(["sum", "count"])
+    (conv_a, n_a), (conv_b, n_b) = resumo.loc["A"], resumo.loc["B"]
+    z = teste_z(conv_a, n_a, conv_b, n_b)
+
+    print(f"A: {conv_a}/{n_a} = {z['taxa_a']:.2%}    B: {conv_b}/{n_b} = {z['taxa_b']:.2%}")
+    print(f"diferença (B - A): {z['diferenca']:+.2%} pontos, ganho relativo {z['ganho_relativo']:+.1%}")
+    print(f"teste z:   p = {z['p']:.4f}, IC 95% de {z['ic'][0]:+.2%} a {z['ic'][1]:+.2%}")
+
+    a = tabela.loc[tabela["variante"] == "A", "converteu"].to_numpy()
+    b = tabela.loc[tabela["variante"] == "B", "converteu"].to_numpy()
+    baixo, alto = bootstrap(a, b)
+    print(f"bootstrap: IC 95% de {baixo:+.2%} a {alto:+.2%}")
+    print(f"Bayes:     P(B melhor que A) = {prob_b_melhor(conv_a, n_a, conv_b, n_b):.1%}")
+
+    necessario = tamanho_da_amostra(z["taxa_a"], abs(z["diferenca"]) or 0.01)
+    if min(n_a, n_b) < necessario:
+        print(f"\natenção: para uma diferença desse tamanho seriam precisos {necessario} por variante")
+    if z["p"] < 0.05 and z["ic"][0] > 0:
+        print("\n→ B converte mais que A (significativo a 5%)")
+    elif z["p"] < 0.05:
+        print("\n→ B converte MENOS que A (significativo a 5%)")
+    else:
+        print("\n→ sem evidência de diferença: não troque só por este teste")
+EOF,
+  tests(
+    test_ab.py: <<<EOF
+import numpy as np
+import pytest
+
+from ab import bootstrap, prob_b_melhor, tamanho_da_amostra, teste_z
+from dados import gerar
+
+
+def test_tamanho_da_amostra_confere_com_a_tabela():
+    # 10% → 12%, alfa 5%, poder 80%: valor clássico dos livros
+    assert tamanho_da_amostra(0.10, 0.02) == pytest.approx(3841, abs=5)
+
+
+def test_efeito_menor_pede_mais_gente():
+    assert tamanho_da_amostra(0.10, 0.01) > 3 * tamanho_da_amostra(0.10, 0.02)
+    assert tamanho_da_amostra(0.10, 0.02, poder=0.9) > tamanho_da_amostra(0.10, 0.02)
+
+
+def test_taxas_iguais_dao_p_igual_a_um():
+    z = teste_z(100, 1000, 100, 1000)
+    assert z["p"] == pytest.approx(1)
+    assert z["ic"][0] < 0 < z["ic"][1]
+
+
+def test_diferenca_grande_e_significativa():
+    z = teste_z(100, 1000, 150, 1000)
+    assert z["p"] < 0.01
+    assert z["ic"][0] > 0
+    assert z["ganho_relativo"] == pytest.approx(0.5)
+
+
+def test_tres_caminhos_concordam():
+    tabela = gerar()
+    a = tabela.loc[tabela["variante"] == "A", "converteu"].to_numpy()
+    b = tabela.loc[tabela["variante"] == "B", "converteu"].to_numpy()
+    z = teste_z(a.sum(), len(a), b.sum(), len(b))
+    baixo, alto = bootstrap(a, b)
+    assert np.allclose(z["ic"], (baixo, alto), atol=0.003)
+    assert prob_b_melhor(a.sum(), len(a), b.sum(), len(b)) > 0.95
+    assert z["p"] < 0.05
+
+
+def test_sem_diferenca_a_probabilidade_fica_perto_de_meio():
+    assert prob_b_melhor(100, 1000, 100, 1000) == pytest.approx(0.5, abs=0.02)
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (ab, dados)
+EOF,
+  requirements.txt: <<<EOF
+numpy==2.5.3
+pandas==3.0.6
+scipy==1.18.1
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) analisar.py
+
+planejar: .venv
+	$(PY) planejar.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run planejar test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Teste A/B de taxa de conversão.
+
+- Antes do teste: `make planejar` (ou `.venv/bin/python planejar.py 0.10 0.02`) diz quantos visitantes são precisos
+- Depois do teste: `make run` (no Neovim: `<leader>rr`) analisa `dados/experimento.csv`
+- Testar as contas: `make test`
+
+O CSV tem uma linha por visitante: `variante` (A ou B) e `converteu` (0 ou 1). Na primeira vez é criado um de exemplo.
+
+A análise usa três caminhos, e eles devem concordar:
+- **teste z**: valor de p e intervalo de confiança da diferença;
+- **bootstrap**: o mesmo intervalo, sem supor distribuição;
+- **Bayes**: a probabilidade de B ser melhor que A.
+
+Regras que evitam conclusão errada: decida o tamanho da amostra antes, não pare o teste ao ver "significativo", e olhe o intervalo (o tamanho do ganho), não só o p.
+EOF,
+  ?bin:python3
+)

@@ -15,6 +15,151 @@ ok(
   files["compose.yaml"]:find("postgres:") and files["Caddyfile"]:find("reverse_proxy 127.0.0.1:3000"),
   "stack de containers (compose + Caddy)"
 )
+section("Stack: outros bancos e banco por app")
+do
+  local Bancos = require("custom.servidores.publicar.bancos")
+  local antigo = { name = "api", mode = "docker", port = 3000 }
+  local so_pg = Stack.stack_files({ server = "vps", postgres = true, redis = true }, { antigo })["compose.yaml"]
+  ok(
+    so_pg:find("DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD}@postgres:5432/app", 1, true)
+      and so_pg:find("REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379", 1, true)
+      and so_pg:find("depends_on: [postgres, redis]", 1, true)
+      and not so_pg:find("DB_CONNECTION"),
+    "deploy antigo (sem escolher bancos): mesmas variáveis de antes, banco compartilhado “app”",
+    so_pg
+  )
+  local todos = { server = "vps" }
+  for _, b in ipairs(Bancos.lista) do
+    todos[b.id] = true
+  end
+  local loja = { name = "minha-loja", mode = "docker", port = 8000, bancos = { "mysql", "mongodb" } }
+  local notas = { name = "9notas", mode = "docker", port = 8001, bancos = { "sqlserver", "oracle", "cassandra" } }
+  local site = { name = "site", mode = "docker", port = 8002, bancos = {} }
+  local c = Stack.stack_files(todos, { loja, notas, site, antigo })["compose.yaml"]
+  local function bloco(nome)
+    return c:match("\n  " .. vim.pesc(nome) .. ":\n(.-)\n\n") or c:match("\n  " .. vim.pesc(nome) .. ":\n(.*)$") or ""
+  end
+  local servicos = true
+  for _, img in ipairs({
+    "postgres:16",
+    "mysql:8.4",
+    "gvenzl/oracle-free:23",
+    "mcr.microsoft.com/mssql/server:2022",
+    "mongo:8",
+    "cassandra:5",
+    "redis:7",
+  }) do
+    servicos = servicos and c:find("image: " .. img, 1, true) ~= nil
+  end
+  ok(servicos, "cada banco ligado vira um serviço do compose", c)
+  local portas_locais = true
+  for porta in c:gmatch('%- "([^"]+):%d+"') do
+    portas_locais = portas_locais and (porta:find("^127%.0%.0%.1:") ~= nil)
+  end
+  ok(portas_locais, "todo banco (e app) escuta só em 127.0.0.1")
+  local l = bloco("minha-loja")
+  ok(
+    l:find("DATABASE_URL: mysql://app:${MYSQL_PASSWORD}@mysql:3306/minha_loja", 1, true)
+      and l:find("MYSQL_URL: mysql://app:${MYSQL_PASSWORD}@mysql:3306/minha_loja", 1, true)
+      and l:find("DB_CONNECTION: mysql", 1, true)
+      and l:find("DB_DATABASE: minha_loja", 1, true)
+      and l:find("MONGODB_URL: mongodb://app:${MONGO_PASSWORD}@mongodb:27017/minha_loja?authSource=admin", 1, true)
+      and l:find("depends_on: [mysql, mongodb]", 1, true)
+      and not l:find("postgres")
+      and not l:find("REDIS_URL"),
+    "app com bancos escolhidos: só as variáveis deles e banco com o nome da app",
+    l
+  )
+  local n = bloco("9notas")
+  ok(
+    -- ordem do DATABASE_URL: Postgres, MySQL, Oracle, SQL Server → aqui o Oracle vem antes
+    n:find("DATABASE_URL: oracle://app_9notas:${ORACLE_PASSWORD}@oracle:1521/FREEPDB1", 1, true)
+      and n:find("SPRING_DATASOURCE_USERNAME: app_9notas", 1, true)
+      and n:find(
+        "MSSQL_URL: sqlserver://app:${MSSQL_PASSWORD}@sqlserver:1433?database=app_9notas&encrypt=disable",
+        1,
+        true
+      )
+      and n:find("CASSANDRA_KEYSPACE: app_9notas", 1, true),
+    "DATABASE_URL aponta para o primeiro relacional da app; nome que começa com número ganha prefixo",
+    n
+  )
+  ok(
+    not bloco("site"):find("depends_on") and not bloco("site"):find("_URL"),
+    "app sem banco não recebe variável de banco",
+    bloco("site")
+  )
+  ok(
+    bloco("api"):find("DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD}@postgres:5432/app", 1, true)
+      and bloco("api"):find("MONGODB_URL: mongodb://app:${MONGO_PASSWORD}@mongodb:27017/app", 1, true),
+    "deploy antigo com bancos novos ligados: recebe todos, no banco “app”",
+    bloco("api")
+  )
+  local script = Stack.stack_script(todos, { loja, notas, site, antigo })
+  ok(
+    script:find("MSSQL_PASSWORD=Aa1$(rnd)", 1, true)
+      and script:find("ORACLE_PASSWORD=o$(rnd)", 1, true)
+      and script:find("MYSQL_ROOT_PASSWORD=$(rnd)", 1, true),
+    "senhas novas nascem no servidor (SQL Server e Oracle com o prefixo que eles exigem)"
+  )
+  ok(
+    script:find("grep -qw avx /proc/cpuinfo", 1, true) and script:find('"$(uname -m)" != x86_64', 1, true),
+    "o script confere AVX (MongoDB) e x86-64 (SQL Server) antes de subir"
+  )
+  local up_bancos, up_tudo =
+    script:find("$DC up -d mysql oracle sqlserver cassandra", 1, true),
+    script:find("$DC up -d --remove-orphans", 1, true)
+  ok(
+    up_bancos
+      and up_bancos < up_tudo
+      and script:find("CREATE DATABASE IF NOT EXISTS minha_loja", 1, true)
+      and script:find("createAppUser app_9notas", 1, true)
+      and script:find("CREATE DATABASE [app_9notas]", 1, true)
+      and script:find("CREATE KEYSPACE IF NOT EXISTS app_9notas", 1, true),
+    "os bancos sobem antes das apps e o banco de cada app é criado",
+    script
+  )
+  local legado = Stack.stack_script({ server = "vps", postgres = true, redis = true }, { antigo })
+  ok(
+    not legado:find("pronto()", 1, true)
+      and legado:find("POSTGRES_PASSWORD=$(rnd)", 1, true)
+      and not legado:find("MYSQL"),
+    "stack antiga (Postgres + Redis, sem banco por app): o script não ganha passos novos"
+  )
+  local abriveis = Stack.bancos_abriveis(todos, { loja, notas, site, antigo })
+  local nomes = vim.tbl_map(function(x)
+    return x.banco.id .. "/" .. x.nome
+  end, abriveis)
+  ok(
+    vim.tbl_contains(nomes, "mysql/minha_loja")
+      and vim.tbl_contains(nomes, "mysql/app")
+      and vim.tbl_contains(nomes, "redis/app")
+      and not vim.tbl_contains(nomes, "redis/minha_loja")
+      and not vim.tbl_contains(nomes, "postgres/minha_loja"),
+    "abrir no editor: lista o banco compartilhado e o de cada app que usa aquele banco",
+    table.concat(nomes, " ")
+  )
+  local b = Bancos.por_id
+  ok(
+    b.postgres.editor("loja", 15432, "s3") == "postgresql://app:s3@127.0.0.1:15432/loja"
+      and b.oracle.editor("loja", 11521, "s3") == "oracle://loja:s3@127.0.0.1:11521/FREEPDB1"
+      and b.cassandra.terminal("loja", 19042, "s3")[1] == "cqlsh"
+      and b.cassandra.editor == nil,
+    "endereços do editor passam pelo túnel local; Cassandra abre o cqlsh"
+  )
+  local pasta = tmp .. "/adivinha"
+  vim.fn.mkdir(pasta, "p")
+  vim.fn.writefile(
+    { "services:", "  db:", "    image: mcr.microsoft.com/mssql/server:2022-latest", "  cache:", "    image: redis:8" },
+    pasta .. "/compose.yaml"
+  )
+  ok(
+    vim.deep_equal(Publicar.guess_dbs(pasta), { "sqlserver", "redis" }) and #Publicar.guess_dbs(tmp) == 0,
+    "o deploy sugere os bancos pelo compose.yaml do projeto",
+    vim.inspect(Publicar.guess_dbs(pasta))
+  )
+end
+
 vim.fn.mkdir(tmp .. "/site", "p")
 vim.fn.writefile({ "<h1>oi</h1>" }, tmp .. "/site/index.html")
 ok(Publicar.project_kind(tmp .. "/site") == "static", "site só com index.html é reconhecido (Dockerfile estático)")

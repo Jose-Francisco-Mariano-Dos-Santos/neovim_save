@@ -569,3 +569,45 @@ do
   end
   H.ok(cmd and cmd:find("['\"]%./meu pacote['\"]"), "go test do pacote vai entre aspas", cmd)
 end
+
+section("Rust, Zig e Julia: projeto e arquivo sozinho")
+do
+  local R = require("custom.codigo.runner")
+  local function project(name)
+    for _, p in ipairs(R.projects) do
+      if p.name == name then
+        return p
+      end
+    end
+  end
+  local cargo, zig, julia = project("cargo"), project("zig"), project("julia")
+  H.ok(cargo and zig and julia, "os três tipos de projeto existem")
+  if cargo and zig and julia then
+    H.ok(cargo.run("/x", { args = "a b" }) == "cargo run --quiet -- a b", "cargo: argumentos depois de --")
+    H.ok(zig.run("/x", { args = "3 1.5" }) == "zig build run -- 3 1.5", "zig: argumentos depois de --")
+
+    local root = H.tmp .. "/projeto julia"
+    vim.fn.mkdir(root .. "/test", "p")
+    vim.fn.writefile({ "[deps]" }, root .. "/Project.toml")
+    H.ok(julia.test(root):find("Pkg.test()", 1, true), "julia sem test/runtests.jl: Pkg.test()")
+    vim.fn.writefile({ "" }, root .. "/main.jl")
+    vim.fn.writefile({ "" }, root .. "/test/runtests.jl")
+    H.ok(julia.run(root, {}):find("^julia %-%-project=%. ['\"]?main%.jl"), "julia roda o main.jl da raiz", julia.run(root, {}))
+    H.ok(julia.test(root) == "julia --project=. test/runtests.jl", "julia com test/runtests.jl roda o arquivo")
+
+    -- servidor pronto em Rust tem Cargo.toml e compose.yaml na mesma pasta: vale o da linguagem (como no Go)
+    local both = H.tmp .. "/rust-compose"
+    vim.fn.mkdir(both .. "/src", "p")
+    vim.fn.writefile({ "[package]" }, both .. "/Cargo.toml")
+    vim.fn.writefile({ "services: {}" }, both .. "/compose.yaml")
+    vim.fn.writefile({ "fn main() {}" }, both .. "/src/main.rs")
+    vim.cmd.edit(vim.fn.fnameescape(both .. "/src/main.rs"))
+    local found = R.detect()
+    H.ok(found and found.name == "cargo", "Cargo.toml + compose.yaml: projeto cargo", found and found.name)
+    vim.cmd("silent! %bwipeout!")
+  end
+  for ft, prog in pairs({ julia = "julia ", r = "Rscript ", zig = "zig run ", rust = "rustc ", asm = "nasm ", nasm = "nasm " }) do
+    local cmd = R.single[ft] and R.single[ft](H.tmp .. "/meu arquivo.x")
+    H.ok(cmd and cmd:sub(1, #prog) == prog and cmd:find("meu arquivo.x", 1, true), "arquivo sozinho: " .. ft, cmd)
+  end
+end

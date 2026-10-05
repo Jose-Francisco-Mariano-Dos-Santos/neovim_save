@@ -24,10 +24,12 @@ local areas = {
   "seguranca",
   "web",
   "remoto",
+  "bancos",
   "preparar",
   "celular",
   "escola",
   "devcheck",
+  "espaco",
 }
 local only = arg and arg[1]
 for _, area in ipairs(areas) do

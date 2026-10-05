@@ -1,6 +1,6 @@
 ------------------------------------------------------------------
 -- PUBLICAR · 2) STACK DE CONTAINERS (~/stack/compose.yaml no servidor):
--- Postgres, Redis, proxy com HTTPS (Caddy ou Nginx+certbot), Cloudflare
+-- bancos (bancos.lua), proxy com HTTPS (Caddy ou Nginx+certbot), Cloudflare
 -- Tunnel e as apps. Bancos e apps só escutam em 127.0.0.1; só o proxy
 -- (80/443) fica exposto.
 ------------------------------------------------------------------
@@ -9,7 +9,9 @@ local ui = require("custom.base.ui")
 local input, select = ui.input, ui.select
 local Exec = require("custom.servidores.executar")
 local Comum = require("custom.servidores.publicar.comum")
+local Bancos = require("custom.servidores.publicar.bancos")
 local sh = Comum.sh
+local notify = ui.notifier("Servidores")
 
 -- 2) STACK DE CONTAINERS (~/stack/compose.yaml)
 ---------------------------------------------------------------
@@ -45,32 +47,11 @@ function M.stack_files(st, apps)
     services[#services + 1] = text
   end
 
-  if st.postgres then
-    svc([[
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: app
-    volumes:
-      - pg:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"   # só local/túnel SSH, nunca exposto]])
-    volumes[#volumes + 1] = "  pg:"
-  end
-  if st.redis then
-    svc([[
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
-    volumes:
-      - redis:/data
-    ports:
-      - "127.0.0.1:6379:6379"]])
-    volumes[#volumes + 1] = "  redis:"
+  for _, b in ipairs(Bancos.ligados(st)) do
+    svc(b.servico)
+    for _, v in ipairs(b.volumes) do
+      volumes[#volumes + 1] = ("  %s:"):format(v)
+    end
   end
 
   local sites = M.proxied_sites(apps)
@@ -181,24 +162,8 @@ function M.stack_files(st, apps)
       local p = d.publish or {}
       local bind = p.mode == "ip" and ("0.0.0.0:%d"):format(p.public_port or d.port) or ("127.0.0.1:%d"):format(d.port)
       local env = { ('PORT: "%d"'):format(d.port) }
-      if st.postgres then
-        vim.list_extend(env, {
-          "DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD}@postgres:5432/app",
-          "SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/app",
-          "SPRING_DATASOURCE_USERNAME: app",
-          "SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}",
-        })
-      end
-      if st.redis then
-        env[#env + 1] = "REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379"
-      end
-      local deps = {}
-      if st.postgres then
-        deps[#deps + 1] = "postgres"
-      end
-      if st.redis then
-        deps[#deps + 1] = "redis"
-      end
+      local db_env, deps = Bancos.env(st, d)
+      vim.list_extend(env, db_env)
       local block = {
         ("  %s:"):format(d.name),
         ("    build: ../apps/%s"):format(d.name),
@@ -253,9 +218,8 @@ function M.stack_script(st, apps, opts)
     "# senhas geradas no servidor na 1ª vez (nunca saem de lá)",
     "touch .env && chmod 600 .env",
     "rnd() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n'; }",
-    "grep -q '^POSTGRES_PASSWORD=' .env || echo \"POSTGRES_PASSWORD=$(rnd)\" >> .env",
-    "grep -q '^REDIS_PASSWORD=' .env || echo \"REDIS_PASSWORD=$(rnd)\" >> .env",
   }
+  vim.list_extend(out, Bancos.linhas_antes(st))
   if opts.cf_token then
     vim.list_extend(out, {
       "sed -i '/^CF_TUNNEL_TOKEN=/d' .env",
@@ -327,6 +291,7 @@ function M.stack_script(st, apps, opts)
   if opts.build then
     out[#out + 1] = "$DC build " .. opts.build
   end
+  vim.list_extend(out, Bancos.linhas_criar(st, apps, sh))
   vim.list_extend(out, {
     "SVCS=",
     "for s in $($DC config --services); do",
@@ -482,6 +447,169 @@ M.cf_explain = {
   "   `HTTP` → `localhost:<porta da app>` (o cloudflared usa a rede do servidor).",
 }
 
+--- Lista de marcar os bancos do servidor. Marcar só grava a escolha neste PC:
+--- nada muda no servidor até o ▶ Aplicar.
+function M.bancos_menu(srv)
+  local st = Comum.stack_of(srv.name)
+  local largura = 0
+  for _, b in ipairs(Bancos.lista) do
+    largura = math.max(largura, vim.fn.strdisplaywidth(b.nome))
+  end
+  local items = {}
+  for _, b in ipairs(Bancos.lista) do
+    local nome = b.nome .. (" "):rep(largura - vim.fn.strdisplaywidth(b.nome))
+    items[#items + 1] = {
+      ("[%s] %s  porta %-5d%s"):format(st[b.id] and "x" or " ", nome, b.porta, b.aviso and ("  " .. b.aviso) or ""),
+      function()
+        st[b.id] = not st[b.id]
+        Comum.save_stack(st)
+        if st[b.id] and b.nota then
+          notify(b.nota)
+        elseif not st[b.id] then
+          local usam = {}
+          for _, d in ipairs(Comum.deploys_of(srv.name)) do
+            if d.bancos and vim.tbl_contains(d.bancos, b.id) then
+              usam[#usam + 1] = d.name
+            end
+          end
+          if #usam > 0 then
+            notify(
+              ("%s desmarcado, mas %s usa(m) este banco: depois do Aplicar a app fica sem ele. Os dados continuam no volume."):format(
+                b.nome,
+                table.concat(usam, ", ")
+              ),
+              vim.log.levels.WARN
+            )
+          end
+        end
+        M.bancos_menu(srv)
+      end,
+    }
+  end
+  items[#items + 1] = {
+    "← Voltar (as mudanças valem no ▶ Aplicar)",
+    function()
+      M.stack_menu(srv)
+    end,
+  }
+  select(items, "Bancos de dados · " .. srv.name, function(x)
+    return x[1]
+  end, function(x)
+    x[2]()
+  end)
+end
+
+--- bancos que dá para abrir: cada banco ligado × cada banco de app dentro dele
+function M.bancos_abriveis(st, apps)
+  local out = {}
+  for _, b in ipairs(Bancos.ligados(st)) do
+    local nomes = { "app" }
+    for _, d in ipairs(apps) do
+      local n = Bancos.nome_do_banco(d)
+      if d.bancos and vim.tbl_contains(d.bancos, b.id) and not vim.tbl_contains(nomes, n) then
+        nomes[#nomes + 1] = n
+      end
+    end
+    for _, n in ipairs(b.compartilhado and { "app" } or nomes) do
+      out[#out + 1] = { banco = b, nome = n }
+    end
+  end
+  return out
+end
+
+--- Registra a conexão no dadbod (<leader>D) e abre a lista. A senha fica só
+--- na memória desta sessão do Neovim (vim.g.dbs), nunca em arquivo.
+function M.registrar_no_editor(nome, url)
+  local dbs = {}
+  local atual = vim.g.dbs
+  if type(atual) == "table" then
+    if vim.islist(atual) then
+      dbs = atual
+    else
+      for k, v in pairs(atual) do
+        dbs[#dbs + 1] = { name = k, url = v }
+      end
+    end
+  end
+  dbs = vim.tbl_filter(function(x)
+    return x.name ~= nome
+  end, dbs)
+  dbs[#dbs + 1] = { name = nome, url = url }
+  vim.g.dbs = dbs
+  if vim.fn.exists("*db_ui#reset_state") == 1 then
+    pcall(vim.fn["db_ui#reset_state"]) -- lista já aberta antes: relê vim.g.dbs
+  end
+  local ok = pcall(vim.cmd, "DBUI")
+  if not ok then
+    notify(
+      "Conexão registrada como “" .. nome .. "”, mas o :DBUI não abriu (plugin vim-dadbod-ui)",
+      vim.log.levels.WARN
+    )
+  end
+end
+
+--- Abre um banco do servidor no editor: túnel SSH + senha lida no servidor + <leader>D
+function M.abrir_banco(srv)
+  local st = Comum.stack_of(srv.name)
+  local opcoes = M.bancos_abriveis(st, Comum.deploys_of(srv.name))
+  if #opcoes == 0 then
+    return notify("Nenhum banco ligado neste servidor: marque em “Bancos de dados” e aplique", vim.log.levels.WARN)
+  end
+  select(opcoes, "Abrir no editor · " .. srv.name, function(x)
+    return x.banco.compartilhado and x.banco.nome or ("%s · banco %s"):format(x.banco.nome, x.nome)
+  end, function(x)
+    local b = x.banco
+    local cliente = b.cliente
+    if vim.fn.executable(cliente) == 0 and not (cliente == "mysql" and vim.fn.executable("mariadb") == 1) then
+      return notify(
+        ("Falta o cliente “%s” neste PC: instale pelo :DevCheck (grupo Back-end)"):format(cliente),
+        vim.log.levels.ERROR
+      )
+    end
+    local Tuneis = require("custom.servidores.tuneis")
+    local porta = b.porta + 10000
+    local function abrir(senha)
+      -- no Oracle cada app é um usuário; o compartilhado é o usuário "app"
+      if b.terminal then
+        return require("custom.servidores.ssh").term(
+          nil,
+          b.terminal(x.nome, porta, senha),
+          b.nome .. " · " .. srv.name
+        )
+      end
+      M.registrar_no_editor(("%s · %s · %s"):format(srv.name, b.id, x.nome), b.editor(x.nome, porta, senha))
+    end
+    require("custom.servidores.ssh").run(
+      srv,
+      ("grep '^%s=' ~/stack/.env | cut -d= -f2-"):format(b.segredo),
+      function(ok, out, err)
+        local senha = vim.trim(out)
+        if not ok or senha == "" then
+          return notify(
+            ("Não achei a senha do %s em ~/stack/.env: o banco já foi aplicado (▶ Aplicar)?\n%s"):format(
+              b.nome,
+              vim.trim(err)
+            ),
+            vim.log.levels.ERROR
+          )
+        end
+        if Tuneis.active[("%s:%d"):format(srv.name, porta)] then
+          return abrir(senha)
+        end
+        Tuneis.tunnel_start({
+          name = ("%s %s"):format(srv.name, b.id),
+          server = srv.name,
+          ["local"] = porta,
+          remote_host = "127.0.0.1",
+          remote = b.porta,
+        }, function()
+          abrir(senha)
+        end)
+      end
+    )
+  end)
+end
+
 --- Menu do stack de um servidor
 function M.stack_menu(server)
   Comum.with_server(server, function(srv)
@@ -491,19 +619,15 @@ function M.stack_menu(server)
     end
     local items = {
       {
-        on(st.postgres) .. "Postgres 16 (127.0.0.1:5432, senha gerada no servidor)",
+        "Bancos de dados: " .. Bancos.resumo(st) .. " (trocar)",
         function()
-          st.postgres = not st.postgres
-          Comum.save_stack(st)
-          M.stack_menu(srv)
+          M.bancos_menu(srv)
         end,
       },
       {
-        on(st.redis) .. "Redis 7 (127.0.0.1:6379, com senha)",
+        "Abrir um banco no editor (túnel + <leader>D)",
         function()
-          st.redis = not st.redis
-          Comum.save_stack(st)
-          M.stack_menu(srv)
+          M.abrir_banco(srv)
         end,
       },
       {

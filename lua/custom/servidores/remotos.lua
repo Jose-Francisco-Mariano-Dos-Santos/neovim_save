@@ -344,7 +344,7 @@ function M.server_menu(server)
       end,
     },
     {
-      "Stack de containers (Postgres, Redis, proxy/HTTPS)",
+      "Stack de containers (bancos de dados, proxy/HTTPS)",
       function()
         require("custom.servidores.publicar.stack").stack_menu(server)
       end,

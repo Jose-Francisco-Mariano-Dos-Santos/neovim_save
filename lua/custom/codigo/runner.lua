@@ -2,7 +2,7 @@
 -- RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
 --
 -- Detecta o projeto pela raiz mais próxima (CMake, Maven, Gradle, Laravel,
--- Go, Node, Make). Sem projeto, roda o arquivo sozinho conforme o filetype
+-- Go, Cargo, Zig, Julia, Node, Make). Sem projeto, roda o arquivo sozinho conforme o filetype
 -- (C/C++ compila com g++/gcc, Java usa "java Arquivo.java", etc.).
 -- Tudo roda num terminal do snacks, na raiz do projeto.
 ------------------------------------------------------------------
@@ -396,6 +396,62 @@ M.projects = {
     end,
   },
   {
+    name = "cargo",
+    markers = { "Cargo.toml" },
+    run = function(_, s)
+      return M.apply_io("cargo run --quiet", s, "npm") -- argumentos depois de "--"
+    end,
+    build = function()
+      return "cargo build"
+    end,
+    test = function()
+      return "cargo test"
+    end,
+    tasks = function()
+      return { "cargo check", "cargo clippy", "cargo fmt", "cargo build --release", "cargo update", "cargo doc --open" }
+    end,
+  },
+  {
+    name = "zig",
+    markers = { "build.zig" },
+    run = function(_, s)
+      return M.apply_io("zig build run", s, "npm")
+    end,
+    build = function()
+      return "zig build"
+    end,
+    test = function()
+      return "zig build test"
+    end,
+    tasks = function()
+      return { "zig build -Doptimize=ReleaseSafe", "zig fmt .", "zig build --help" }
+    end,
+  },
+  {
+    -- projeto Julia: roda o main.jl da raiz (ou o arquivo aberto) com os pacotes do projeto
+    name = "julia",
+    markers = { "Project.toml", "JuliaProject.toml" },
+    run = function(root, s)
+      local file = exists(root .. "/main.jl") and "main.jl" or vim.fs.relpath(root, vim.api.nvim_buf_get_name(0))
+      return file and M.apply_io("julia --project=. " .. O.quote(file), s)
+    end,
+    build = function()
+      return 'julia --project=. -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"'
+    end,
+    test = function(root)
+      return exists(root .. "/test/runtests.jl") and "julia --project=. test/runtests.jl"
+        or 'julia --project=. -e "using Pkg; Pkg.test()"'
+    end,
+    tasks = function()
+      return {
+        'julia --project=. -e "using Pkg; Pkg.instantiate()"',
+        'julia --project=. -e "using Pkg; Pkg.update()"',
+        'julia --project=. -e "using Pkg; Pkg.status()"',
+        "julia --project=.",
+      }
+    end,
+  },
+  {
     name = "node",
     markers = { "package.json" },
     run = function(root, s)
@@ -563,7 +619,29 @@ M.single = {
   lua = function(f)
     return ":luafile " .. vim.fn.fnameescape(f)
   end,
+  julia = function(f)
+    return "julia " .. vim.fn.shellescape(f)
+  end,
+  r = function(f)
+    return "Rscript " .. vim.fn.shellescape(f)
+  end,
+  zig = function(f)
+    return "zig run " .. vim.fn.shellescape(f)
+  end,
+  rust = function(f)
+    vim.fn.mkdir(tmpbin, "p")
+    local out = vim.fn.shellescape(out_path(f))
+    return ("rustc %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
+  end,
+  -- NASM, Linux x86-64, sem libc (ponto de entrada _start)
+  asm = function(f)
+    vim.fn.mkdir(tmpbin, "p")
+    local out = vim.fn.shellescape(out_path(f))
+    local obj = vim.fn.shellescape(out_path(f) .. ".o")
+    return ("nasm -f elf64 -g %s -o %s && ld %s -o %s && %s"):format(vim.fn.shellescape(f), obj, obj, out, out)
+  end,
 }
+M.single.nasm = M.single.asm
 
 ---------------------------------------------------------------
 -- Execução
@@ -852,6 +930,12 @@ local needs = {
   typescript = "npx",
   go = "go",
   php = "php",
+  julia = "julia",
+  r = "Rscript",
+  zig = "zig",
+  rust = "rustc",
+  asm = "nasm",
+  nasm = "nasm",
 }
 
 --- comando para o arquivo atual → cmd, pasta  |  nil, motivo (em português)

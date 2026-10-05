@@ -22,11 +22,12 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Placas pelo PlatformIO: ESP32, ESP8266, Arduino, Pico, STM32, Teensy (`<leader>E`, `:Esp`). A lógica mora no script `bin/esp` (`~/.local/bin/esp` é um link para ele); o módulo só pergunta, abre o terminal (`M.term`) e passa `-e`/`--porta`. **Placa nova na lista: duas tabelas iguais**, `PLACAS` no script (dá a plataforma) e `M.boards` no Lua (a lista da tela); o teste confere que batem. Placa fora da lista: o script pergunta a plataforma ao `pio boards --json-output`. Por família (`bloco_env`, `arquivo_clangd`): decodificador de exceção e flags do `.clangd`. Placa (`esp_env`) e porta (`esp_port`) do projeto ficam no `projetos.json` do runner (`M.state`, `M.options`). No bash, `x="$(raiz_ou_erro)"` sempre em linha própria: dentro de `cd "$(...)"` o erro não para o script. Testes do script usam um `pio` falso no PATH e rodam no CI dos três sistemas. **Portabilidade do script**: bash 3.2 (macOS), nada de `sed -i` (use `trocar`), Python por `python_ou_erro` (`$PY`; saída sempre com `tr -d '\r'`, mensagens com acento ficam no bash). No Windows quem roda é o bash do Git: sempre monte o comando com `M.cmd(args)`, nunca `{ M.bin(), ... }`. Dependências no grupo "Placas" do `devcheck.lua` | `lua/custom/codigo/esp.lua` + `bin/esp` |
 | Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
 | Curso do zero com o Claude como professor (`<leader>aL`, `:Aprender`): as regras do professor estão em `M.protocol` e viram o `CLAUDE.md` da pasta do assunto (`<Área de trabalho>/aprender/<assunto>/`); o estado do curso mora nos arquivos (PLANO/PROGRESSO), nunca na conversa. Retomar vai pela **pasta** (`M.find`), não pelo título; a aba do curso é marcada com `vim.t.aprender_dir` e reaproveitada (`M.tab_of`). A Área de trabalho vem do sistema (`xdg-user-dir`, PowerShell no Windows) e fica guardada em `M._desktop`. `.claude/regras-da-config.md` guarda as últimas regras que o curso recebeu ou recusou: é com ela que `M.rules_state` decide se pergunta antes de trocar o `CLAUDE.md` (o anterior vai para `CLAUDE.md.bak`). Abre o terminal pelo `claudecode.terminal.open` (cwd = pasta, embaixo) | `lua/custom/codigo/aprender.lua` |
-| Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose) |
+| Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose; `ia/`, `dados/`, `simulacao/` = projetos Python com `Makefile` e `.venv` próprio, que o runner roda como projeto Make). Categoria nova que deva subir no seletor para um filetype: `M.ft_categories` |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
 | Live Server (também na rede local) / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
 | Instalar dependências do sistema | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`) |
+| Espaço em disco (`:Espaco`): Mason, caches e Docker, com remoção por item. Cache novo: uma linha em `M.caches`; toda remoção passa por `M.removal` (pergunta + comando), que os testes conferem sem apagar nada | `lua/custom/espaco.lua` |
 
 ### Servidores e acesso remoto: `lua/custom/servidores/`
 
@@ -57,6 +58,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
 | ↳ preparar servidor / containers / Oracle Cloud | `publicar/{preparar,stack,oracle}.lua` |
 | ↳ dados de stack/deploy | `publicar/comum.lua` |
+| ↳ bancos da stack (o que cada um põe no compose, variáveis das apps, banco próprio de cada app, endereço para o `<leader>D`) | `publicar/bancos.lua` |
 
 ## Atalhos → onde estão definidos
 
@@ -96,8 +98,10 @@ bash tests/vps.sh escola                              # este PC numa rede de esc
 bash tests/graficos.sh                                # templates raylib/OpenGL/Vulkan: compila e roda (container)
 bash tests/placas.sh                                  # DevCheck das placas em apt/dnf/pacman/zypper (containers) + PlatformIO de verdade
 bash tests/placas-real.sh uno                         # <leader>E com o pio de verdade neste PC: Uno completo (completo = + ESP32)
-bash tests/servidores-prontos.sh                      # templates/servidor/: compose up + /health + banco
+bash tests/servidores-prontos.sh [template[:banco]]   # templates/servidor/: compose up + /health + banco, uma vez por banco do template
+bash tests/vps.sh bancos [banco]                      # stack: publica o python-api com cada banco no servidor de teste
 bash tests/dockerfiles.sh                             # templates/docker/Dockerfile.*: build + healthy + sem root
+bash tests/linguagens.sh                              # templates ia/ dados/ simulacao/ julia/ r/ asm/ rust/ zig/: roda programa e testes (container)
 bash tests/vps.sh parar                               # apaga os containers
 NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar   # link real da Cloudflare
 ```
@@ -113,3 +117,17 @@ O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENT
 - `tests/placas.lua` (não entra no `run.lua`) **instala de verdade** o que o DevCheck manda para as placas e confere; `tests/placas-real.sh` usa o `pio` real (cria, compila, biblioteca, importar, renomear; nunca grava em placa). Os dois rodam em containers (`tests/placas.sh`) e nos três sistemas pelo workflow `placas` (`.github/workflows/placas.yml`: só à mão ou quando esses testes mudam, porque baixa ~1 GB de compiladores).
 - `tests/celular.lua` só roda com `NVIM_TESTE_CELULAR=...` (veja o começo do arquivo): pasta na rede local, receber chave e link da internet **vistos do celular**, dentro de um container isolado no Termux (`tests/termux-container.sh`).
 - Os testes nunca leem nem gravam o estado real (`seguranca.json`, `servers.json`): usam arquivos na pasta temporária.
+
+## Bancos de dados: um lugar para cada coisa
+
+Acrescentar um banco novo mexe em três pontos, nesta ordem:
+
+1. **`templates/servidor/_bancos/<id>.frag`**: o banco no `compose.yaml` dos templates. Partes: `servico` (serviço `db`, com healthcheck que só passa quando a app consegue entrar), `env` e `env_spring` (variáveis da app), `dotenv` (senha) e `cliente` (comando para abrir o banco).
+2. **`lua/custom/servidores/publicar/bancos.lua`** (`M.lista`): o mesmo banco na stack do servidor. As variáveis de `env` do passo 1 e as que a stack entrega têm de ter os mesmos nomes e formatos: é isso que deixa um template rodar igual no PC e no servidor.
+3. **Cada template** que oferece o banco: uma opção no `# @escolha banco`, o driver e o arquivo de acesso ao banco dentro de um `#@se banco=<id>`.
+
+Regras que valem para todos:
+- Todo o acesso ao banco de um template fica num arquivo só (`app/db.py`, `banco.go`, `src/banco.ts`, `src/banco.rs`, `lib/db.ts`); as rotas não mudam com o banco.
+- A app tenta abrir o banco por até 2 minutos ao subir: na stack do servidor não há `depends_on` com healthcheck.
+- Na stack, app com `bancos` no deploy (`servers.json`) usa um banco próprio com o nome dela; deploy sem esse campo é anterior e continua no banco compartilhado `app`.
+- Testes: `tests/servidores_prontos.lua` (cada template × cada banco), `tests/bancos.lua` (stack de ponta a ponta) e a seção "Stack: outros bancos" de `tests/publicar.lua`.

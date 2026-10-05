@@ -1,0 +1,271 @@
+# Animações matemáticas com Manim (Community): explicar um problema em vídeo
+#   make run (ou <leader>rr) renderiza a cena CENA em baixa qualidade · make todas · make hd
+#   make run CENA=SomaDeVetores
+# Três cenas prontas: gráfico de função com tangente móvel, soma de vetores e área como soma de retângulos.
+# Não precisa de LaTeX: os textos usam Text (com LaTeX instalado, troque por MathTex).
+# @no-header
+{{_ask:Projeto_}}(
+  comum.py: <<<EOF
+"""Peças reutilizadas pelas cenas."""
+
+from manim import DOWN, LEFT, UP, Axes, Text, VGroup
+
+COR_FUNDO = "#1e1e2e"
+FONTE = 28
+
+
+def eixos(x: tuple, y: tuple, largura: float = 9, altura: float = 5) -> Axes:
+    """Eixos sem números (os números padrão do Manim exigem LaTeX); use `marcas` para rotular."""
+    return Axes(x_range=x, y_range=y, x_length=largura, y_length=altura, tips=False)
+
+
+def marcas(ax: Axes, xs=(), ys=(), tamanho: int = 20) -> VGroup:
+    """Rótulos de texto nos valores pedidos de cada eixo."""
+    grupo = VGroup()
+    for x in xs:
+        grupo.add(Text(f"{x:g}", font_size=tamanho).next_to(ax.c2p(x, 0), DOWN, buff=0.15))
+    for y in ys:
+        grupo.add(Text(f"{y:g}", font_size=tamanho).next_to(ax.c2p(0, y), LEFT, buff=0.15))
+    return grupo
+
+
+def titulo(texto: str) -> Text:
+    return Text(texto, font_size=FONTE + 6).to_edge(UP, buff=0.4)
+EOF,
+  cenas.py: <<<EOF
+"""Cenas: manim -pql cenas.py NomeDaCena  (-p abre o vídeo, -ql = qualidade baixa e rápida)"""
+
+import numpy as np
+from manim import (
+    BLUE,
+    DOWN,
+    GREEN,
+    ORANGE,
+    RED,
+    UP,
+    YELLOW,
+    Arrow,
+    Create,
+    DashedLine,
+    Dot,
+    FadeIn,
+    FadeOut,
+    GrowArrow,
+    LEFT,
+    NumberPlane,
+    Scene,
+    Text,
+    Transform,
+    ValueTracker,
+    Write,
+    always_redraw,
+    config,
+    linear,
+)
+
+from comum import COR_FUNDO, FONTE, eixos, marcas, titulo
+
+config.background_color = COR_FUNDO
+
+
+class GraficoComTangente(Scene):
+    """A inclinação da reta tangente é a derivada: f(x) = x²/2, f'(x) = x."""
+
+    def construct(self):
+        def f(x):
+            return x**2 / 2
+
+        ax = eixos((-3, 3, 1), (-1, 5, 1)).shift(DOWN * 0.3)
+        curva = ax.plot(f, color=BLUE)
+        self.play(Write(titulo("Tangente: a inclinação é a derivada")))
+        self.play(Create(ax), FadeIn(marcas(ax, xs=(-2, -1, 1, 2), ys=(1, 2, 3, 4))))
+        self.play(Create(curva))
+
+        x = ValueTracker(-2.5)  # o valor que a animação vai mexer
+
+        # always_redraw refaz o objeto a cada quadro, lendo o valor atual de x
+        ponto = always_redraw(lambda: Dot(ax.c2p(x.get_value(), f(x.get_value())), color=YELLOW))
+        tangente = always_redraw(
+            lambda: ax.plot(
+                lambda t: f(x.get_value()) + x.get_value() * (t - x.get_value()),
+                x_range=(x.get_value() - 1.2, x.get_value() + 1.2),
+                color=ORANGE,
+            )
+        )
+        leitura = always_redraw(
+            lambda: Text(f"x = {x.get_value():+.2f}   inclinação = {x.get_value():+.2f}", font_size=FONTE).to_edge(
+                DOWN, buff=0.3
+            )
+        )
+        self.add(tangente, ponto, leitura)
+        self.play(x.animate.set_value(2.5), run_time=5, rate_func=linear)
+        self.play(x.animate.set_value(0), run_time=2)
+        self.wait()
+
+
+class SomaDeVetores(Scene):
+    """Regra do paralelogramo: u + v é o caminho de u seguido de v."""
+
+    def construct(self):
+        plano = NumberPlane(x_range=(-1, 7), y_range=(-1, 5), background_line_style={"stroke_opacity": 0.3})
+        origem = plano.c2p(0, 0)
+        u, v = np.array([4, 1]), np.array([1, 3])
+
+        seta_u = Arrow(origem, plano.c2p(*u), buff=0, color=BLUE)
+        seta_v = Arrow(origem, plano.c2p(*v), buff=0, color=GREEN)
+        nome_u = Text("u", font_size=FONTE, color=BLUE).next_to(seta_u.get_center(), DOWN, buff=0.15)
+        nome_v = Text("v", font_size=FONTE, color=GREEN).next_to(seta_v.get_center(), LEFT, buff=0.15)
+
+        self.play(Create(plano), run_time=1.5)
+        self.play(GrowArrow(seta_u), FadeIn(nome_u))
+        self.play(GrowArrow(seta_v), FadeIn(nome_v))
+
+        # copia v para a ponta de u
+        v_na_ponta = Arrow(plano.c2p(*u), plano.c2p(*(u + v)), buff=0, color=GREEN)
+        self.play(Transform(seta_v.copy(), v_na_ponta))
+        fecha = DashedLine(plano.c2p(*v), plano.c2p(*(u + v)), color=BLUE)
+        self.play(Create(fecha))
+
+        soma = Arrow(origem, plano.c2p(*(u + v)), buff=0, color=RED)
+        nome = Text(f"u + v = ({u[0] + v[0]}, {u[1] + v[1]})", font_size=FONTE, color=RED)
+        nome.next_to(plano.c2p(*(u + v)), UP, buff=0.2)
+        self.play(GrowArrow(soma), Write(nome))
+        self.wait(2)
+
+
+class AreaPorRetangulos(Scene):
+    """Soma de Riemann: com retângulos cada vez mais finos, a soma chega à área."""
+
+    def construct(self):
+        def f(x):
+            return 0.25 * x**2 + 0.5
+
+        ax = eixos((0, 4.5, 1), (0, 5, 1), altura=4.5)  # mais baixo: sobra espaço para a leitura embaixo
+        curva = ax.plot(f, x_range=(0, 4), color=BLUE)
+        exata = 4**3 / 12 + 0.5 * 4  # integral de 0 a 4
+        self.play(Write(titulo("Área sob a curva como soma de retângulos")))
+        self.play(Create(ax), FadeIn(marcas(ax, xs=(1, 2, 3, 4), ys=(1, 2, 3, 4))), Create(curva))
+
+        retangulos, leitura = None, None
+        for n in (4, 8, 16, 64):
+            dx = 4 / n
+            novos = ax.get_riemann_rectangles(curva, x_range=(0, 4), dx=dx, stroke_width=0.5, fill_opacity=0.6)
+            soma = sum(f(i * dx) * dx for i in range(n))  # altura pela borda esquerda
+            nova = Text(f"{n} retângulos: soma = {soma:.3f}   (área exata = {exata:.3f})", font_size=FONTE - 2)
+            nova.to_edge(DOWN, buff=0.3)
+            if retangulos is None:
+                self.play(Create(novos), FadeIn(nova))
+            else:
+                self.play(Transform(retangulos, novos), FadeOut(leitura), FadeIn(nova))
+                novos = retangulos
+            retangulos, leitura = novos, nova
+            self.wait(0.8)
+        self.wait()
+
+
+# lista usada por `make todas` e pelo teste
+CENAS = [GraficoComTangente, SomaDeVetores, AreaPorRetangulos]
+EOF,
+  manim.cfg: <<<EOF
+[CLI]
+# saída em media/videos/cenas/<qualidade>/
+media_dir = media
+verbosity = WARNING
+progress_bar = none
+EOF,
+  tests(
+    test_cenas.py: <<<EOF
+"""Constrói cada cena sem gravar vídeo: pega erro de código em segundos."""
+
+import pytest
+from manim import tempconfig
+
+from cenas import CENAS
+
+
+@pytest.mark.parametrize("cena", CENAS, ids=lambda c: c.__name__)
+def test_cena_constroi(cena, tmp_path):
+    with tempconfig({"dry_run": True, "quality": "low_quality", "media_dir": str(tmp_path)}):
+        cena().render()
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (cenas, comum)
+EOF,
+  requirements.txt: <<<EOF
+manim==0.21.0
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+CENA ?= GraficoComTangente
+
+# rápido, para ir vendo enquanto escreve (480p)
+run: .venv
+	$(PY) -m manim -ql cenas.py $(CENA)
+
+todas: .venv
+	$(PY) -m manim -ql -a cenas.py
+
+# versão final (1080p, 60 quadros por segundo): demora bem mais
+hd: .venv
+	$(PY) -m manim -qh cenas.py $(CENA)
+
+# só o último quadro, como imagem
+imagem: .venv
+	$(PY) -m manim -ql -s cenas.py $(CENA)
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	@pkg-config --exists cairo 2>/dev/null || echo "aviso: falta o Cairo de desenvolvimento; se a instalação falhar, veja o README (Antes de começar)"
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv media .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run todas hd imagem test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+media/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Animações matemáticas com Manim (Community Edition).
+
+- Renderizar uma cena: `make run` (no Neovim: `<leader>rr`) ou `make run CENA=SomaDeVetores`
+- Todas: `make todas` · versão final em 1080p: `make hd CENA=...` · só uma imagem: `make imagem`
+- Testar (constrói as cenas sem gravar): `make test`
+- Os vídeos ficam em `media/videos/cenas/480p15/`
+
+| Cena | Ideia | Técnica do Manim |
+|---|---|---|
+| `GraficoComTangente` | a inclinação da tangente é a derivada | `ValueTracker` + `always_redraw` |
+| `SomaDeVetores` | regra do paralelogramo | `Arrow`, `Transform` de uma cópia |
+| `AreaPorRetangulos` | integral como limite de somas | `get_riemann_rectangles`, `Transform` |
+
+Para criar a sua: uma classe que herda de `Scene` com o método `construct`, e inclua em `CENAS`.
+
+## Antes de começar
+
+No Linux e no macOS o `pip` compila o pycairo (o Manim desenha com o Cairo), então o sistema precisa ter:
+
+- Ubuntu/Debian: `sudo apt install build-essential python3-dev pkg-config libcairo2-dev libpango1.0-dev`
+- Fedora: `sudo dnf install gcc python3-devel pkgconf-pkg-config cairo-devel pango-devel`
+- Arch: `sudo pacman -S base-devel pkgconf cairo pango`
+- macOS: `brew install cairo pango pkgconf`
+
+No Neovim, o `:DevCheck` (grupo "Ciência e linguagens novas") confere e instala. No Windows não precisa de nada disso.
+
+**LaTeX:** as cenas usam `Text`, que não precisa de LaTeX. Para fórmulas (`MathTex`) e números nos eixos
+(`include_numbers`), instale o LaTeX (`sudo apt install texlive texlive-latex-extra` no Ubuntu).
+EOF,
+  ?bin:python3
+)

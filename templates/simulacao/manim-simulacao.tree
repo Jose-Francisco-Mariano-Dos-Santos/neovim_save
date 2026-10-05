@@ -1,0 +1,372 @@
+# Modelar um problema e ver a simulação em vídeo: modelo numérico (numpy) + animação (Manim)
+#   make run (ou <leader>rr) renderiza a cena CENA em baixa qualidade · make todas · make hd · make test
+#   make run CENA=ProjetilComArrasto
+# O modelo fica separado da animação: dá para testar a física sem renderizar nada.
+# Duas cenas prontas: pêndulo amortecido com o espaço de fase, e projétil com e sem arrasto do ar.
+# Não precisa de LaTeX (os textos usam Text).
+# @no-header
+{{_ask:Projeto_}}(
+  modelo.py: <<<EOF
+"""A física, sem nada de desenho. Para outro problema: escreva a derivada do estado e use `rk4`."""
+
+import numpy as np
+
+G = 9.81
+
+
+def rk4(derivada, estado0, tempos: np.ndarray) -> np.ndarray:
+    """Integra d(estado)/dt = derivada(t, estado) por Runge-Kutta de 4ª ordem.
+
+    Devolve uma linha por instante de `tempos`.
+    """
+    estados = np.empty((len(tempos), len(estado0)))
+    estados[0] = estado0
+    for i in range(len(tempos) - 1):
+        t, h, y = tempos[i], tempos[i + 1] - tempos[i], estados[i]
+        k1 = derivada(t, y)
+        k2 = derivada(t + h / 2, y + h / 2 * k1)
+        k3 = derivada(t + h / 2, y + h / 2 * k2)
+        k4 = derivada(t + h, y + h * k3)
+        estados[i + 1] = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    return estados
+
+
+def pendulo(angulo0: float, tempos: np.ndarray, comprimento: float = 1.0, amortecimento: float = 0.0) -> np.ndarray:
+    """Pêndulo sem a aproximação de ângulo pequeno. Colunas: ângulo (rad) e velocidade angular."""
+
+    def derivada(_, estado):
+        angulo, velocidade = estado
+        return np.array([velocidade, -G / comprimento * np.sin(angulo) - amortecimento * velocidade])
+
+    return rk4(derivada, np.array([angulo0, 0.0]), tempos)
+
+
+def energia_pendulo(estados: np.ndarray, comprimento: float = 1.0) -> np.ndarray:
+    """Energia mecânica por unidade de massa (constante quando não há amortecimento)."""
+    angulo, velocidade = estados[:, 0], estados[:, 1]
+    return 0.5 * (comprimento * velocidade) ** 2 + G * comprimento * (1 - np.cos(angulo))
+
+
+def projetil(velocidade: float, angulo_graus: float, arrasto: float = 0.0, passo: float = 0.005) -> np.ndarray:
+    """Lançamento do chão até voltar ao chão. Arrasto proporcional ao quadrado da velocidade.
+
+    Colunas: tempo, x, y.
+    """
+    a = np.radians(angulo_graus)
+
+    def derivada(_, e):
+        vx, vy = e[2], e[3]
+        modulo = np.hypot(vx, vy)
+        return np.array([vx, vy, -arrasto * modulo * vx, -G - arrasto * modulo * vy])
+
+    estado = np.array([0.0, 0.0, velocidade * np.cos(a), velocidade * np.sin(a)])
+    linhas, t = [(0.0, 0.0, 0.0)], 0.0
+    while True:
+        novo = rk4(derivada, estado, np.array([t, t + passo]))[1]
+        if novo[1] < 0:  # passou do chão: acha o ponto de contato dentro deste passo
+            fracao = estado[1] / (estado[1] - novo[1])
+            linhas.append((t + fracao * passo, estado[0] + fracao * (novo[0] - estado[0]), 0.0))
+            break
+        estado, t = novo, t + passo
+        linhas.append((t, estado[0], estado[1]))
+    return np.array(linhas)
+
+
+def alcance_sem_ar(velocidade: float, angulo_graus: float) -> float:
+    """Fórmula fechada do alcance, para conferir a simulação."""
+    return velocidade**2 * np.sin(2 * np.radians(angulo_graus)) / G
+EOF,
+  comum.py: <<<EOF
+"""Peças reutilizadas pelas cenas."""
+
+from manim import DOWN, LEFT, UP, Axes, Text, VGroup
+
+COR_FUNDO = "#1e1e2e"
+FONTE = 26
+
+
+def eixos(x: tuple, y: tuple, largura: float = 6, altura: float = 4) -> Axes:
+    """Eixos sem números (os números padrão do Manim exigem LaTeX); use `marcas` para rotular."""
+    return Axes(x_range=x, y_range=y, x_length=largura, y_length=altura, tips=False)
+
+
+def marcas(ax: Axes, xs=(), ys=(), tamanho: int = 18) -> VGroup:
+    grupo = VGroup()
+    for x in xs:
+        grupo.add(Text(f"{x:g}", font_size=tamanho).next_to(ax.c2p(x, 0), DOWN, buff=0.15))
+    for y in ys:
+        grupo.add(Text(f"{y:g}", font_size=tamanho).next_to(ax.c2p(0, y), LEFT, buff=0.15))
+    return grupo
+
+
+def titulo(texto: str) -> Text:
+    return Text(texto, font_size=FONTE + 6).to_edge(UP, buff=0.4)
+EOF,
+  cenas.py: <<<EOF
+"""Cenas: manim -pql cenas.py NomeDaCena  (-p abre o vídeo, -ql = qualidade baixa e rápida)
+
+Receita de toda cena: 1) roda o modelo e guarda a trajetória; 2) um ValueTracker faz o papel
+do relógio; 3) os objetos leem a trajetória no instante do relógio (np.interp).
+"""
+
+import numpy as np
+from manim import (
+    BLUE,
+    DOWN,
+    GRAY,
+    LEFT,
+    ORANGE,
+    RIGHT,
+    UP,
+    YELLOW,
+    Create,
+    Dot,
+    FadeIn,
+    Line,
+    Scene,
+    Text,
+    TracedPath,
+    ValueTracker,
+    Write,
+    always_redraw,
+    config,
+    linear,
+)
+
+from comum import COR_FUNDO, FONTE, eixos, marcas, titulo
+from modelo import alcance_sem_ar, pendulo, projetil
+
+config.background_color = COR_FUNDO
+
+
+class PenduloComFase(Scene):
+    """Pêndulo amortecido à esquerda; à direita, o mesmo movimento no espaço de fase."""
+
+    DURACAO = 10.0
+
+    def construct(self):
+        tempos = np.linspace(0, self.DURACAO, 1000)
+        estados = pendulo(np.radians(120), tempos, comprimento=1.0, amortecimento=0.35)
+        relogio = ValueTracker(0)
+
+        def agora() -> tuple[float, float]:
+            t = relogio.get_value()
+            return float(np.interp(t, tempos, estados[:, 0])), float(np.interp(t, tempos, estados[:, 1]))
+
+        # esquerda: o pêndulo (2,5 unidades da tela por metro)
+        pino = LEFT * 3.6 + UP * 1.2
+        escala = 2.5
+
+        def ponta():
+            angulo, _ = agora()
+            return pino + escala * (np.sin(angulo) * RIGHT + np.cos(angulo) * DOWN)
+
+        haste = always_redraw(lambda: Line(pino, ponta(), color=GRAY))
+        massa = always_redraw(lambda: Dot(ponta(), radius=0.16, color=YELLOW))
+
+        # direita: ângulo × velocidade angular
+        ax = eixos((-2.5, 2.5, 1), (-6, 6, 2), largura=5.5, altura=4).shift(RIGHT * 3.2 + DOWN * 0.4)
+        nomes = ax.get_axis_labels(Text("ângulo (rad)", font_size=18), Text("velocidade", font_size=18))
+        estado = always_redraw(lambda: Dot(ax.c2p(*agora()), color=ORANGE))
+        rastro = TracedPath(estado.get_center, stroke_color=ORANGE, stroke_width=3)
+        leitura = always_redraw(
+            lambda: Text(f"t = {relogio.get_value():4.1f} s   ângulo = {np.degrees(agora()[0]):+6.1f}°", font_size=FONTE)
+            .to_edge(DOWN, buff=0.3)
+        )
+
+        self.play(Write(titulo("Pêndulo amortecido e o espaço de fase")))
+        self.play(Create(ax), FadeIn(nomes), FadeIn(marcas(ax, xs=(-2, -1, 1, 2), ys=(-4, -2, 2, 4))))
+        self.add(Dot(pino, radius=0.05, color=GRAY), haste, massa, rastro, estado, leitura)
+        # run_time = DURACAO: um segundo de vídeo para cada segundo simulado
+        self.play(relogio.animate.set_value(self.DURACAO), run_time=self.DURACAO, rate_func=linear)
+        self.wait()
+
+
+class ProjetilComArrasto(Scene):
+    """O mesmo lançamento sem ar e com ar: o arrasto encurta e deforma a trajetória."""
+
+    VELOCIDADE, ANGULO, ARRASTO = 30.0, 45.0, 0.02
+
+    def construct(self):
+        casos = {
+            "sem ar": (projetil(self.VELOCIDADE, self.ANGULO), BLUE),
+            "com ar": (projetil(self.VELOCIDADE, self.ANGULO, self.ARRASTO), ORANGE),
+        }
+        duracao = max(dados[-1, 0] for dados, _ in casos.values())
+        ax = eixos((0, 100, 20), (0, 30, 10), largura=10, altura=4).shift(DOWN * 0.5)
+        relogio = ValueTracker(0)
+
+        self.play(Write(titulo(f"Lançamento a {self.VELOCIDADE:g} m/s e {self.ANGULO:g}°")))
+        self.play(Create(ax), FadeIn(marcas(ax, xs=(20, 40, 60, 80, 100), ys=(10, 20, 30))))
+
+        for i, (nome, (dados, cor)) in enumerate(casos.items()):
+
+            def posicao(dados=dados):
+                t = min(relogio.get_value(), dados[-1, 0])  # depois de cair, fica no chão
+                return ax.c2p(np.interp(t, dados[:, 0], dados[:, 1]), np.interp(t, dados[:, 0], dados[:, 2]))
+
+            bola = always_redraw(lambda posicao=posicao, cor=cor: Dot(posicao(), color=cor))
+            self.add(bola, TracedPath(bola.get_center, stroke_color=cor, stroke_width=3))
+            legenda = Text(f"{nome}: alcance {dados[-1, 1]:.1f} m", font_size=FONTE, color=cor)
+            self.add(legenda.to_corner(UP + RIGHT, buff=0.6).shift(DOWN * (1.0 + 0.5 * i)))
+
+        self.play(relogio.animate.set_value(duracao), run_time=duracao, rate_func=linear)
+        conferido = Text(f"fórmula sem ar: {alcance_sem_ar(self.VELOCIDADE, self.ANGULO):.1f} m", font_size=FONTE - 4)
+        self.play(FadeIn(conferido.to_edge(DOWN, buff=0.3)))
+        self.wait(2)
+
+
+# lista usada pelo teste
+CENAS = [PenduloComFase, ProjetilComArrasto]
+EOF,
+  manim.cfg: <<<EOF
+[CLI]
+# saída em media/videos/cenas/<qualidade>/
+media_dir = media
+verbosity = WARNING
+progress_bar = none
+EOF,
+  tests(
+    test_modelo.py: <<<EOF
+"""A física é testada sem o Manim: roda em milissegundos."""
+
+import numpy as np
+import pytest
+
+from modelo import G, alcance_sem_ar, energia_pendulo, pendulo, projetil, rk4
+
+
+def test_rk4_resolve_decaimento_exponencial():
+    tempos = np.linspace(0, 2, 201)
+    y = rk4(lambda t, y: -y, np.array([1.0]), tempos)
+    assert y[-1, 0] == pytest.approx(np.exp(-2), rel=1e-8)
+
+
+def test_pendulo_sem_amortecimento_conserva_energia():
+    estados = pendulo(np.radians(120), np.linspace(0, 10, 2001))
+    energia = energia_pendulo(estados)
+    assert np.ptp(energia) / energia[0] < 1e-6
+
+
+def test_pendulo_amortecido_perde_energia():
+    energia = energia_pendulo(pendulo(np.radians(120), np.linspace(0, 10, 2001), amortecimento=0.35))
+    assert energia[-1] < 0.1 * energia[0]
+
+
+def test_angulo_pequeno_tem_o_periodo_da_formula():
+    tempos = np.linspace(0, 10, 10_001)
+    angulo = pendulo(np.radians(2), tempos)[:, 0]
+    cruzamentos = tempos[1:][(angulo[:-1] < 0) & (angulo[1:] >= 0)]  # passa por zero subindo
+    assert np.diff(cruzamentos).mean() == pytest.approx(2 * np.pi / np.sqrt(G), rel=1e-3)
+
+
+def test_projetil_sem_ar_bate_com_a_formula():
+    dados = projetil(30, 45)
+    assert dados[-1, 1] == pytest.approx(alcance_sem_ar(30, 45), abs=0.01)
+    assert dados[-1, 2] == 0  # termina exatamente no chão
+    assert dados[:, 2].max() == pytest.approx(30**2 * np.sin(np.radians(45)) ** 2 / (2 * G), abs=0.05)
+
+
+def test_arrasto_encurta_o_alcance():
+    assert projetil(30, 45, arrasto=0.02)[-1, 1] < 0.7 * projetil(30, 45)[-1, 1]
+EOF,
+    test_cenas.py: <<<EOF
+"""Constrói cada cena sem gravar vídeo: pega erro de código sem esperar a renderização."""
+
+import pytest
+from manim import tempconfig
+
+from cenas import CENAS
+
+
+@pytest.mark.parametrize("cena", CENAS, ids=lambda c: c.__name__)
+def test_cena_constroi(cena, tmp_path):
+    with tempconfig({"dry_run": True, "quality": "low_quality", "media_dir": str(tmp_path)}):
+        cena().render()
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (modelo, cenas, comum)
+EOF,
+  requirements.txt: <<<EOF
+manim==0.21.0
+numpy==2.5.3
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+CENA ?= PenduloComFase
+
+# rápido, para ir vendo enquanto escreve (480p)
+run: .venv
+	$(PY) -m manim -ql cenas.py $(CENA)
+
+todas: .venv
+	$(PY) -m manim -ql -a cenas.py
+
+# versão final (1080p, 60 quadros por segundo): demora bem mais
+hd: .venv
+	$(PY) -m manim -qh cenas.py $(CENA)
+
+# só a física, sem renderizar
+modelo: .venv
+	$(PY) -m pytest -q tests/test_modelo.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	@pkg-config --exists cairo 2>/dev/null || echo "aviso: falta o Cairo de desenvolvimento; se a instalação falhar, veja o README (Antes de começar)"
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv media .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run todas hd modelo test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+media/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Modelagem de um problema com visualização em vídeo: a física em numpy, a animação em Manim.
+
+- Renderizar: `make run` (no Neovim: `<leader>rr`) ou `make run CENA=ProjetilComArrasto`
+- Todas: `make todas` · versão final em 1080p: `make hd CENA=...`
+- Testar só a física: `make modelo` · tudo: `make test`
+- Os vídeos ficam em `media/videos/cenas/480p15/`
+
+| Arquivo | O que tem |
+|---|---|
+| `modelo.py` | integrador `rk4` e os modelos (pêndulo, projétil); não importa o Manim |
+| `cenas.py` | as animações; cada uma lê a trajetória calculada pelo modelo |
+| `comum.py` | eixos e rótulos de texto |
+| `tests/test_modelo.py` | confere o modelo com resultados conhecidos (energia, período, alcance) |
+
+Para modelar outro problema:
+1. escreva em `modelo.py` a derivada do estado e integre com `rk4`;
+2. teste contra um caso de resposta conhecida;
+3. crie uma cena: `ValueTracker` como relógio e `always_redraw` lendo a trajetória com `np.interp`.
+
+## Antes de começar
+
+No Linux e no macOS o `pip` compila o pycairo (o Manim desenha com o Cairo), então o sistema precisa ter:
+
+- Ubuntu/Debian: `sudo apt install build-essential python3-dev pkg-config libcairo2-dev libpango1.0-dev`
+- Fedora: `sudo dnf install gcc python3-devel pkgconf-pkg-config cairo-devel pango-devel`
+- Arch: `sudo pacman -S base-devel pkgconf cairo pango`
+- macOS: `brew install cairo pango pkgconf`
+
+No Neovim, o `:DevCheck` (grupo "Ciência e linguagens novas") confere e instala. No Windows não precisa de nada disso.
+
+**LaTeX:** as cenas usam `Text`, que não precisa de LaTeX. Para fórmulas (`MathTex`) e números nos eixos
+(`include_numbers`), instale o LaTeX (`sudo apt install texlive texlive-latex-extra` no Ubuntu).
+EOF,
+  ?bin:python3
+)

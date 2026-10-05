@@ -1,0 +1,229 @@
+# Simulação de eventos discretos com SimPy: filas, recursos limitados e tempo de espera
+#   make run (ou <leader>rr) · make test
+# Exemplo pronto: quantos atendentes um posto precisa para a espera ficar aceitável.
+# A simulação é conferida contra a fórmula exata da fila M/M/1.
+# @no-header
+{{_ask:Projeto_}}(
+  modelo.py: <<<EOF
+"""Fila de atendimento: clientes chegam ao acaso, esperam um atendente livre e são atendidos.
+
+Para outro sistema (oficina, servidor, hospital), troque `cliente` e `chegadas`.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import simpy
+
+
+@dataclass
+class Resultado:
+    esperas: list[float] = field(default_factory=list)
+    tempo_ocupado: float = 0.0
+    duracao: float = 0.0
+    atendentes: int = 1
+
+    @property
+    def espera_media(self) -> float:
+        return float(np.mean(self.esperas)) if self.esperas else 0.0
+
+    @property
+    def ocupacao(self) -> float:
+        """Fração do tempo em que os atendentes estiveram trabalhando."""
+        return self.tempo_ocupado / (self.duracao * self.atendentes)
+
+    def espera_acima_de(self, limite: float) -> float:
+        return float(np.mean(np.array(self.esperas) > limite)) if self.esperas else 0.0
+
+
+def cliente(env: simpy.Environment, posto: simpy.Resource, rng, atendimento_medio: float, r: Resultado):
+    chegada = env.now
+    with posto.request() as vez:
+        yield vez  # espera na fila até um atendente ficar livre
+        r.esperas.append(env.now - chegada)
+        duracao = rng.exponential(atendimento_medio)
+        yield env.timeout(duracao)
+        r.tempo_ocupado += duracao
+
+
+def chegadas(env, posto, rng, intervalo_medio: float, atendimento_medio: float, r: Resultado):
+    while True:
+        yield env.timeout(rng.exponential(intervalo_medio))
+        env.process(cliente(env, posto, rng, atendimento_medio, r))
+
+
+def simular(
+    atendentes: int, intervalo_medio: float = 2.0, atendimento_medio: float = 5.0, duracao: float = 8 * 60, semente: int = 0
+) -> Resultado:
+    """Tempos em minutos. Padrão: um cliente a cada 2 min, 5 min de atendimento, 8 horas."""
+    rng = np.random.default_rng(semente)
+    env = simpy.Environment()
+    posto = simpy.Resource(env, capacity=atendentes)
+    r = Resultado(duracao=duracao, atendentes=atendentes)
+    env.process(chegadas(env, posto, rng, intervalo_medio, atendimento_medio, r))
+    env.run(until=duracao)
+    return r
+
+
+def espera_teorica_mm1(intervalo_medio: float, atendimento_medio: float) -> float:
+    """Espera média na fila M/M/1 (um atendente): ρ / (μ − λ). Só vale se ρ < 1."""
+    chegada, servico = 1 / intervalo_medio, 1 / atendimento_medio
+    ocupacao = chegada / servico
+    if ocupacao >= 1:
+        raise ValueError("chega mais gente do que o atendente dá conta: a fila cresce sem parar")
+    return ocupacao / (servico - chegada)
+EOF,
+  simular.py: <<<EOF
+"""Compara o posto com 1, 2, 3... atendentes: python simular.py"""
+
+from pathlib import Path
+
+import numpy as np
+
+from modelo import espera_teorica_mm1, simular
+
+SAIDA = Path("saida")
+REPETICOES = 30  # dias simulados por configuração (um dia só engana)
+LIMITE = 5.0  # espera aceitável, em minutos
+
+
+def comparar(opcoes=(2, 3, 4, 5, 6)) -> list[dict]:
+    linhas = []
+    for atendentes in opcoes:
+        dias = [simular(atendentes, semente=s) for s in range(REPETICOES)]
+        esperas = [d.espera_media for d in dias]
+        linhas.append(
+            {
+                "atendentes": atendentes,
+                "espera": float(np.mean(esperas)),
+                "erro": float(1.96 * np.std(esperas, ddof=1) / np.sqrt(REPETICOES)),
+                "acima_do_limite": float(np.mean([d.espera_acima_de(LIMITE) for d in dias])),
+                "ocupacao": float(np.mean([d.ocupacao for d in dias])),
+            }
+        )
+    return linhas
+
+
+def desenhar(linhas: list[dict]) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")  # sem tela
+    import matplotlib.pyplot as plt
+
+    SAIDA.mkdir(exist_ok=True)
+    plt.figure(figsize=(7, 4))
+    plt.errorbar([l["atendentes"] for l in linhas], [l["espera"] for l in linhas], yerr=[l["erro"] for l in linhas],
+                 marker="o", capsize=4)
+    plt.axhline(LIMITE, color="crimson", linestyle="--", label=f"limite ({LIMITE:.0f} min)")
+    plt.yscale("log")
+    plt.xlabel("atendentes")
+    plt.ylabel("espera média (min)")
+    plt.legend()
+    plt.tight_layout()
+    destino = SAIDA / "fila.png"
+    plt.savefig(destino, dpi=120)
+    return destino
+
+
+if __name__ == "__main__":
+    # 1) a simulação está certa? compara com a fórmula exata num caso que tem fórmula
+    teoria = espera_teorica_mm1(intervalo_medio=10, atendimento_medio=7)
+    simulada = np.mean([simular(1, 10, 7, duracao=20_000, semente=s).espera_media for s in range(20)])
+    print(f"validação (1 atendente): teoria {teoria:.2f} min, simulação {simulada:.2f} min\n")
+
+    # 2) o problema de verdade
+    linhas = comparar()
+    print(f"{'atendentes':>10} {'espera média':>14} {'esperam > 5 min':>16} {'ocupação':>9}")
+    for l in linhas:
+        print(f"{l['atendentes']:>10} {l['espera']:>9.2f} ± {l['erro']:<4.2f} {l['acima_do_limite']:>15.1%} {l['ocupacao']:>9.1%}")
+    bons = [l for l in linhas if l["espera"] + l["erro"] < LIMITE]
+    if bons:
+        print(f"\nmenor equipe com espera média abaixo de {LIMITE:.0f} min: {bons[0]['atendentes']} atendentes")
+    print(f"gráfico em {desenhar(linhas)}")
+EOF,
+  tests(
+    test_fila.py: <<<EOF
+import numpy as np
+import pytest
+
+from modelo import espera_teorica_mm1, simular
+
+
+def test_mesma_semente_mesmo_dia():
+    assert simular(3, semente=5).esperas == simular(3, semente=5).esperas
+
+
+def test_simulacao_bate_com_a_teoria():
+    teoria = espera_teorica_mm1(10, 7)
+    simulada = np.mean([simular(1, 10, 7, duracao=20_000, semente=s).espera_media for s in range(20)])
+    assert simulada == pytest.approx(teoria, rel=0.1)
+
+
+def test_mais_atendentes_menos_espera():
+    esperas = [np.mean([simular(c, semente=s).espera_media for s in range(10)]) for c in (3, 4, 5)]
+    assert esperas[0] > esperas[1] > esperas[2]
+
+
+def test_ocupacao_entre_zero_e_um():
+    r = simular(4)
+    assert 0 < r.ocupacao <= 1
+    assert 0 <= r.espera_acima_de(5) <= 1
+
+
+def test_fila_que_nao_da_conta_avisa():
+    with pytest.raises(ValueError, match="cresce sem parar"):
+        espera_teorica_mm1(intervalo_medio=2, atendimento_medio=5)
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar o módulo da raiz (modelo)
+EOF,
+  requirements.txt: <<<EOF
+simpy==4.1.2
+numpy==2.5.3
+matplotlib==3.11.2
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) simular.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv saida .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Simulação de eventos discretos com SimPy: uma fila de atendimento.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`) → tabela por número de atendentes e `saida/fila.png`
+- Testar: `make test`
+
+Como ler o código (`modelo.py`):
+- cada **cliente** é uma função com `yield`: pede um atendente, espera a vez, é atendido e sai;
+- o **posto** é um `simpy.Resource` com capacidade igual ao número de atendentes;
+- o relógio é simulado: 8 horas de atendimento rodam em milissegundos.
+
+Antes de confiar no resultado, `simular.py` compara a simulação com a fórmula exata da fila M/M/1.
+Cada configuração é repetida em 30 dias diferentes; um dia só pode enganar.
+EOF,
+  ?bin:python3
+)

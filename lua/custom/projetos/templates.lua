@@ -21,6 +21,7 @@
 --
 -- Manifesto (.tree):
 --   # @no-header                 (opcional) não gera cabeçalho de autor
+--   # @escolha nome "Título": a=Opção A | b=Opção B   (ver resolve_choices)
 --   pasta(
 --     arquivo.ext,               arquivo vazio (+ cabeçalho)
 --     outro.ext: <<<EOF
@@ -153,6 +154,94 @@ local function expand_template_vars(content, file_name)
   return content
 end
 
+local function read(path)
+  local f = io.open(path, "r")
+  if not f then
+    return nil
+  end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+-- Escolhas do .tree: uma pergunta de múltipla escolha muda o que é gerado.
+--   # @escolha banco "Banco de dados": postgres=PostgreSQL 18 | mysql=MySQL 8.4
+--   {{_banco_}} → postgres · {{_banco_nome_}} → PostgreSQL 18
+--   #@se banco=mysql,oracle   (ou banco!=mysql) ... #@fim    linhas só nesses casos
+--   #@incluir servidor/_bancos/{{_banco_}}.frag servico      parte "#@parte servico" do arquivo
+-- Pastas que começam com "_" guardam esses pedaços e não aparecem no seletor.
+-- Esc na pergunta → nil; arquivo ou parte que não existe → nil, mensagem
+local function resolve_choices(input)
+  local values = {}
+  for key, title, list in input:gmatch('# @escolha (%w+) "([^"\n]+)": ([^\n]+)') do
+    local ids, labels = {}, {}
+    for id, label in list:gmatch("([%w_-]+)=([^|]+)") do
+      ids[#ids + 1] = id
+      labels[id] = vim.trim(label)
+    end
+    local cache_key = "\1escolha:" .. key
+    if named_var_cache[cache_key] == nil then
+      local buttons = {}
+      for n, id in ipairs(ids) do
+        buttons[n] = ("&%d %s"):format(n, labels[id])
+      end
+      local n = vim.fn.confirm(title .. ":", table.concat(buttons, "\n"), 1)
+      if not ids[n] then
+        return nil
+      end
+      named_var_cache[cache_key] = ids[n]
+    end
+    values[key] = named_var_cache[cache_key]
+    local id = values[key]
+    input = input
+      :gsub("{{_" .. key .. "_}}", function()
+        return id
+      end)
+      :gsub("{{_" .. key .. "_nome_}}", function()
+        return labels[id]
+      end)
+  end
+  if not next(values) then
+    return input
+  end
+
+  local missing
+  input = input:gsub("[ \t]*#@incluir ([^%s]+) ([%w_-]+)[ \t]*\n", function(file, part)
+    local text = read(M.dir .. "/" .. file)
+    local found = text
+      and ("\n" .. text:gsub("%s+$", "") .. "\n#@parte"):match(
+        "\n#@parte " .. vim.pesc(part) .. "[ \t]*\n(.-)\n#@parte"
+      )
+    if not found then
+      missing = missing or (file .. " (parte " .. part .. ")")
+      return ""
+    end
+    return found .. "\n"
+  end)
+  if missing then
+    return nil, "não achei " .. missing
+  end
+
+  -- #@se pode ficar dentro de outro: a linha entra se todos os que estão abertos valem
+  local out, open, keep = {}, {}, true
+  local function refresh()
+    keep = not vim.tbl_contains(open, false)
+  end
+  for line in (input .. "\n"):gmatch("(.-)\n") do
+    local key, op, list = line:match("^%s*#@se (%w+)(!?=)([%w,_-]+)%s*$")
+    if key then
+      open[#open + 1] = vim.tbl_contains(vim.split(list, ","), values[key]) == (op == "=")
+      refresh()
+    elseif line:match("^%s*#@fim%s*$") then
+      open[#open] = nil
+      refresh()
+    elseif keep then
+      out[#out + 1] = line
+    end
+  end
+  return table.concat(out, "\n")
+end
+
 --- Remove o marcador de cursor e devolve {linha, coluna} (1-based linha, 0-based coluna)
 local function take_cursor(lines)
   for i, line in ipairs(lines) do
@@ -247,8 +336,14 @@ local function process_structure(input, base_path, opts)
     end
   end
 
+  local why
+  input, why = resolve_choices(input)
+  if why then
+    vim.notify("Erro no template: " .. why, vim.log.levels.ERROR, { title = "Template" })
+    return nil
+  end
   -- {{_ask:...}} vale também em nomes de pastas/arquivos
-  input = expand_asks(input)
+  input = input and expand_asks(input)
   if not input then
     vim.notify("Criação cancelada", vim.log.levels.INFO, { title = "Template" })
     return nil
@@ -461,13 +556,17 @@ M.ft_categories = {
   yaml = { "k8s", "docker" },
   hcl = { "terraform" },
   c = { "cpp" },
+  python = { "ia", "dados", "simulacao" },
+  julia = { "simulacao" },
+  r = { "dados" },
+  nasm = { "asm" },
 }
 
 ---@return TemplateItem[]
 function M.list()
   local items = {}
   for name, t in vim.fs.dir(M.dir, { depth = 4 }) do
-    if t == "file" then
+    if t == "file" and not ("/" .. name):find("/_") then
       local category = name:match("^([^/]+)/") or "geral"
       items[#items + 1] = {
         name = name:match("[^/]+$"),
@@ -491,16 +590,6 @@ function M.list()
     return a.category .. a.name < b.category .. b.name
   end)
   return items
-end
-
-local function read(path)
-  local f = io.open(path, "r")
-  if not f then
-    return nil
-  end
-  local s = f:read("*a")
-  f:close()
-  return s
 end
 
 local function buffer_is_blank(buf)

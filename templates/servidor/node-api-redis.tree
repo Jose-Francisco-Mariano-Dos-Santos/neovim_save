@@ -1,0 +1,550 @@
+# Servidor pronto: API Node (Express 5 + TypeScript) + o banco que você escolher + Redis 8
+#   docker compose up --build   → http://127.0.0.1:3000/health
+#   GET /health (banco e Redis) · GET/POST /api/notas · GET /api/visitas (contador no Redis)
+# Dev sem Docker na app: npm install && npm run dev (precisa do banco e do Redis no ar).
+# Publicar num servidor: <leader>kw (Dockerfile) + o mesmo banco e o Redis na stack (<leader>kx).
+# O .env já vem com uma senha aleatória (fica fora do git e da imagem).
+# @escolha banco "Banco de dados": postgres=PostgreSQL 18 | mysql=MySQL 8.4 | mongodb=MongoDB 8 | cassandra=Cassandra 5 | oracle=Oracle Database Free | sqlserver=SQL Server 2022
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+#@se banco=postgres
+    "pg": "^8.23.1",
+#@fim
+#@se banco=mysql
+    "mysql2": "^3.24.5",
+#@fim
+#@se banco=mongodb
+    "mongodb": "^7.7.0",
+#@fim
+#@se banco=cassandra
+    "cassandra-driver": "^4.10.0",
+#@fim
+#@se banco=oracle
+    "oracledb": "^7.0.1",
+#@fim
+#@se banco=sqlserver
+    "mssql": "^12.7.4",
+#@fim
+    "redis": "^6.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.0.0",
+#@se banco=postgres
+    "@types/pg": "^8.23.1",
+#@fim
+#@se banco=oracle
+    "@types/oracledb": "^7.0.3",
+#@fim
+#@se banco=sqlserver
+    "@types/mssql": "^12.3.0",
+#@fim
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}
+EOF,
+  src(
+    server.ts: <<<EOF
+// API de notas: Express 5 (erros de rotas async já vão para o tratador) + {{_banco_nome_}} + Redis.
+// O acesso ao banco fica todo em src/banco.ts.
+import express, { type ErrorRequestHandler } from "express";
+import { createClient } from "redis";
+import * as banco from "./banco.js";
+
+const cache = createClient({ url: process.env.REDIS_URL });
+cache.on("error", (e) => console.error("Redis:", e.message));
+
+const app = express();
+app.use(express.json({ limit: "64kb" }));
+
+app.get("/health", async (_req, res) => {
+  try {
+    await banco.ping();
+    await cache.ping();
+    res.json({ status: "ok" });
+  } catch (e) {
+    res.status(503).json({ status: "indisponível", erro: (e as Error).message });
+  }
+});
+
+app.get("/api/notas", async (_req, res) => {
+  res.json(await banco.listar());
+});
+
+app.post("/api/notas", async (req, res) => {
+  const texto = typeof req.body?.texto === "string" ? req.body.texto.trim() : "";
+  if (!texto) {
+    res.status(400).json({ erro: 'envie {"texto": "..."}' });
+    return;
+  }
+  res.status(201).json(await banco.criar(texto));
+});
+
+app.get("/api/visitas", async (_req, res) => {
+  res.json({ visitas: await cache.incr("visitas") });
+});
+
+const erros: ErrorRequestHandler = (err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ erro: "erro interno" });
+};
+app.use(erros);
+
+await cache.connect();
+// o banco pode demorar mais que a app para subir: tenta por até 2 minutos
+for (let tentativa = 1; ; tentativa++) {
+  try {
+    await banco.iniciar();
+    break;
+  } catch (e) {
+    if (tentativa === 60) throw e;
+    console.log(`banco ainda não respondeu (${(e as Error).message}); tentando de novo...`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+const porta = Number(process.env.PORT ?? 3000);
+const servidor = app.listen(porta, () => console.log(`ouvindo na porta ${porta}`));
+
+// desliga com calma (docker stop manda SIGTERM)
+process.on("SIGTERM", () => {
+  servidor.close(async () => {
+    await Promise.allSettled([banco.fechar(), cache.quit()]);
+    process.exit(0);
+  });
+});
+EOF,
+#@se banco=postgres
+    banco.ts: <<<EOF
+// Acesso ao banco: Postgres (pg, com pool de conexões).
+import pg from "pg";
+
+export interface Nota {
+  id: number;
+  texto: string;
+  criada_em: Date;
+}
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+export async function iniciar(): Promise<void> {
+  await pool.query(
+    "CREATE TABLE IF NOT EXISTS notas (id SERIAL PRIMARY KEY, texto TEXT NOT NULL, criada_em TIMESTAMPTZ NOT NULL DEFAULT now())",
+  );
+}
+
+export async function fechar(): Promise<void> {
+  await pool.end();
+}
+
+export async function ping(): Promise<void> {
+  await pool.query("SELECT 1");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const { rows } = await pool.query<Nota>("SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100");
+  return rows;
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const { rows } = await pool.query<Nota>("INSERT INTO notas (texto) VALUES ($1) RETURNING id, texto, criada_em", [
+    texto,
+  ]);
+  return rows[0];
+}
+EOF
+#@fim
+#@se banco=mysql
+    banco.ts: <<<EOF
+// Acesso ao banco: MySQL (mysql2, com pool de conexões).
+import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+
+export interface Nota {
+  id: number;
+  texto: string;
+  criada_em: Date;
+}
+
+// DATABASE_URL = mysql://usuario:senha@host:3306/banco
+const pool = mysql.createPool(process.env.DATABASE_URL ?? "");
+
+export async function iniciar(): Promise<void> {
+  await pool.query(
+    "CREATE TABLE IF NOT EXISTS notas (id INT AUTO_INCREMENT PRIMARY KEY, texto TEXT NOT NULL, criada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  );
+}
+
+export async function fechar(): Promise<void> {
+  await pool.end();
+}
+
+export async function ping(): Promise<void> {
+  await pool.query("SELECT 1");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const [linhas] = await pool.query<RowDataPacket[]>(
+    "SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100",
+  );
+  return linhas as Nota[];
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const [r] = await pool.execute<ResultSetHeader>("INSERT INTO notas (texto) VALUES (?)", [texto]);
+  const [linhas] = await pool.execute<RowDataPacket[]>("SELECT id, texto, criada_em FROM notas WHERE id = ?", [
+    r.insertId,
+  ]);
+  return linhas[0] as Nota;
+}
+EOF
+#@fim
+#@se banco=mongodb
+    banco.ts: <<<EOF
+// Acesso ao banco: MongoDB (driver oficial). Cada nota é um documento da coleção "notas".
+import { MongoClient, type WithId } from "mongodb";
+
+export interface Nota {
+  id: string;
+  texto: string;
+  criada_em: Date;
+}
+
+interface Documento {
+  texto: string;
+  criada_em: Date;
+}
+
+// MONGODB_URL = mongodb://usuario:senha@host:27017/banco?authSource=admin
+const cliente = new MongoClient(process.env.MONGODB_URL ?? "", { serverSelectionTimeoutMS: 5000 });
+const notas = cliente.db().collection<Documento>("notas"); // db() = o banco que está no endereço
+
+const saida = (d: WithId<Documento>): Nota => ({ id: d._id.toHexString(), texto: d.texto, criada_em: d.criada_em });
+
+export async function iniciar(): Promise<void> {
+  await cliente.connect();
+  await ping(); // banco e coleção nascem sozinhos na primeira gravação
+}
+
+export async function fechar(): Promise<void> {
+  await cliente.close();
+}
+
+export async function ping(): Promise<void> {
+  await cliente.db("admin").command({ ping: 1 });
+}
+
+export async function listar(): Promise<Nota[]> {
+  return (await notas.find().sort({ _id: -1 }).limit(100).toArray()).map(saida);
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const doc = { texto, criada_em: new Date() };
+  const { insertedId } = await notas.insertOne(doc);
+  return saida({ _id: insertedId, ...doc });
+}
+EOF
+#@fim
+#@se banco=cassandra
+    banco.ts: <<<EOF
+// Acesso ao banco: Cassandra (driver da DataStax).
+//
+// No Cassandra a tabela é desenhada para a consulta. Aqui a consulta é "as
+// últimas notas de um caderno": a partição é o caderno e, dentro dela, as notas
+// ficam da mais nova para a mais antiga (o id é um timeuuid, que guarda a hora).
+import cassandra from "cassandra-driver";
+
+export interface Nota {
+  id: string;
+  texto: string;
+  criada_em: Date;
+}
+
+const KEYSPACE = process.env.CASSANDRA_KEYSPACE ?? "app";
+const CADERNO = "geral";
+const usuario = process.env.CASSANDRA_USER;
+
+const cliente = new cassandra.Client({
+  contactPoints: (process.env.CASSANDRA_HOSTS ?? "localhost").split(","),
+  protocolOptions: { port: Number(process.env.CASSANDRA_PORT ?? 9042) },
+  localDataCenter: process.env.CASSANDRA_DC ?? "datacenter1",
+  credentials: usuario ? { username: usuario, password: process.env.CASSANDRA_PASSWORD ?? "" } : undefined,
+});
+
+export async function iniciar(): Promise<void> {
+  await cliente.connect();
+  await cliente.execute(
+    `CREATE KEYSPACE IF NOT EXISTS ${KEYSPACE} WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}`,
+  );
+  await cliente.execute(
+    `CREATE TABLE IF NOT EXISTS ${KEYSPACE}.notas (caderno text, id timeuuid, texto text, PRIMARY KEY (caderno, id)) WITH CLUSTERING ORDER BY (id DESC)`,
+  );
+}
+
+export async function fechar(): Promise<void> {
+  await cliente.shutdown();
+}
+
+export async function ping(): Promise<void> {
+  await cliente.execute("SELECT now() FROM system.local");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const r = await cliente.execute(`SELECT id, texto FROM ${KEYSPACE}.notas WHERE caderno = ? LIMIT 100`, [CADERNO], {
+    prepare: true,
+  });
+  return r.rows.map((l) => ({ id: String(l.id), texto: l.texto, criada_em: l.id.getDate() }));
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const id = cassandra.types.TimeUuid.now();
+  await cliente.execute(`INSERT INTO ${KEYSPACE}.notas (caderno, id, texto) VALUES (?, ?, ?)`, [CADERNO, id, texto], {
+    prepare: true,
+  });
+  return { id: String(id), texto, criada_em: id.getDate() };
+}
+EOF
+#@fim
+#@se banco=oracle
+    banco.ts: <<<EOF
+// Acesso ao banco: Oracle Database (node-oracledb, sem instalar o cliente da Oracle).
+import oracledb from "oracledb";
+
+export interface Nota {
+  id: number;
+  texto: string;
+  criada_em: Date;
+}
+
+// DATABASE_URL = oracle://usuario:senha@host:1521/servico
+const url = new URL(process.env.DATABASE_URL ?? "oracle://");
+let pool: oracledb.Pool;
+
+async function executar<T>(sql: string, binds: oracledb.BindParameters = {}): Promise<oracledb.Result<T>> {
+  const conn = await pool.getConnection();
+  try {
+    return await conn.execute<T>(sql, binds, { outFormat: oracledb.OUT_FORMAT_OBJECT, autoCommit: true });
+  } finally {
+    await conn.close(); // devolve ao pool
+  }
+}
+
+export async function iniciar(): Promise<void> {
+  pool ??= await oracledb.createPool({
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    connectString: `${url.hostname}:${url.port || 1521}${url.pathname}`,
+    poolMin: 1,
+    poolMax: 5,
+  });
+  await executar(
+    "CREATE TABLE IF NOT EXISTS notas (id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, texto VARCHAR2(2000) NOT NULL, criada_em TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL)",
+  );
+}
+
+export async function fechar(): Promise<void> {
+  await pool?.close(5);
+}
+
+export async function ping(): Promise<void> {
+  await executar("SELECT 1 FROM dual");
+}
+
+// o Oracle devolve os nomes das colunas em maiúsculas
+type Linha = { ID: number; TEXTO: string; CRIADA_EM: Date };
+
+export async function listar(): Promise<Nota[]> {
+  const r = await executar<Linha>(
+    "SELECT id, texto, criada_em FROM notas ORDER BY id DESC FETCH FIRST 100 ROWS ONLY",
+  );
+  return (r.rows ?? []).map((l) => ({ id: l.ID, texto: l.TEXTO, criada_em: l.CRIADA_EM }));
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  // RETURNING ... INTO: o Oracle devolve os valores gerados em parâmetros de saída
+  const r = await executar<{ id: number[]; criada_em: Date[] }>(
+    "INSERT INTO notas (texto) VALUES (:texto) RETURNING id, criada_em INTO :id, :criada_em",
+    {
+      texto,
+      id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+      criada_em: { dir: oracledb.BIND_OUT, type: oracledb.DB_TYPE_TIMESTAMP_TZ },
+    },
+  );
+  return { id: r.outBinds!.id[0], texto, criada_em: r.outBinds!.criada_em[0] };
+}
+EOF
+#@fim
+#@se banco=sqlserver
+    banco.ts: <<<EOF
+// Acesso ao banco: SQL Server (mssql, com pool de conexões).
+import sql from "mssql";
+
+export interface Nota {
+  id: number;
+  texto: string;
+  criada_em: Date;
+}
+
+// DATABASE_URL = sqlserver://usuario:senha@host:1433?database=banco
+const url = new URL(process.env.DATABASE_URL ?? "sqlserver://");
+let pool: sql.ConnectionPool;
+
+export async function iniciar(): Promise<void> {
+  pool = await new sql.ConnectionPool({
+    server: url.hostname,
+    port: Number(url.port || 1433),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: url.searchParams.get("database") ?? "app",
+    // dentro da rede do Docker, sem TLS; fora dela, use encrypt: true com um certificado válido
+    options: { encrypt: false, trustServerCertificate: true },
+  }).connect();
+  await pool.query(
+    "IF OBJECT_ID('notas') IS NULL CREATE TABLE notas (id INT IDENTITY PRIMARY KEY, texto NVARCHAR(2000) NOT NULL, criada_em DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME())",
+  );
+}
+
+export async function fechar(): Promise<void> {
+  await pool?.close();
+}
+
+export async function ping(): Promise<void> {
+  await pool.query("SELECT 1 AS ok");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const r = await pool.query<Nota>("SELECT TOP 100 id, texto, criada_em FROM notas ORDER BY id DESC");
+  return r.recordset;
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const r = await pool
+    .request()
+    .input("texto", sql.NVarChar(2000), texto)
+    .query<Nota>("INSERT INTO notas (texto) OUTPUT INSERTED.id, INSERTED.texto, INSERTED.criada_em VALUES (@texto)");
+  return r.recordset[0];
+}
+EOF
+#@fim
+  ),
+  Dockerfile: <<<EOF
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY package.json ./
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s CMD wget -qO- http://127.0.0.1:3000/health || exit 1
+CMD ["node", "dist/server.js"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga os dados)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000" # só este PC; para a rede: "3000:3000"
+    environment:
+#@incluir servidor/_bancos/{{_banco_}}.frag env
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+#@incluir servidor/_bancos/{{_banco_}}.frag servico
+
+  cache:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - cache:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  dados:
+  cache:
+EOF,
+  .env: <<<EOF
+#@incluir servidor/_bancos/{{_banco_}}.frag dotenv
+EOF,
+  .env.example: <<<EOF
+# copie para .env e troque a senha
+DB_PASSWORD=troque-esta-senha
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+node_modules
+dist
+EOF,
+  .gitignore: <<<EOF
+.env
+node_modules/
+dist/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+API Express 5 + TypeScript + {{_banco_nome_}} + Redis 8.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:3000/health
+- Criar nota: `curl -X POST http://127.0.0.1:3000/api/notas -H 'Content-Type: application/json' -d '{"texto":"oi"}'`
+- Contador no Redis: `curl http://127.0.0.1:3000/api/visitas`
+- Abrir o banco no terminal:
+  ```
+#@incluir servidor/_bancos/{{_banco_}}.frag cliente
+  ```
+- Dev: `npm install && npm run dev` (com as variáveis do `compose.yaml` no ambiente)
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile) e marque {{_banco_nome_}} e Redis para esta app;
+  os dois ficam na stack do servidor (`<leader>kx`).
+
+As rotas estão em `src/server.ts`; o acesso ao banco, em `src/banco.ts`.
+#@se banco=cassandra,oracle,sqlserver
+O banco demora para subir na primeira vez (um a dois minutos); o `docker compose up` espera.
+#@fim
+EOF,
+  ?bin:docker
+)

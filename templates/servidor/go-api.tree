@@ -1,0 +1,501 @@
+# Servidor pronto: API Go (net/http, sem framework) + o banco que você escolher, em containers
+#   docker compose up --build   → http://127.0.0.1:8080/health
+#   GET /health (confere o banco) · GET/POST /api/notas
+# Publicar num servidor: <leader>kw (Dockerfile) + o mesmo banco na stack (<leader>kx).
+# Sem Oracle: o driver Go puro (go-ora) não faz login no Oracle 26ai; em Go o caminho é o godror (com cgo).
+# O .env já vem com uma senha aleatória (fica fora do git e da imagem).
+# @escolha banco "Banco de dados": postgres=PostgreSQL 18 | mysql=MySQL 8.4 | mongodb=MongoDB 8 | cassandra=Cassandra 5 | sqlserver=SQL Server 2022
+# @no-header
+{{_ask:Projeto_}}(
+  go.mod: <<<EOF
+module {{_ask:Projeto_}}
+
+go 1.24
+
+#@se banco=postgres
+require github.com/jackc/pgx/v5 v5.11.0
+#@fim
+#@se banco=mysql
+require github.com/go-sql-driver/mysql v1.10.1
+#@fim
+#@se banco=mongodb
+require go.mongodb.org/mongo-driver/v2 v2.9.1
+#@fim
+#@se banco=cassandra
+require github.com/gocql/gocql v1.7.0
+#@fim
+#@se banco=sqlserver
+require github.com/microsoft/go-mssqldb v1.11.2
+#@fim
+EOF,
+  main.go: <<<EOF
+// API de notas: net/http (rotas com método, Go 1.22+) + {{_banco_nome_}}.
+// O acesso ao banco fica todo em banco.go.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type Nota struct {
+	ID       any       `json:"id"`
+	Texto    string    `json:"texto"`
+	CriadaEm time.Time `json:"criada_em"`
+}
+
+// O que as rotas precisam do banco (a implementação está em banco.go).
+type Banco interface {
+	Ping(ctx context.Context) error
+	Listar(ctx context.Context) ([]Nota, error)
+	Criar(ctx context.Context, texto string) (Nota, error)
+	Fechar()
+}
+
+func responder(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func main() {
+	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer parar()
+
+	// o banco pode demorar mais que a app para subir: tenta por até 2 minutos
+	var db Banco
+	for tentativa := 1; ; tentativa++ {
+		var err error
+		if db, err = abrirBanco(ctx); err == nil {
+			break
+		}
+		if tentativa == 60 || ctx.Err() != nil {
+			slog.Error("não consegui abrir o banco", "erro", err)
+			os.Exit(1)
+		}
+		slog.Warn("banco ainda não respondeu; tentando de novo", "erro", err)
+		time.Sleep(2 * time.Second)
+	}
+	defer db.Fechar()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := db.Ping(r.Context()); err != nil {
+			responder(w, http.StatusServiceUnavailable, map[string]string{"status": "banco indisponível"})
+			return
+		}
+		responder(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /api/notas", func(w http.ResponseWriter, r *http.Request) {
+		notas, err := db.Listar(r.Context())
+		if err != nil {
+			responder(w, http.StatusInternalServerError, map[string]string{"erro": err.Error()})
+			return
+		}
+		responder(w, http.StatusOK, notas)
+	})
+	mux.HandleFunc("POST /api/notas", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Texto string `json:"texto"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || strings.TrimSpace(in.Texto) == "" {
+			responder(w, http.StatusBadRequest, map[string]string{"erro": `envie {"texto": "..."}`})
+			return
+		}
+		n, err := db.Criar(r.Context(), in.Texto)
+		if err != nil {
+			responder(w, http.StatusInternalServerError, map[string]string{"erro": err.Error()})
+			return
+		}
+		responder(w, http.StatusCreated, n)
+	})
+
+	porta := os.Getenv("PORT")
+	if porta == "" {
+		porta = "8080"
+	}
+	srv := &http.Server{Addr: ":" + porta, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		slog.Info("ouvindo", "porta", porta)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("servidor parou", "erro", err)
+			parar()
+		}
+	}()
+	<-ctx.Done()
+	// desliga com calma: termina as requisições em andamento
+	desligar, cancelar := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelar()
+	_ = srv.Shutdown(desligar)
+}
+EOF,
+#@se banco=postgres,mysql,sqlserver
+  banco.go: <<<EOF
+// Acesso ao banco: {{_banco_nome_}} pelo database/sql (pool de conexões embutido).
+package main
+
+import (
+	"context"
+	"database/sql"
+#@se banco=mysql
+	"net/url"
+#@fim
+	"os"
+	"time"
+
+#@se banco=postgres
+	_ "github.com/jackc/pgx/v5/stdlib"
+#@fim
+#@se banco=mysql
+	_ "github.com/go-sql-driver/mysql"
+#@fim
+#@se banco=sqlserver
+	_ "github.com/microsoft/go-mssqldb"
+#@fim
+)
+
+#@se banco=postgres
+const (
+	criarTabela = `CREATE TABLE IF NOT EXISTS notas (
+		id SERIAL PRIMARY KEY, texto TEXT NOT NULL,
+		criada_em TIMESTAMPTZ NOT NULL DEFAULT now())`
+	listarNotas = `SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100`
+)
+#@fim
+#@se banco=mysql
+const (
+	criarTabela = `CREATE TABLE IF NOT EXISTS notas (
+		id INT AUTO_INCREMENT PRIMARY KEY, texto TEXT NOT NULL,
+		criada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`
+	listarNotas = `SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100`
+)
+#@fim
+#@se banco=sqlserver
+const (
+	criarTabela = `IF OBJECT_ID('notas') IS NULL CREATE TABLE notas (
+		id INT IDENTITY PRIMARY KEY, texto NVARCHAR(2000) NOT NULL,
+		criada_em DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME())`
+	listarNotas = `SELECT TOP 100 id, texto, criada_em FROM notas ORDER BY id DESC`
+)
+#@fim
+
+type bancoSQL struct{ db *sql.DB }
+
+func abrirBanco(ctx context.Context) (Banco, error) {
+#@se banco=postgres
+	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
+#@fim
+#@se banco=mysql
+	// DATABASE_URL = mysql://usuario:senha@host:3306/banco → formato do driver
+	u, err := url.Parse(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return nil, err
+	}
+	senha, _ := u.User.Password()
+	db, err := sql.Open("mysql", u.User.Username()+":"+senha+"@tcp("+u.Host+")"+u.Path+"?parseTime=true")
+#@fim
+#@se banco=sqlserver
+	// DATABASE_URL = sqlserver://usuario:senha@host:1433?database=banco
+	db, err := sql.Open("sqlserver", os.Getenv("DATABASE_URL"))
+#@fim
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(10)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	if _, err := db.ExecContext(ctx, criarTabela); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &bancoSQL{db}, nil
+}
+
+func (b *bancoSQL) Fechar() { b.db.Close() }
+
+func (b *bancoSQL) Ping(ctx context.Context) error { return b.db.PingContext(ctx) }
+
+func (b *bancoSQL) Listar(ctx context.Context) ([]Nota, error) {
+	linhas, err := b.db.QueryContext(ctx, listarNotas)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	notas := []Nota{}
+	for linhas.Next() {
+		var id int64
+		var n Nota
+		if err := linhas.Scan(&id, &n.Texto, &n.CriadaEm); err != nil {
+			return nil, err
+		}
+		n.ID = id
+		notas = append(notas, n)
+	}
+	return notas, linhas.Err()
+}
+
+func (b *bancoSQL) Criar(ctx context.Context, texto string) (Nota, error) {
+	var id int64
+	n := Nota{}
+#@se banco=postgres
+	err := b.db.QueryRowContext(ctx,
+		"INSERT INTO notas (texto) VALUES ($1) RETURNING id, texto, criada_em", texto,
+	).Scan(&id, &n.Texto, &n.CriadaEm)
+#@fim
+#@se banco=mysql
+	r, err := b.db.ExecContext(ctx, "INSERT INTO notas (texto) VALUES (?)", texto)
+	if err != nil {
+		return n, err
+	}
+	id, _ = r.LastInsertId()
+	err = b.db.QueryRowContext(ctx, "SELECT texto, criada_em FROM notas WHERE id = ?", id).Scan(&n.Texto, &n.CriadaEm)
+#@fim
+#@se banco=sqlserver
+	err := b.db.QueryRowContext(ctx,
+		"INSERT INTO notas (texto) OUTPUT INSERTED.id, INSERTED.texto, INSERTED.criada_em VALUES (@p1)", texto,
+	).Scan(&id, &n.Texto, &n.CriadaEm)
+#@fim
+	n.ID = id
+	return n, err
+}
+EOF,
+#@fim
+#@se banco=mongodb
+  banco.go: <<<EOF
+// Acesso ao banco: MongoDB (driver oficial). Cada nota é um documento da coleção "notas".
+package main
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type bancoMongo struct {
+	cliente *mongo.Client
+	notas   *mongo.Collection
+}
+
+type documento struct {
+	ID       bson.ObjectID `bson:"_id,omitempty"`
+	Texto    string        `bson:"texto"`
+	CriadaEm time.Time     `bson:"criada_em"`
+}
+
+func abrirBanco(ctx context.Context) (Banco, error) {
+	// MONGODB_URL = mongodb://usuario:senha@host:27017/banco?authSource=admin
+	endereco := os.Getenv("MONGODB_URL")
+	u, err := url.Parse(endereco)
+	if err != nil {
+		return nil, err
+	}
+	cliente, err := mongo.Connect(options.Client().ApplyURI(endereco).SetServerSelectionTimeout(5 * time.Second))
+	if err != nil {
+		return nil, err
+	}
+	if err := cliente.Ping(ctx, nil); err != nil {
+		_ = cliente.Disconnect(ctx)
+		return nil, err
+	}
+	// banco e coleção nascem sozinhos na primeira gravação
+	return &bancoMongo{cliente, cliente.Database(strings.TrimPrefix(u.Path, "/")).Collection("notas")}, nil
+}
+
+func (b *bancoMongo) Fechar() { _ = b.cliente.Disconnect(context.Background()) }
+
+func (b *bancoMongo) Ping(ctx context.Context) error { return b.cliente.Ping(ctx, nil) }
+
+func (b *bancoMongo) Listar(ctx context.Context) ([]Nota, error) {
+	cursor, err := b.notas.Find(ctx, bson.D{}, options.Find().SetSort(bson.D{bson.E{Key: "_id", Value: -1}}).SetLimit(100))
+	if err != nil {
+		return nil, err
+	}
+	var docs []documento
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	notas := []Nota{}
+	for _, d := range docs {
+		notas = append(notas, Nota{ID: d.ID.Hex(), Texto: d.Texto, CriadaEm: d.CriadaEm})
+	}
+	return notas, nil
+}
+
+func (b *bancoMongo) Criar(ctx context.Context, texto string) (Nota, error) {
+	d := documento{ID: bson.NewObjectID(), Texto: texto, CriadaEm: time.Now().UTC()}
+	if _, err := b.notas.InsertOne(ctx, d); err != nil {
+		return Nota{}, err
+	}
+	return Nota{ID: d.ID.Hex(), Texto: d.Texto, CriadaEm: d.CriadaEm}, nil
+}
+EOF,
+#@fim
+#@se banco=cassandra
+  banco.go: <<<EOF
+// Acesso ao banco: Cassandra (gocql).
+//
+// No Cassandra a tabela é desenhada para a consulta. Aqui a consulta é "as
+// últimas notas de um caderno": a partição é o caderno e, dentro dela, as notas
+// ficam da mais nova para a mais antiga (o id é um timeuuid, que guarda a hora).
+package main
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gocql/gocql"
+)
+
+const caderno = "geral"
+
+type bancoCassandra struct{ sessao *gocql.Session }
+
+func env(nome, padrao string) string {
+	if v := os.Getenv(nome); v != "" {
+		return v
+	}
+	return padrao
+}
+
+func abrirBanco(ctx context.Context) (Banco, error) {
+	keyspace := env("CASSANDRA_KEYSPACE", "app")
+	cluster := gocql.NewCluster(strings.Split(os.Getenv("CASSANDRA_HOSTS"), ",")...)
+	cluster.Port, _ = strconv.Atoi(env("CASSANDRA_PORT", "9042"))
+	cluster.Timeout = 10 * time.Second
+	cluster.ConnectTimeout = 10 * time.Second
+	cluster.PoolConfig.HostSelectionPolicy = gocql.DCAwareRoundRobinPolicy(env("CASSANDRA_DC", "datacenter1"))
+	if usuario := os.Getenv("CASSANDRA_USER"); usuario != "" {
+		cluster.Authenticator = gocql.PasswordAuthenticator{Username: usuario, Password: os.Getenv("CASSANDRA_PASSWORD")}
+	}
+	sessao, err := cluster.CreateSession()
+	if err != nil {
+		return nil, err
+	}
+	comandos := []string{
+		"CREATE KEYSPACE IF NOT EXISTS " + keyspace + " WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}",
+		"CREATE TABLE IF NOT EXISTS " + keyspace + ".notas (caderno text, id timeuuid, texto text, PRIMARY KEY (caderno, id)) WITH CLUSTERING ORDER BY (id DESC)",
+	}
+	for _, cql := range comandos {
+		if err := sessao.Query(cql).WithContext(ctx).Exec(); err != nil {
+			sessao.Close()
+			return nil, err
+		}
+	}
+	sessao.Close()
+	cluster.Keyspace = keyspace
+	if sessao, err = cluster.CreateSession(); err != nil {
+		return nil, err
+	}
+	return &bancoCassandra{sessao}, nil
+}
+
+func (b *bancoCassandra) Fechar() { b.sessao.Close() }
+
+func (b *bancoCassandra) Ping(ctx context.Context) error {
+	return b.sessao.Query("SELECT now() FROM system.local").WithContext(ctx).Exec()
+}
+
+func (b *bancoCassandra) Listar(ctx context.Context) ([]Nota, error) {
+	linhas := b.sessao.Query("SELECT id, texto FROM notas WHERE caderno = ? LIMIT 100", caderno).WithContext(ctx).Iter()
+	notas := []Nota{}
+	var id gocql.UUID
+	var texto string
+	for linhas.Scan(&id, &texto) {
+		notas = append(notas, Nota{ID: id.String(), Texto: texto, CriadaEm: id.Time()})
+	}
+	return notas, linhas.Close()
+}
+
+func (b *bancoCassandra) Criar(ctx context.Context, texto string) (Nota, error) {
+	id := gocql.TimeUUID()
+	err := b.sessao.Query("INSERT INTO notas (caderno, id, texto) VALUES (?, ?, ?)", caderno, id, texto).WithContext(ctx).Exec()
+	return Nota{ID: id.String(), Texto: texto, CriadaEm: id.Time()}, err
+}
+EOF,
+#@fim
+  Dockerfile: <<<EOF
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY . .
+# go mod tidy: gera o go.sum na 1ª vez (depois, commite o go.sum)
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /app .
+
+FROM alpine:3
+RUN adduser -D -H app
+COPY --from=build /app /app
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s CMD wget -qO- http://127.0.0.1:8080/health || exit 1
+ENTRYPOINT ["/app"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga o banco)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080" # só este PC; para a rede: "8080:8080"
+    environment:
+#@incluir servidor/_bancos/{{_banco_}}.frag env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+#@incluir servidor/_bancos/{{_banco_}}.frag servico
+
+volumes:
+  dados:
+EOF,
+  .env: <<<EOF
+#@incluir servidor/_bancos/{{_banco_}}.frag dotenv
+EOF,
+  .env.example: <<<EOF
+# copie para .env e troque a senha
+DB_PASSWORD=troque-esta-senha
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+EOF,
+  .gitignore: <<<EOF
+.env
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+API Go (net/http) + {{_banco_nome_}}.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:8080/health
+- Criar nota: `curl -X POST http://127.0.0.1:8080/api/notas -d '{"texto":"oi"}'`
+- Abrir o banco no terminal:
+  ```
+#@incluir servidor/_bancos/{{_banco_}}.frag cliente
+  ```
+- Sem Docker (dev): `go mod tidy` e rode com as variáveis do `compose.yaml` (<leader>rr)
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile) e marque {{_banco_nome_}} para esta app;
+  o banco fica na stack do servidor (`<leader>kx`).
+
+As rotas estão em `main.go`; o acesso ao banco, em `banco.go`.
+#@se banco=cassandra,sqlserver
+O banco demora para subir na primeira vez (um a dois minutos); o `docker compose up` espera.
+#@fim
+EOF,
+  ?bin:docker
+)

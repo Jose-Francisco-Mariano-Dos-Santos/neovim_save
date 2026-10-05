@@ -1,0 +1,193 @@
+# Programa de linha de comando em Rust: clap (argumentos) + anyhow (erros) + testes
+#   cargo run -- arquivo.txt (ou <leader>rr) · cargo test
+# Exemplo pronto: conta linhas, palavras e bytes de arquivos (ou da entrada padrão).
+# @no-header
+{{_ask:Projeto_}}(
+  Cargo.toml: <<<EOF
+[package]
+name = "{{_ask:Projeto_}}"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+EOF,
+  src(
+    main.rs: <<<EOF
+mod contagem;
+
+use std::fs::File;
+use std::io::{self, BufReader};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+use contagem::{Contagem, contar};
+
+/// Conta linhas, palavras e bytes.
+#[derive(Parser)]
+#[command(version, about)]
+struct Args {
+    /// Arquivos a contar; sem nenhum, lê a entrada padrão
+    arquivos: Vec<PathBuf>,
+
+    /// Mostra só o número de linhas
+    #[arg(short, long)]
+    linhas: bool,
+}
+
+fn mostrar(c: &Contagem, nome: &str, so_linhas: bool) {
+    if so_linhas {
+        println!("{:>8} {nome}", c.linhas);
+    } else {
+        println!("{:>8} {:>8} {:>8} {nome}", c.linhas, c.palavras, c.bytes);
+    }
+}
+
+fn rodar(args: &Args) -> Result<()> {
+    if args.arquivos.is_empty() {
+        let c = contar(io::stdin().lock()).context("lendo a entrada padrão")?;
+        mostrar(&c, "", args.linhas);
+        return Ok(());
+    }
+    let mut total = Contagem::default();
+    for caminho in &args.arquivos {
+        let arquivo = File::open(caminho).with_context(|| format!("abrindo {}", caminho.display()))?;
+        let c = contar(BufReader::new(arquivo)).with_context(|| format!("lendo {}", caminho.display()))?;
+        mostrar(&c, &caminho.display().to_string(), args.linhas);
+        total.somar(&c);
+    }
+    if args.arquivos.len() > 1 {
+        mostrar(&total, "total", args.linhas);
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match rodar(&Args::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(erro) => {
+            eprintln!("erro: {erro:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+EOF,
+    contagem.rs: <<<EOF
+use std::io::{self, BufRead};
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Contagem {
+    pub linhas: usize,
+    pub palavras: usize,
+    pub bytes: usize,
+}
+
+impl Contagem {
+    pub fn somar(&mut self, outra: &Contagem) {
+        self.linhas += outra.linhas;
+        self.palavras += outra.palavras;
+        self.bytes += outra.bytes;
+    }
+}
+
+/// Lê linha a linha (não carrega o arquivo inteiro na memória).
+pub fn contar(mut leitor: impl BufRead) -> io::Result<Contagem> {
+    let mut c = Contagem::default();
+    let mut linha = String::new();
+    loop {
+        linha.clear();
+        let lidos = leitor.read_line(&mut linha)?;
+        if lidos == 0 {
+            return Ok(c);
+        }
+        c.bytes += lidos;
+        c.linhas += usize::from(linha.ends_with('\n'));
+        c.palavras += linha.split_whitespace().count();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn de(texto: &str) -> Contagem {
+        contar(texto.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn vazio() {
+        assert_eq!(de(""), Contagem::default());
+    }
+
+    #[test]
+    fn duas_linhas() {
+        assert_eq!(de("um dois\ntrês\n"), Contagem { linhas: 2, palavras: 3, bytes: 14 });
+    }
+
+    #[test]
+    fn ultima_linha_sem_quebra() {
+        let c = de("a b c");
+        assert_eq!((c.linhas, c.palavras), (0, 3));
+    }
+
+    #[test]
+    fn somar_acumula() {
+        let mut total = de("a\n");
+        total.somar(&de("b c\n"));
+        assert_eq!(total, Contagem { linhas: 2, palavras: 3, bytes: 6 });
+    }
+}
+EOF
+  ),
+  tests(
+    cli.rs: <<<EOF
+// Teste de ponta a ponta: roda o executável de verdade.
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn programa() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_{{_ask:Projeto_}}"))
+}
+
+#[test]
+fn conta_a_entrada_padrao() {
+    let mut filho = programa().stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    filho.stdin.take().unwrap().write_all(b"um dois\ntres\n").unwrap();
+    let saida = filho.wait_with_output().unwrap();
+    assert!(saida.status.success());
+    let texto = String::from_utf8(saida.stdout).unwrap();
+    assert_eq!(texto.split_whitespace().collect::<Vec<_>>(), ["2", "3", "13"]);
+}
+
+#[test]
+fn arquivo_que_nao_existe_da_erro() {
+    let saida = programa().arg("nao-existe.txt").output().unwrap();
+    assert!(!saida.status.success());
+    assert!(String::from_utf8_lossy(&saida.stderr).contains("abrindo nao-existe.txt"));
+}
+EOF
+  ),
+  .gitignore: <<<EOF
+target/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Programa de linha de comando em Rust.
+
+- Rodar: `cargo run -- Cargo.toml src/main.rs` (no Neovim: `<leader>rr`)
+- Ajuda: `cargo run -- --help`
+- Testar: `cargo test`
+- Conferir: `cargo clippy` e `cargo fmt`
+- Executável final: `cargo build --release` → `target/release/{{_ask:Projeto_}}`
+EOF,
+  ?bin:cargo
+)

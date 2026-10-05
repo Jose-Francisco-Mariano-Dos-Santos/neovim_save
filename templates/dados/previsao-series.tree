@@ -1,0 +1,232 @@
+# Previsão de série temporal em Python: base de comparação, Holt-Winters, backtest e gráfico
+#   make run (ou <leader>rr) · make test
+# Exemplo pronto: vendas mensais com tendência e sazonalidade; prevê os 12 meses seguintes.
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Carrega a série. Troque `carregar` para ler o seu CSV (colunas: mes, vendas)."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+CSV = Path("dados/vendas.csv")
+
+
+def gerar(meses: int = 72, semente: int = 0) -> pd.Series:
+    """Série de exemplo: tendência + sazonalidade anual + ruído."""
+    rng = np.random.default_rng(semente)
+    t = np.arange(meses)
+    valores = 200 + 2.5 * t + 40 * np.sin(2 * np.pi * t / 12) + rng.normal(0, 8, meses)
+    indice = pd.date_range("2020-01-01", periods=meses, freq="MS", name="mes")
+    return pd.Series(valores.round(1), index=indice, name="vendas")
+
+
+def carregar() -> pd.Series:
+    if not CSV.exists():
+        CSV.parent.mkdir(parents=True, exist_ok=True)
+        gerar().to_csv(CSV)
+    serie = pd.read_csv(CSV, parse_dates=["mes"], index_col="mes")["vendas"]
+    return serie.asfreq("MS")  # mês faltando vira NaN em vez de sumir
+EOF,
+  modelos.py: <<<EOF
+"""Modelos de previsão. Cada um recebe a série de treino e devolve `passos` valores futuros."""
+
+import warnings
+
+import numpy as np
+import pandas as pd
+from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+PERIODO = 12  # sazonalidade anual em dados mensais
+
+
+def _indice_futuro(treino: pd.Series, passos: int) -> pd.DatetimeIndex:
+    return pd.date_range(treino.index[-1], periods=passos + 1, freq=treino.index.freq)[1:]
+
+
+def sazonal_ingenuo(treino: pd.Series, passos: int) -> pd.Series:
+    """Base de comparação: repete o mesmo mês do ano anterior. Todo modelo precisa ganhar deste."""
+    ultimo_ano = treino.to_numpy()[-PERIODO:]
+    valores = np.tile(ultimo_ano, passos // PERIODO + 1)[:passos]
+    return pd.Series(valores, index=_indice_futuro(treino, passos))
+
+
+def holt_winters(treino: pd.Series, passos: int) -> pd.Series:
+    """Suavização exponencial com tendência e sazonalidade aditivas."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # avisos de convergência do otimizador
+        ajuste = ExponentialSmoothing(
+            treino, trend="add", seasonal="add", seasonal_periods=PERIODO, initialization_method="estimated"
+        ).fit()
+    return ajuste.forecast(passos)
+
+
+MODELOS = {"sazonal ingênuo": sazonal_ingenuo, "Holt-Winters": holt_winters}
+EOF,
+  prever.py: <<<EOF
+"""Compara os modelos no passado e prevê o futuro: python prever.py"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from dados import carregar
+from modelos import MODELOS, PERIODO
+
+SAIDA = Path("saida")
+
+
+def erros(real: pd.Series, previsto: pd.Series) -> dict[str, float]:
+    diferenca = real.to_numpy() - previsto.to_numpy()
+    return {
+        "MAE": float(np.abs(diferenca).mean()),
+        "MAPE %": float((np.abs(diferenca) / np.abs(real.to_numpy())).mean() * 100),
+    }
+
+
+def backtest(serie: pd.Series, modelo, horizonte: int = PERIODO, janelas: int = 3) -> dict[str, float]:
+    """Origem móvel: treina até uma data, prevê `horizonte` meses, anda um ano e repete.
+
+    O modelo nunca vê o período que está sendo previsto.
+    """
+    resultados = []
+    for i in range(janelas, 0, -1):
+        corte = len(serie) - i * horizonte
+        treino, teste = serie.iloc[:corte], serie.iloc[corte : corte + horizonte]
+        resultados.append(erros(teste, modelo(treino, horizonte)))
+    return {k: float(np.mean([r[k] for r in resultados])) for k in resultados[0]}
+
+
+def comparar(serie: pd.Series) -> pd.DataFrame:
+    return pd.DataFrame({nome: backtest(serie, modelo) for nome, modelo in MODELOS.items()}).T.sort_values("MAE")
+
+
+def desenhar(serie: pd.Series, previsao: pd.Series, nome: str) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")  # sem tela
+    import matplotlib.pyplot as plt
+
+    SAIDA.mkdir(exist_ok=True)
+    plt.figure(figsize=(9, 4))
+    plt.plot(serie.index, serie, label="histórico")
+    plt.plot(previsao.index, previsao, "--", label=f"previsão ({nome})")
+    plt.axvline(serie.index[-1], color="gray", linewidth=0.8)
+    plt.legend()
+    plt.tight_layout()
+    destino = SAIDA / "previsao.png"
+    plt.savefig(destino, dpi=120)
+    return destino
+
+
+if __name__ == "__main__":
+    serie = carregar().interpolate()  # preenche meses faltando
+    tabela = comparar(serie)
+    print("erro médio no backtest (3 janelas de 12 meses):")
+    print(tabela.round(2).to_string())
+
+    melhor = tabela.index[0]
+    previsao = MODELOS[melhor](serie, PERIODO).rename("vendas_previstas")
+    SAIDA.mkdir(exist_ok=True)
+    previsao.rename_axis("mes").round(1).to_csv(SAIDA / "previsao.csv")
+    print(f"\nmelhor modelo: {melhor}. Próximos {PERIODO} meses:")
+    print(previsao.round(1).to_string())
+    print(f"\nsalvo em {SAIDA / 'previsao.csv'} e {desenhar(serie, previsao, melhor)}")
+EOF,
+  tests(
+    test_previsao.py: <<<EOF
+import pandas as pd
+
+from dados import gerar
+from modelos import MODELOS, PERIODO, holt_winters, sazonal_ingenuo
+from prever import backtest, comparar, erros
+
+
+def test_serie_mensal_sem_buracos():
+    serie = gerar()
+    assert len(serie) == 72
+    assert serie.index.freqstr == "MS"
+    assert serie.notna().all()
+
+
+def test_previsao_continua_o_calendario():
+    serie = gerar()
+    for modelo in MODELOS.values():
+        previsao = modelo(serie, 18)
+        assert len(previsao) == 18
+        assert previsao.index[0] == serie.index[-1] + pd.offsets.MonthBegin(1)
+        assert previsao.notna().all()
+
+
+def test_ingenuo_repete_o_ultimo_ano():
+    serie = gerar()
+    assert sazonal_ingenuo(serie, PERIODO).tolist() == serie.iloc[-PERIODO:].tolist()
+
+
+def test_erros_zerados_quando_acerta_tudo():
+    serie = gerar()
+    assert erros(serie, serie) == {"MAE": 0.0, "MAPE %": 0.0}
+
+
+def test_holt_winters_ganha_da_base_numa_serie_com_tendencia():
+    serie = gerar()
+    assert backtest(serie, holt_winters)["MAE"] < backtest(serie, sazonal_ingenuo)["MAE"]
+    assert comparar(serie).index[0] == "Holt-Winters"
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (dados, modelos, prever)
+EOF,
+  requirements.txt: <<<EOF
+pandas==3.0.6
+statsmodels==0.15.0
+matplotlib==3.11.2
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) prever.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv saida .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Previsão de série temporal mensal.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`) → tabela de erros, `saida/previsao.csv` e `saida/previsao.png`
+- Testar: `make test`
+
+Como funciona:
+1. `dados.py` carrega a série (na primeira vez cria `dados/vendas.csv` de exemplo).
+2. `prever.py` faz o **backtest**: treina até uma data, prevê 12 meses, compara com o que aconteceu, e repete em 3 janelas.
+3. O modelo com menor erro prevê os próximos 12 meses.
+
+Um modelo só vale a pena se ganhar do **sazonal ingênuo** (repetir o ano anterior).
+Para testar outro modelo, escreva uma função `(treino, passos) -> Series` em `modelos.py` e inclua em `MODELOS`.
+Para os seus dados: CSV com as colunas `mes` (data) e `vendas`, ou troque `carregar` em `dados.py`.
+EOF,
+  ?bin:python3
+)

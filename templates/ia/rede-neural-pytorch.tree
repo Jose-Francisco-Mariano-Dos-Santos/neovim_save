@@ -1,0 +1,238 @@
+# Rede neural em PyTorch (CPU): dados, modelo, laço de treino, validação e checkpoint
+#   make run (ou <leader>rr) treina · make avaliar · make test
+# Exemplo pronto: classifica pontos de 3 espirais (problema que um modelo linear não resolve).
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Dados de exemplo: 3 espirais entrelaçadas. Troque `criar` para carregar os seus tensores."""
+
+import math
+
+import torch
+from torch.utils.data import DataLoader, TensorDataset, random_split
+
+CLASSES = 3
+
+
+def criar(por_classe: int = 300, ruido: float = 0.15, semente: int = 0) -> TensorDataset:
+    g = torch.Generator().manual_seed(semente)
+    xs, ys = [], []
+    for classe in range(CLASSES):
+        raio = torch.linspace(0.05, 1, por_classe)
+        angulo = raio * 4 + classe * 2 * math.pi / CLASSES + torch.randn(por_classe, generator=g) * ruido
+        xs.append(torch.stack([raio * angulo.sin(), raio * angulo.cos()], dim=1))
+        ys.append(torch.full((por_classe,), classe))
+    return TensorDataset(torch.cat(xs), torch.cat(ys))
+
+
+def carregadores(lote: int = 64, semente: int = 0) -> tuple[DataLoader, DataLoader]:
+    """80% treino, 20% validação."""
+    g = torch.Generator().manual_seed(semente)
+    treino, validacao = random_split(criar(semente=semente), [0.8, 0.2], generator=g)
+    return (
+        DataLoader(treino, batch_size=lote, shuffle=True, generator=g),
+        DataLoader(validacao, batch_size=256),
+    )
+EOF,
+  modelo.py: <<<EOF
+from torch import nn
+
+from dados import CLASSES
+
+
+class Rede(nn.Module):
+    """Perceptron de 2 camadas escondidas: 2 entradas → `CLASSES` saídas (logits)."""
+
+    def __init__(self, largura: int = 64):
+        super().__init__()
+        self.camadas = nn.Sequential(
+            nn.Linear(2, largura),
+            nn.ReLU(),
+            nn.Linear(largura, largura),
+            nn.ReLU(),
+            nn.Linear(largura, CLASSES),
+        )
+
+    def forward(self, x):
+        return self.camadas(x)
+EOF,
+  treinar.py: <<<EOF
+"""Treina e guarda o melhor modelo: python treinar.py [épocas]"""
+
+import sys
+from pathlib import Path
+
+import torch
+from torch import nn
+
+from dados import carregadores
+from modelo import Rede
+
+CHECKPOINT = Path("checkpoints/melhor.pt")
+
+
+@torch.no_grad()
+def avaliar(modelo: nn.Module, dados) -> tuple[float, float]:
+    """Devolve (perda média, acurácia)."""
+    modelo.eval()
+    perda, certos, total = 0.0, 0, 0
+    for x, y in dados:
+        saida = modelo(x)
+        perda += nn.functional.cross_entropy(saida, y, reduction="sum").item()
+        certos += (saida.argmax(dim=1) == y).sum().item()
+        total += len(y)
+    return perda / total, certos / total
+
+
+def treinar(epocas: int = 60, taxa: float = 1e-2, semente: int = 0, mostrar: bool = True) -> float:
+    torch.manual_seed(semente)
+    treino, validacao = carregadores(semente=semente)
+    modelo = Rede()
+    otimizador = torch.optim.AdamW(modelo.parameters(), lr=taxa, weight_decay=1e-4)
+    agenda = torch.optim.lr_scheduler.CosineAnnealingLR(otimizador, T_max=epocas)
+    melhor = 0.0
+
+    for epoca in range(1, epocas + 1):
+        modelo.train()
+        for x, y in treino:
+            otimizador.zero_grad()
+            perda = nn.functional.cross_entropy(modelo(x), y)
+            perda.backward()
+            otimizador.step()
+        agenda.step()
+
+        perda_val, acuracia = avaliar(modelo, validacao)
+        if acuracia > melhor:  # guarda só quando melhora na validação
+            melhor = acuracia
+            CHECKPOINT.parent.mkdir(exist_ok=True)
+            torch.save(modelo.state_dict(), CHECKPOINT)
+        if mostrar and (epoca % 10 == 0 or epoca == 1):
+            print(f"época {epoca:3d}  perda {perda_val:.4f}  acurácia {acuracia:.1%}")
+    return melhor
+
+
+if __name__ == "__main__":
+    resultado = treinar(int(sys.argv[1]) if len(sys.argv) > 1 else 60)
+    print(f"melhor acurácia na validação: {resultado:.1%}  (salvo em {CHECKPOINT})")
+EOF,
+  avaliar.py: <<<EOF
+"""Carrega o checkpoint e classifica pontos: python avaliar.py [x y]"""
+
+import sys
+
+import torch
+
+from dados import carregadores
+from modelo import Rede
+from treinar import CHECKPOINT, avaliar
+
+
+def carregar() -> Rede:
+    modelo = Rede()
+    modelo.load_state_dict(torch.load(CHECKPOINT, weights_only=True))
+    return modelo.eval()
+
+
+@torch.no_grad()
+def classificar(modelo: Rede, pontos: list[list[float]]) -> list[tuple[int, float]]:
+    probabilidades = modelo(torch.tensor(pontos)).softmax(dim=1)
+    confianca, classe = probabilidades.max(dim=1)
+    return list(zip(classe.tolist(), confianca.tolist()))
+
+
+if __name__ == "__main__":
+    if not CHECKPOINT.exists():
+        sys.exit("checkpoint não encontrado: rode `make run` (python treinar.py) primeiro")
+    rede = carregar()
+    if len(sys.argv) == 3:
+        (classe, confianca), = classificar(rede, [[float(sys.argv[1]), float(sys.argv[2])]])
+        print(f"classe {classe} (confiança {confianca:.1%})")
+    else:
+        perda, acuracia = avaliar(rede, carregadores()[1])
+        print(f"validação: perda {perda:.4f}, acurácia {acuracia:.1%}")
+EOF,
+  tests(
+    test_rede.py: <<<EOF
+import torch
+
+from avaliar import carregar, classificar
+from dados import CLASSES, criar
+from modelo import Rede
+from treinar import treinar
+
+
+def test_dados_equilibrados():
+    x, y = criar(por_classe=50).tensors
+    assert x.shape == (150, 2)
+    assert y.bincount().tolist() == [50] * CLASSES
+
+
+def test_saida_tem_um_logit_por_classe():
+    assert Rede()(torch.zeros(8, 2)).shape == (8, CLASSES)
+
+
+def test_treino_aprende_as_espirais(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # o checkpoint do teste não toca no do projeto
+    assert treinar(epocas=40, mostrar=False) > 0.9
+    (classe, confianca), = classificar(carregar(), [[0.0, 0.05]])
+    assert classe in range(CLASSES) and 0 < confianca <= 1
+
+
+def test_mesma_semente_mesmo_resultado(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert treinar(epocas=3, mostrar=False) == treinar(epocas=3, mostrar=False)
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (dados, modelo, treinar)
+EOF,
+  requirements.txt: <<<EOF
+# versão só de CPU (bem menor que a com CUDA); para GPU, apague a linha abaixo
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) treinar.py
+
+avaliar: .venv
+	$(PY) avaliar.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv checkpoints .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run avaliar test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+checkpoints/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Rede neural em PyTorch, rodando em CPU.
+
+- Treinar: `make run` (no Neovim: `<leader>rr`) → `checkpoints/melhor.pt`
+- Avaliar: `make avaliar`; um ponto: `.venv/bin/python avaliar.py 0.3 -0.2`
+- Testar: `make test`
+
+O primeiro `make` cria o `.venv` e baixa o PyTorch de CPU (cerca de 200 MB).
+
+Onde mexer: `dados.py` (seus dados), `modelo.py` (arquitetura), `treinar.py` (laço, otimizador, épocas).
+O checkpoint só é gravado quando a acurácia de validação melhora.
+EOF,
+  ?bin:python3
+)

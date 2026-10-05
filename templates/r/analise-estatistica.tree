@@ -1,0 +1,137 @@
+# Análise estatística em R (só R base, sem pacotes): descritiva, teste t, regressão e gráficos
+#   Rscript analise.R (ou <leader>rr com o arquivo aberto) · Rscript testes.R
+# Os dados de exemplo ficam em dados/medidas.csv; troque pelo seu CSV.
+# @no-header
+{{_ask:Projeto_}}(
+  dados(
+    medidas.csv: <<<EOF
+grupo,horas_estudo,nota
+controle,2.0,5.1
+controle,3.5,5.9
+controle,1.0,4.2
+controle,4.0,6.4
+controle,2.5,5.5
+controle,5.0,6.8
+controle,3.0,5.6
+controle,1.5,4.9
+controle,4.5,6.9
+controle,2.0,4.8
+tutoria,2.0,6.0
+tutoria,3.5,7.2
+tutoria,1.0,5.1
+tutoria,4.0,7.9
+tutoria,2.5,6.3
+tutoria,5.0,8.8
+tutoria,3.0,6.9
+tutoria,1.5,5.4
+tutoria,4.5,8.1
+tutoria,2.0,6.2
+EOF
+  ),
+  funcoes.R: <<<EOF
+# Funções reutilizáveis (analise.R e testes.R carregam este arquivo).
+
+ler_medidas <- function(caminho) {
+  dados <- read.csv(caminho, stringsAsFactors = TRUE)
+  faltando <- setdiff(c("grupo", "horas_estudo", "nota"), names(dados))
+  if (length(faltando) > 0) {
+    stop("colunas que faltam em ", caminho, ": ", paste(faltando, collapse = ", "))
+  }
+  dados[complete.cases(dados), ]
+}
+
+# tamanho de efeito: diferença das médias em desvios-padrão (d de Cohen)
+d_cohen <- function(a, b) {
+  na <- length(a)
+  nb <- length(b)
+  conjunto <- sqrt(((na - 1) * var(a) + (nb - 1) * var(b)) / (na + nb - 2))
+  (mean(a) - mean(b)) / conjunto
+}
+
+resumo_por_grupo <- function(dados) {
+  aggregate(nota ~ grupo, data = dados, FUN = function(x) {
+    c(n = length(x), media = mean(x), desvio = sd(x), mediana = median(x))
+  })
+}
+EOF,
+  analise.R: <<<EOF
+source("funcoes.R")
+
+dados <- ler_medidas("dados/medidas.csv")
+dir.create("saida", showWarnings = FALSE)
+
+cat("== Descritiva\n")
+print(summary(dados))
+print(resumo_por_grupo(dados))
+
+cat("\n== A tutoria muda a nota? (teste t de Welch)\n")
+tutoria <- dados$nota[dados$grupo == "tutoria"]
+controle <- dados$nota[dados$grupo == "controle"]
+teste <- t.test(tutoria, controle) # não supõe variâncias iguais
+print(teste)
+cat(sprintf(
+  "diferença das médias: %.2f (IC 95%%: %.2f a %.2f), d de Cohen = %.2f\n",
+  mean(tutoria) - mean(controle), teste$conf.int[1], teste$conf.int[2], d_cohen(tutoria, controle)
+))
+cat("normalidade (Shapiro-Wilk), p por grupo:\n")
+print(tapply(dados$nota, dados$grupo, function(x) shapiro.test(x)$p.value))
+
+cat("\n== Nota em função das horas e do grupo (regressão linear)\n")
+modelo <- lm(nota ~ horas_estudo + grupo, data = dados)
+print(summary(modelo))
+print(confint(modelo))
+
+# gráficos em PNG (funciona sem tela)
+if (capabilities("cairo")) options(bitmapType = "cairo")
+png("saida/notas.png", width = 1200, height = 500, res = 120)
+par(mfrow = c(1, 2))
+boxplot(nota ~ grupo, data = dados, col = c("gray80", "steelblue"), main = "Nota por grupo")
+cores <- c(controle = "gray40", tutoria = "steelblue")
+plot(dados$horas_estudo, dados$nota,
+  col = cores[as.character(dados$grupo)], pch = 19,
+  xlab = "horas de estudo", ylab = "nota", main = "Nota × horas"
+)
+for (g in levels(dados$grupo)) {
+  abline(lm(nota ~ horas_estudo, data = dados[dados$grupo == g, ]), col = cores[g], lwd = 2)
+}
+legend("topleft", legend = names(cores), col = cores, pch = 19, bty = "n")
+invisible(dev.off())
+cat("\ngráfico salvo em saida/notas.png\n")
+EOF,
+  testes.R: <<<EOF
+# Rscript testes.R  — para no primeiro erro
+source("funcoes.R")
+
+dados <- ler_medidas("dados/medidas.csv")
+stopifnot(
+  nrow(dados) == 20,
+  nlevels(dados$grupo) == 2,
+  abs(d_cohen(c(1, 2, 3), c(1, 2, 3))) < 1e-12,
+  abs(d_cohen(c(2, 3, 4), c(1, 2, 3)) - 1) < 1e-12,
+  nrow(resumo_por_grupo(dados)) == 2
+)
+
+erro <- tryCatch(ler_medidas("nao-existe.csv"), error = function(e) "erro", warning = function(w) "erro")
+stopifnot(identical(erro, "erro"))
+
+cat("ok\n")
+EOF,
+  .gitignore: <<<EOF
+saida/
+.Rhistory
+.RData
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Análise estatística em R, só com o R base.
+
+- Rodar: `Rscript analise.R` (no Neovim: `<leader>rr` com o arquivo aberto)
+- Testar: `Rscript testes.R`
+- Resultado: tabelas no terminal e `saida/notas.png`
+
+Roteiro: descritiva por grupo → teste t de Welch com intervalo de confiança e tamanho de efeito → regressão linear → gráficos.
+Para usar os seus dados, troque `dados/medidas.csv` (colunas `grupo`, `horas_estudo`, `nota`) ou ajuste `funcoes.R`.
+EOF,
+  ?bin:Rscript
+)

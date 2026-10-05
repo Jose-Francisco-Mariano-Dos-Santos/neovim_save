@@ -1,0 +1,313 @@
+# Servidor pronto: API que serve um modelo de IA (FastAPI + scikit-learn) + Postgres 18
+#   docker compose up --build   → http://127.0.0.1:8000/docs (documentação interativa)
+#   POST /api/prever {"texto": "..."} → classe e confiança · GET /api/previsoes (histórico) · GET /health
+# Exemplo pronto: classifica mensagens de clientes em elogio, reclamação ou dúvida.
+# O modelo é treinado no build da imagem (treinar.py) e cada previsão fica gravada no banco.
+# Publicar num servidor: <leader>kw (Dockerfile) + Postgres da stack (<leader>kx).
+# O .env já vem com uma senha aleatória (fica fora do git e da imagem).
+# @no-header
+{{_ask:Projeto_}}(
+  dados(
+    exemplos.csv: <<<EOF
+texto,classe
+adorei o atendimento de vocês,elogio
+produto excelente chegou antes do prazo,elogio
+muito obrigado pela ajuda rápida,elogio
+parabéns pelo ótimo serviço,elogio
+estou muito satisfeito com a compra,elogio
+a equipe foi super atenciosa,elogio
+qualidade incrível recomendo a todos,elogio
+melhor loja que já comprei,elogio
+funcionou perfeitamente gostei muito,elogio
+entrega rápida e produto maravilhoso,elogio
+vocês são ótimos continuem assim,elogio
+fiquei encantado com o resultado,elogio
+o produto chegou quebrado,reclamação
+estou esperando há duas semanas e nada,reclamação
+péssimo atendimento ninguém responde,reclamação
+quero meu dinheiro de volta,reclamação
+cobraram duas vezes no meu cartão,reclamação
+o pedido veio errado de novo,reclamação
+que absurdo esse atraso na entrega,reclamação
+o aplicativo trava toda hora,reclamação
+muito insatisfeito com a qualidade,reclamação
+não funciona e ninguém resolve,reclamação
+serviço horrível nunca mais compro,reclamação
+veio faltando peça na caixa,reclamação
+como faço para trocar o produto,dúvida
+qual é o prazo de entrega para o sul,dúvida
+vocês aceitam pagamento por pix,dúvida
+onde encontro o código de rastreio,dúvida
+esse modelo tem garantia de quanto tempo,dúvida
+posso parcelar em quantas vezes,dúvida
+qual o horário de atendimento,dúvida
+como altero o endereço do pedido,dúvida
+tem esse produto na cor azul,dúvida
+quanto custa o frete para o meu cep,dúvida
+preciso de nota fiscal como solicito,dúvida
+dá para retirar na loja,dúvida
+gostei muito do produto obrigado,elogio
+atendimento excelente e muito rápido,elogio
+amei a compra chegou tudo certo,elogio
+ótimo produto e ótimo atendimento,elogio
+muito bom recomendo a loja,elogio
+obrigada pela atenção vocês são excelentes,elogio
+serviço maravilhoso parabéns a todos,elogio
+superou minhas expectativas adorei,elogio
+compra perfeita entrega rápida gostei,elogio
+estou muito feliz com o produto,elogio
+excelente qualidade e ótimo preço,elogio
+nota dez para o atendimento,elogio
+meu pedido ainda não chegou,reclamação
+produto veio com defeito quero trocar já,reclamação
+atendimento péssimo muito demorado,reclamação
+estou insatisfeito o produto não funciona,reclamação
+atraso absurdo na entrega do pedido,reclamação
+cobraram um valor errado no cartão,reclamação
+chegou quebrado e ninguém responde,reclamação
+péssima qualidade quero meu dinheiro,reclamação
+já reclamei duas vezes e nada resolve,reclamação
+o pedido veio faltando item,reclamação
+horrível demorou muito e veio errado,reclamação
+que demora ninguém resolve meu problema,reclamação
+como faço para cancelar o pedido,dúvida
+qual o valor do frete,dúvida
+vocês entregam na minha cidade,dúvida
+como faço para rastrear meu pedido,dúvida
+qual a forma de pagamento aceita,dúvida
+tem garantia esse produto,dúvida
+quanto tempo demora a entrega,dúvida
+posso trocar por outro tamanho,dúvida
+onde vejo o prazo de entrega,dúvida
+como solicito a segunda via do boleto,dúvida
+qual o telefone para contato,dúvida
+vocês têm loja física onde fica,dúvida
+EOF
+  ),
+  treinar.py: <<<EOF
+"""Treina o classificador e grava modelo.joblib: python treinar.py
+
+Roda no build da imagem. Para retreinar, mude dados/exemplos.csv e reconstrua.
+"""
+
+import csv
+import json
+from pathlib import Path
+
+import joblib
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.pipeline import make_pipeline
+
+DADOS = Path("dados/exemplos.csv")
+MODELO = Path("modelo.joblib")
+
+
+def carregar() -> tuple[list[str], list[str]]:
+    with DADOS.open(newline="", encoding="utf-8") as arquivo:
+        linhas = list(csv.DictReader(arquivo))
+    return [l["texto"] for l in linhas], [l["classe"] for l in linhas]
+
+
+def criar_pipeline():
+    # pedaços de 2 a 4 letras: aguenta erro de digitação e palavra que não estava no treino
+    return make_pipeline(
+        TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), lowercase=True, sublinear_tf=True),
+        LogisticRegression(C=10, max_iter=1000),
+    )
+
+
+def treinar() -> dict:
+    textos, classes = carregar()
+    dobras = StratifiedKFold(n_splits=4, shuffle=True, random_state=0)
+    acuracia = cross_val_score(criar_pipeline(), textos, classes, cv=dobras)
+    modelo = criar_pipeline().fit(textos, classes)
+    joblib.dump(modelo, MODELO)
+    return {"exemplos": len(textos), "classes": sorted(set(classes)), "acuracia_cv": round(float(acuracia.mean()), 3)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(treinar(), ensure_ascii=False))
+EOF,
+  app(
+    __init__.py,
+    main.py: <<<EOF
+"""API que serve o modelo: cada previsão é gravada no Postgres (psycopg 3, pool assíncrono)."""
+
+import os
+from contextlib import asynccontextmanager
+
+import joblib
+from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel, Field
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+pool = AsyncConnectionPool(DATABASE_URL, open=False, kwargs={"row_factory": dict_row})
+modelo = joblib.load(os.environ.get("MODELO", "modelo.joblib"))  # carregado uma vez, ao subir
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await pool.open(wait=True, timeout=30)
+    async with pool.connection() as conn:
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS previsoes ("
+            " id SERIAL PRIMARY KEY, texto TEXT NOT NULL, classe TEXT NOT NULL,"
+            " confianca REAL NOT NULL, criada_em TIMESTAMPTZ NOT NULL DEFAULT now())"
+        )
+    yield
+    await pool.close()
+
+
+app = FastAPI(title="{{_ask:Projeto_}}", lifespan=lifespan)
+
+
+class Pedido(BaseModel):
+    texto: str = Field(min_length=1, max_length=2000)
+
+
+def classificar(texto: str) -> tuple[str, float]:
+    probabilidades = modelo.predict_proba([texto])[0]
+    melhor = probabilidades.argmax()
+    return str(modelo.classes_[melhor]), float(probabilidades[melhor])
+
+
+@app.get("/health")
+async def health():
+    try:
+        async with pool.connection() as conn:
+            await conn.execute("SELECT 1")
+    except Exception as e:  # banco fora: 503 (o healthcheck do Docker vê)
+        raise HTTPException(status_code=503, detail=f"banco indisponível: {e}") from e
+    return {"status": "ok", "classes": [str(c) for c in modelo.classes_]}
+
+
+@app.post("/api/prever", status_code=201)
+async def prever(pedido: Pedido):
+    # o modelo usa CPU: roda fora do laço de eventos para não travar os outros pedidos
+    classe, confianca = await run_in_threadpool(classificar, pedido.texto)
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "INSERT INTO previsoes (texto, classe, confianca) VALUES (%s, %s, %s)"
+            " RETURNING id, texto, classe, confianca, criada_em",
+            (pedido.texto, classe, confianca),
+        )
+        return await cur.fetchone()
+
+
+@app.get("/api/previsoes")
+async def historico():
+    """As últimas previsões: serve para acompanhar o modelo e montar novos dados de treino."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT id, texto, classe, confianca, criada_em FROM previsoes ORDER BY id DESC LIMIT 100"
+        )
+        return await cur.fetchall()
+EOF
+  ),
+  requirements.txt: <<<EOF
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+psycopg[binary]==3.3.6
+psycopg-pool==3.3.3
+scikit-learn==1.9.1
+joblib==1.6.0
+EOF,
+  Dockerfile: <<<EOF
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+# treina no build: a imagem já sai com o modelo, na mesma versão das bibliotecas que vão servi-lo
+COPY treinar.py .
+COPY dados ./dados
+RUN python treinar.py
+COPY app ./app
+RUN useradd -r app
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/health')" || exit 1
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga o banco)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000" # só este PC; para a rede: "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD}@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: app
+    volumes:
+      - dados:/var/lib/postgresql # Postgres 18+: a pasta mudou (não use .../data)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  dados:
+EOF,
+  .env: <<<EOF
+POSTGRES_PASSWORD={{_senha_}}
+EOF,
+  .env.example: <<<EOF
+# copie para .env e troque a senha
+POSTGRES_PASSWORD=troque-esta-senha
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+.venv
+__pycache__
+*.pyc
+modelo.joblib
+EOF,
+  .gitignore: <<<EOF
+.env
+.venv/
+__pycache__/
+modelo.joblib
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+API que serve um modelo de IA: FastAPI + scikit-learn + Postgres 18.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:8000/docs
+- Prever: `curl -X POST http://127.0.0.1:8000/api/prever -H 'Content-Type: application/json' -d '{"texto":"o produto chegou quebrado"}'`
+- Histórico: `curl http://127.0.0.1:8000/api/previsoes`
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile) + Postgres da stack (`<leader>kx`).
+
+Como funciona:
+- `dados/exemplos.csv`: frases com a classe certa. Para melhorar o modelo, acrescente linhas.
+  Com os 72 exemplos que vêm aqui a acurácia fica perto de 0,8 (o build mostra o número): é um ponto de partida, não um modelo pronto.
+- `treinar.py`: roda no **build** da imagem e grava `modelo.joblib`. Mudou os dados → `docker compose up --build`.
+- `app/main.py`: carrega o modelo uma vez e grava cada previsão no banco.
+
+O histórico no banco mostra o que o modelo recebe de verdade: as previsões com confiança baixa são
+as melhores candidatas a virar exemplo novo (depois de alguém conferir a classe).
+
+Sem Docker (dev): `python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt`,
+`python treinar.py` e `DATABASE_URL=postgresql://... uvicorn app.main:app --reload`.
+EOF,
+  ?bin:docker
+)

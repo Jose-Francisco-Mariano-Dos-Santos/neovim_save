@@ -1,0 +1,146 @@
+# Funções em assembly x86-64 (NASM) chamadas de um programa em C
+#   make run (ou <leader>rr) · make test · make debug
+# Mostra a convenção System V: argumentos em rdi, rsi, rdx; retorno em rax.
+# @no-header
+{{_ask:Projeto_}}(
+  src(
+    funcoes.h: <<<EOF
+// Funções escritas em assembly (src/funcoes.asm).
+#pragma once
+#include <stddef.h>
+
+long somar(long a, long b);
+long maior(const long *valores, size_t n); // n > 0
+size_t tamanho(const char *texto);
+EOF,
+    funcoes.asm: <<<EOF
+; Convenção System V (Linux/macOS x86-64):
+;   argumentos: rdi, rsi, rdx, rcx, r8, r9 · retorno: rax
+;   a função pode estragar rax, rcx, rdx, rsi, rdi, r8-r11; os outros ela preserva
+        global  somar, maior, tamanho
+
+        section .text
+
+; long somar(long a, long b)
+somar:
+        lea     rax, [rdi + rsi]
+        ret
+
+; long maior(const long *valores, size_t n)
+maior:
+        mov     rax, [rdi]              ; começa pelo primeiro
+        mov     ecx, 1
+.laco:
+        cmp     rcx, rsi
+        jae     .fim
+        mov     rdx, [rdi + rcx * 8]    ; cada long tem 8 bytes
+        cmp     rdx, rax
+        cmovg   rax, rdx                ; troca só se for maior (sem desvio)
+        inc     rcx
+        jmp     .laco
+.fim:
+        ret
+
+; size_t tamanho(const char *texto): conta até o byte zero
+tamanho:
+        xor     eax, eax
+.proximo:
+        cmp     byte [rdi + rax], 0
+        je      .pronto
+        inc     rax
+        jmp     .proximo
+.pronto:
+        ret
+
+; diz ao ligador que este objeto não precisa de pilha executável
+        section .note.GNU-stack noalloc noexec nowrite progbits
+EOF,
+    main.c: <<<EOF
+#include <stdio.h>
+
+#include "funcoes.h"
+
+int main(void) {
+  long valores[] = {7, -3, 42, 15};
+  size_t n = sizeof valores / sizeof valores[0];
+
+  printf("somar(2, 3) = %ld\n", somar(2, 3));
+  printf("maior = %ld\n", maior(valores, n));
+  printf("tamanho(\"assembly\") = %zu\n", tamanho("assembly"));
+  return 0;
+}
+EOF,
+    teste.c: <<<EOF
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "funcoes.h"
+
+int main(void) {
+  long valores[] = {7, -3, 42, 15};
+  long negativos[] = {-9, -2, -5};
+  const char *texto = "olá, mundo";
+
+  assert(somar(2, 3) == 5);
+  assert(somar(-10, 4) == -6);
+  assert(maior(valores, 4) == 42);
+  assert(maior(negativos, 3) == -2);
+  assert(maior(valores, 1) == 7);
+  assert(tamanho("") == 0);
+  assert(tamanho(texto) == strlen(texto));
+  puts("ok");
+  return 0;
+}
+EOF
+  ),
+  Makefile: <<<EOF
+CFLAGS := -std=c17 -Wall -Wextra -g -O1
+ASMFLAGS := -f elf64 -g -F dwarf -Wall
+BIN := build/{{_ask:Projeto_}}
+
+$(BIN): build/main.o build/funcoes.o
+	$(CC) -o $@ $^
+
+build/teste: build/teste.o build/funcoes.o
+	$(CC) -o $@ $^
+
+build/%.o: src/%.c src/funcoes.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/%.o: src/%.asm
+	@mkdir -p build
+	nasm $(ASMFLAGS) $< -o $@
+
+run: $(BIN)
+	./$(BIN)
+
+test: build/teste
+	./build/teste
+
+debug: $(BIN)
+	gdb -q -ex 'break somar' -ex 'run' $(BIN)
+
+clean:
+	rm -rf build
+
+.PHONY: run test debug clean
+EOF,
+  .gitignore: <<<EOF
+build/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Funções em assembly x86-64 (NASM) chamadas de C.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`)
+- Testar: `make test` (compara com a libc em `src/teste.c`)
+- Depurar: `make debug` para em `somar`; `info registers rdi rsi` mostra os argumentos
+- Precisa de `nasm` e `gcc`. Só Linux x86-64 (no macOS os símbolos levam `_` na frente).
+
+Para criar uma função: escreva em `src/funcoes.asm`, declare em `src/funcoes.h` e teste em `src/teste.c`.
+EOF,
+  ?bin:nasm
+)

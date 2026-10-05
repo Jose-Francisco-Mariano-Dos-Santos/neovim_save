@@ -1,0 +1,221 @@
+# IA clássica: classificador com scikit-learn, do CSV ao modelo salvo
+#   make run (ou <leader>rr) treina e avalia · make prever · make test
+# Pipeline (pré-processamento + modelo), validação cruzada, métricas em JSON e modelo em .joblib.
+# @no-header
+{{_ask:Projeto_}}(
+  dados.py: <<<EOF
+"""Carrega os dados. Troque `carregar` para ler o seu CSV."""
+
+from pathlib import Path
+
+import pandas as pd
+from sklearn.datasets import load_wine
+
+CSV = Path("dados/vinhos.csv")
+ALVO = "classe"
+
+
+def carregar() -> tuple[pd.DataFrame, pd.Series]:
+    """Devolve (X, y). Na primeira vez grava o conjunto de exemplo em dados/vinhos.csv."""
+    if not CSV.exists():
+        CSV.parent.mkdir(parents=True, exist_ok=True)
+        bruto = load_wine(as_frame=True)
+        tabela = bruto.frame.rename(columns={"target": ALVO})
+        tabela[ALVO] = tabela[ALVO].map(dict(enumerate(bruto.target_names)))
+        tabela.to_csv(CSV, index=False)
+    tabela = pd.read_csv(CSV)
+    return tabela.drop(columns=ALVO), tabela[ALVO]
+EOF,
+  treinar.py: <<<EOF
+"""Treina, avalia e salva o modelo: python treinar.py"""
+
+import json
+from pathlib import Path
+
+import joblib
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import accuracy_score, classification_report, f1_score
+from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from dados import carregar
+
+SEMENTE = 42
+MODELO = Path("modelos/modelo.joblib")
+METRICAS = Path("modelos/metricas.json")
+
+
+def criar_pipeline() -> Pipeline:
+    # o pré-processamento vai junto com o modelo: o mesmo tratamento no treino e na previsão
+    return make_pipeline(
+        SimpleImputer(strategy="median"),
+        StandardScaler(),
+        RandomForestClassifier(n_estimators=200, random_state=SEMENTE),
+    )
+
+
+def treinar() -> dict:
+    X, y = carregar()
+    X_treino, X_teste, y_treino, y_teste = train_test_split(
+        X, y, test_size=0.2, stratify=y, random_state=SEMENTE
+    )
+    modelo = criar_pipeline()
+
+    # validação cruzada só no treino; o teste fica guardado para o fim
+    dobras = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEMENTE)
+    cv = cross_val_score(modelo, X_treino, y_treino, cv=dobras, scoring="f1_macro")
+
+    modelo.fit(X_treino, y_treino)
+    previsto = modelo.predict(X_teste)
+    metricas = {
+        "cv_f1_macro_media": round(float(cv.mean()), 4),
+        "cv_f1_macro_desvio": round(float(cv.std()), 4),
+        "teste_acuracia": round(float(accuracy_score(y_teste, previsto)), 4),
+        "teste_f1_macro": round(float(f1_score(y_teste, previsto, average="macro")), 4),
+        "linhas_treino": len(X_treino),
+        "linhas_teste": len(X_teste),
+    }
+
+    MODELO.parent.mkdir(exist_ok=True)
+    joblib.dump(modelo, MODELO)
+    METRICAS.write_text(json.dumps(metricas, indent=2, ensure_ascii=False) + "\n")
+
+    print(classification_report(y_teste, previsto))
+    floresta = modelo[-1]
+    importancias = sorted(zip(floresta.feature_importances_, X.columns), reverse=True)
+    print("colunas que mais pesam:")
+    for peso, coluna in importancias[:5]:
+        print(f"  {coluna:<30} {peso:.3f}")
+    return metricas
+
+
+if __name__ == "__main__":
+    resultado = treinar()
+    print(json.dumps(resultado, indent=2, ensure_ascii=False))
+    print(f"modelo salvo em {MODELO}")
+EOF,
+  prever.py: <<<EOF
+"""Usa o modelo salvo: python prever.py [arquivo.csv]
+
+Sem arquivo, prevê as 5 primeiras linhas dos dados de exemplo.
+"""
+
+import sys
+
+import joblib
+import pandas as pd
+
+from dados import ALVO, carregar
+from treinar import MODELO
+
+
+def prever(tabela: pd.DataFrame) -> pd.DataFrame:
+    modelo = joblib.load(MODELO)
+    X = tabela.drop(columns=ALVO, errors="ignore")[list(modelo.feature_names_in_)]
+    probabilidades = modelo.predict_proba(X)
+    return pd.DataFrame(
+        {"classe": modelo.classes_[probabilidades.argmax(axis=1)], "confianca": probabilidades.max(axis=1).round(3)},
+        index=tabela.index,
+    )
+
+
+if __name__ == "__main__":
+    if not MODELO.exists():
+        sys.exit("modelo não encontrado: rode `make run` (python treinar.py) primeiro")
+    entrada = pd.read_csv(sys.argv[1]) if len(sys.argv) > 1 else carregar()[0].head()
+    print(prever(entrada).to_string())
+EOF,
+  tests(
+    test_modelo.py: <<<EOF
+import pandas as pd
+
+from dados import carregar
+from prever import prever
+from treinar import criar_pipeline, treinar
+
+
+def test_dados_sem_alvo_nas_colunas():
+    X, y = carregar()
+    assert len(X) == len(y) > 100
+    assert "classe" not in X.columns
+
+
+def test_treino_passa_do_minimo():
+    metricas = treinar()
+    assert metricas["teste_acuracia"] > 0.85
+
+
+def test_previsao_tem_classe_e_confianca():
+    treinar()
+    X, y = carregar()
+    resultado = prever(X.head(10))
+    assert list(resultado.columns) == ["classe", "confianca"]
+    assert set(resultado["classe"]) <= set(y.unique())
+    assert resultado["confianca"].between(0, 1).all()
+
+
+def test_pipeline_aceita_valor_faltando():
+    X, y = carregar()
+    X = X.copy()
+    X.iloc[0, 0] = float("nan")
+    modelo = criar_pipeline().fit(X, y)
+    assert len(modelo.predict(X.head(3))) == 3
+    assert isinstance(X, pd.DataFrame)
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (dados, treinar, prever)
+EOF,
+  requirements.txt: <<<EOF
+scikit-learn==1.9.1
+pandas==3.0.6
+joblib==1.6.0
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) treinar.py
+
+prever: .venv
+	$(PY) prever.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv modelos .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run prever test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+modelos/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Classificador com scikit-learn.
+
+- Treinar e avaliar: `make run` (no Neovim: `<leader>rr`) → `modelos/modelo.joblib` e `modelos/metricas.json`
+- Prever: `make prever` ou `.venv/bin/python prever.py meus-dados.csv`
+- Testar: `make test`
+
+O primeiro `make` cria o ambiente `.venv` e instala as dependências.
+
+Para usar os seus dados: troque `carregar` em `dados.py` (o resto não muda).
+Para trocar o modelo: mexa só em `criar_pipeline` em `treinar.py`.
+A validação cruzada usa só o treino; o conjunto de teste é visto uma única vez, no fim.
+EOF,
+  ?bin:python3
+)

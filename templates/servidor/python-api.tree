@@ -1,0 +1,517 @@
+# Servidor pronto: API Python (FastAPI) + o banco que você escolher, tudo em containers
+#   docker compose up --build   → http://127.0.0.1:8000/docs (documentação interativa)
+#   GET /health (confere o banco) · GET/POST /api/notas
+# Publicar num servidor: <leader>kw (Dockerfile) + o mesmo banco na stack (<leader>kx).
+# O .env já vem com uma senha aleatória (fica fora do git e da imagem).
+# @escolha banco "Banco de dados": postgres=PostgreSQL 18 | mysql=MySQL 8.4 | mongodb=MongoDB 8 | cassandra=Cassandra 5 | oracle=Oracle Database Free | sqlserver=SQL Server 2022
+# @no-header
+{{_ask:Projeto_}}(
+  app(
+    __init__.py,
+    main.py: <<<EOF
+"""API de notas: FastAPI + {{_banco_nome_}}. O acesso ao banco fica todo em app/db.py."""
+
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from . import db
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # o banco pode demorar mais que a app para subir: tenta por até 2 minutos
+    for tentativa in range(60):
+        try:
+            db.iniciar()
+            break
+        except Exception as e:
+            if tentativa == 59:
+                raise
+            print(f"banco ainda não respondeu ({type(e).__name__}: {e}); tentando de novo...", flush=True)
+            time.sleep(2)
+    yield
+    db.fechar()
+
+
+app = FastAPI(title="{{_ask:Projeto_}}", lifespan=lifespan)
+
+
+class NovaNota(BaseModel):
+    texto: str = Field(min_length=1, max_length=2000)
+
+
+# funções "def" (sem async): o FastAPI roda cada uma numa thread, e o driver do banco pode bloquear
+@app.get("/health")
+def health():
+    try:
+        db.ping()
+    except Exception as e:  # banco fora: 503 (o healthcheck do Docker vê)
+        raise HTTPException(status_code=503, detail=f"banco indisponível: {e}") from e
+    return {"status": "ok"}
+
+
+@app.get("/api/notas")
+def listar():
+    return db.listar()
+
+
+@app.post("/api/notas", status_code=201)
+def criar(nota: NovaNota):
+    return db.criar(nota.texto)
+EOF,
+#@se banco=postgres
+    db.py: <<<EOF
+"""Acesso ao banco: Postgres (psycopg 3 com pool de conexões)."""
+
+import os
+
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+pool = ConnectionPool(os.environ["DATABASE_URL"], open=False, kwargs={"row_factory": dict_row})
+
+
+def iniciar() -> None:
+    if pool.closed:
+        pool.open()
+    pool.wait(timeout=10)
+    with pool.connection() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS notas ("
+            " id SERIAL PRIMARY KEY, texto TEXT NOT NULL,"
+            " criada_em TIMESTAMPTZ NOT NULL DEFAULT now())"
+        )
+
+
+def fechar() -> None:
+    pool.close()
+
+
+def ping() -> None:
+    with pool.connection() as conn:
+        conn.execute("SELECT 1")
+
+
+def listar() -> list[dict]:
+    with pool.connection() as conn:
+        return conn.execute("SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100").fetchall()
+
+
+def criar(texto: str) -> dict:
+    with pool.connection() as conn:
+        return conn.execute(
+            "INSERT INTO notas (texto) VALUES (%s) RETURNING id, texto, criada_em", (texto,)
+        ).fetchone()
+EOF
+#@fim
+#@se banco=mysql
+    db.py: <<<EOF
+"""Acesso ao banco: MySQL (driver oficial, com pool de conexões)."""
+
+import os
+from contextlib import contextmanager
+from urllib.parse import unquote, urlsplit
+
+from mysql.connector import pooling
+
+# DATABASE_URL = mysql://usuario:senha@host:3306/banco
+URL = urlsplit(os.environ["DATABASE_URL"])
+pool = None
+
+
+@contextmanager
+def cursor():
+    conn = pool.get_connection()
+    try:
+        cur = conn.cursor(dictionary=True)
+        yield cur
+        cur.close()
+    finally:
+        conn.close()  # devolve ao pool
+
+
+def iniciar() -> None:
+    global pool
+    pool = pooling.MySQLConnectionPool(
+        pool_size=5,
+        host=URL.hostname,
+        port=URL.port or 3306,
+        user=URL.username,
+        password=unquote(URL.password or ""),
+        database=URL.path.lstrip("/"),
+        autocommit=True,
+    )
+    with cursor() as cur:
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS notas ("
+            " id INT AUTO_INCREMENT PRIMARY KEY, texto TEXT NOT NULL,"
+            " criada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+        )
+
+
+def fechar() -> None:
+    pass  # as conexões do pool fecham com o processo
+
+
+def ping() -> None:
+    with cursor() as cur:
+        cur.execute("SELECT 1")
+        cur.fetchall()
+
+
+def listar() -> list[dict]:
+    with cursor() as cur:
+        cur.execute("SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100")
+        return cur.fetchall()
+
+
+def criar(texto: str) -> dict:
+    with cursor() as cur:
+        cur.execute("INSERT INTO notas (texto) VALUES (%s)", (texto,))
+        cur.execute("SELECT id, texto, criada_em FROM notas WHERE id = %s", (cur.lastrowid,))
+        return cur.fetchone()
+EOF
+#@fim
+#@se banco=mongodb
+    db.py: <<<EOF
+"""Acesso ao banco: MongoDB (pymongo). Cada nota é um documento da coleção "notas"."""
+
+import os
+from datetime import datetime, timezone
+
+from pymongo import DESCENDING, MongoClient
+
+# MONGODB_URL = mongodb://usuario:senha@host:27017/banco?authSource=admin
+cliente = MongoClient(os.environ["MONGODB_URL"], serverSelectionTimeoutMS=5000, tz_aware=True)
+notas = cliente.get_default_database()["notas"]
+
+
+def saida(doc: dict) -> dict:
+    return {"id": str(doc["_id"]), "texto": doc["texto"], "criada_em": doc["criada_em"]}
+
+
+def iniciar() -> None:
+    ping()  # coleção e banco nascem sozinhos na primeira gravação
+
+
+def fechar() -> None:
+    cliente.close()
+
+
+def ping() -> None:
+    cliente.admin.command("ping")
+
+
+def listar() -> list[dict]:
+    return [saida(d) for d in notas.find().sort("_id", DESCENDING).limit(100)]
+
+
+def criar(texto: str) -> dict:
+    doc = {"texto": texto, "criada_em": datetime.now(timezone.utc)}
+    doc["_id"] = notas.insert_one(doc).inserted_id
+    return saida(doc)
+EOF
+#@fim
+#@se banco=cassandra
+    db.py: <<<EOF
+"""Acesso ao banco: Cassandra (driver oficial).
+
+No Cassandra a tabela é desenhada para a consulta. Aqui a consulta é "as últimas
+notas de um caderno": a partição é o caderno e, dentro dela, as notas ficam
+ordenadas da mais nova para a mais antiga (o id é um timeuuid, que guarda a hora).
+"""
+
+import os
+import uuid
+
+from cassandra.auth import PlainTextAuthProvider
+from cassandra.cluster import EXEC_PROFILE_DEFAULT, Cluster, ExecutionProfile
+from cassandra.policies import DCAwareRoundRobinPolicy
+from cassandra.query import dict_factory
+from cassandra.util import datetime_from_uuid1
+
+KEYSPACE = os.environ.get("CASSANDRA_KEYSPACE", "app")
+CADERNO = "geral"
+cluster = None
+sessao = None
+
+
+def iniciar() -> None:
+    global cluster, sessao
+    usuario = os.environ.get("CASSANDRA_USER")
+    perfil = ExecutionProfile(
+        load_balancing_policy=DCAwareRoundRobinPolicy(local_dc=os.environ.get("CASSANDRA_DC", "datacenter1")),
+        row_factory=dict_factory,
+    )
+    cluster = Cluster(
+        os.environ["CASSANDRA_HOSTS"].split(","),
+        port=int(os.environ.get("CASSANDRA_PORT", "9042")),
+        auth_provider=PlainTextAuthProvider(usuario, os.environ.get("CASSANDRA_PASSWORD", "")) if usuario else None,
+        execution_profiles={EXEC_PROFILE_DEFAULT: perfil},
+    )
+    sessao = cluster.connect()
+    sessao.execute(
+        "CREATE KEYSPACE IF NOT EXISTS %s WITH replication = "
+        "{'class': 'SimpleStrategy', 'replication_factor': 1}" % KEYSPACE
+    )
+    sessao.set_keyspace(KEYSPACE)
+    sessao.execute(
+        "CREATE TABLE IF NOT EXISTS notas ("
+        " caderno text, id timeuuid, texto text,"
+        " PRIMARY KEY (caderno, id)) WITH CLUSTERING ORDER BY (id DESC)"
+    )
+
+
+def fechar() -> None:
+    if cluster:
+        cluster.shutdown()
+
+
+def ping() -> None:
+    sessao.execute("SELECT now() FROM system.local")
+
+
+def saida(linha: dict) -> dict:
+    return {"id": str(linha["id"]), "texto": linha["texto"], "criada_em": datetime_from_uuid1(linha["id"])}
+
+
+def listar() -> list[dict]:
+    linhas = sessao.execute("SELECT id, texto FROM notas WHERE caderno = %s LIMIT 100", (CADERNO,))
+    return [saida(linha) for linha in linhas]
+
+
+def criar(texto: str) -> dict:
+    nota = {"id": uuid.uuid1(), "texto": texto}
+    sessao.execute("INSERT INTO notas (caderno, id, texto) VALUES (%s, %s, %s)", (CADERNO, nota["id"], texto))
+    return saida(nota)
+EOF
+#@fim
+#@se banco=oracle
+    db.py: <<<EOF
+"""Acesso ao banco: Oracle Database (python-oracledb, sem instalar o cliente da Oracle)."""
+
+import os
+from urllib.parse import unquote, urlsplit
+
+import oracledb
+
+# DATABASE_URL = oracle://usuario:senha@host:1521/servico
+URL = urlsplit(os.environ["DATABASE_URL"])
+pool = None
+
+
+def iniciar() -> None:
+    global pool
+    pool = oracledb.create_pool(
+        user=URL.username,
+        password=unquote(URL.password or ""),
+        dsn=f"{URL.hostname}:{URL.port or 1521}{URL.path}",
+        min=1,
+        max=5,
+    )
+    with pool.acquire() as conn, conn.cursor() as cur:
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS notas ("
+            " id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, texto VARCHAR2(2000) NOT NULL,"
+            " criada_em TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL)"
+        )
+
+
+def fechar() -> None:
+    if pool:
+        pool.close(force=True)
+
+
+def ping() -> None:
+    with pool.acquire() as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM dual")
+
+
+def listar() -> list[dict]:
+    with pool.acquire() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id, texto, criada_em FROM notas ORDER BY id DESC FETCH FIRST 100 ROWS ONLY")
+        return [{"id": i, "texto": t, "criada_em": c} for i, t, c in cur]
+
+
+def criar(texto: str) -> dict:
+    with pool.acquire() as conn, conn.cursor() as cur:
+        novo_id = cur.var(int)
+        criada_em = cur.var(oracledb.DB_TYPE_TIMESTAMP_TZ)
+        cur.execute(
+            "INSERT INTO notas (texto) VALUES (:texto) RETURNING id, criada_em INTO :id, :criada_em",
+            texto=texto,
+            id=novo_id,
+            criada_em=criada_em,
+        )
+        conn.commit()
+        return {"id": novo_id.getvalue()[0], "texto": texto, "criada_em": criada_em.getvalue()[0]}
+EOF
+#@fim
+#@se banco=sqlserver
+    db.py: <<<EOF
+"""Acesso ao banco: SQL Server (pymssql, que já traz o FreeTDS)."""
+
+import os
+from contextlib import contextmanager
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import pymssql
+
+# DATABASE_URL = sqlserver://usuario:senha@host:1433?database=banco
+URL = urlsplit(os.environ["DATABASE_URL"])
+BANCO = parse_qs(URL.query)["database"][0]
+
+
+@contextmanager
+def cursor():
+    # o pymssql não tem pool: uma conexão por pedido (troque por SQLAlchemy se precisar de pool)
+    conn = pymssql.connect(
+        server=URL.hostname,
+        port=str(URL.port or 1433),
+        user=URL.username,
+        password=unquote(URL.password or ""),
+        database=BANCO,
+        autocommit=True,
+        login_timeout=5,
+    )
+    try:
+        with conn.cursor(as_dict=True) as cur:
+            yield cur
+    finally:
+        conn.close()
+
+
+def iniciar() -> None:
+    with cursor() as cur:
+        cur.execute(
+            "IF OBJECT_ID('notas') IS NULL CREATE TABLE notas ("
+            " id INT IDENTITY PRIMARY KEY, texto NVARCHAR(2000) NOT NULL,"
+            " criada_em DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME())"
+        )
+
+
+def fechar() -> None:
+    pass
+
+
+def ping() -> None:
+    with cursor() as cur:
+        cur.execute("SELECT 1 AS ok")
+        cur.fetchall()
+
+
+def listar() -> list[dict]:
+    with cursor() as cur:
+        cur.execute("SELECT TOP 100 id, texto, criada_em FROM notas ORDER BY id DESC")
+        return cur.fetchall()
+
+
+def criar(texto: str) -> dict:
+    with cursor() as cur:
+        cur.execute(
+            "INSERT INTO notas (texto) OUTPUT INSERTED.id, INSERTED.texto, INSERTED.criada_em VALUES (%s)",
+            (texto,),
+        )
+        return cur.fetchone()
+EOF
+#@fim
+  ),
+  requirements.txt: <<<EOF
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+#@se banco=postgres
+psycopg[binary]==3.3.6
+psycopg-pool==3.3.3
+#@fim
+#@se banco=mysql
+mysql-connector-python==26.7.0
+#@fim
+#@se banco=mongodb
+pymongo==4.18.2
+#@fim
+#@se banco=cassandra
+cassandra-driver==3.30.1
+#@fim
+#@se banco=oracle
+oracledb==26.0.1
+#@fim
+#@se banco=sqlserver
+pymssql==2.4.2
+#@fim
+EOF,
+  Dockerfile: <<<EOF
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY app ./app
+RUN useradd -r app
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga o banco)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000" # só este PC; para a rede: "8000:8000"
+    environment:
+#@incluir servidor/_bancos/{{_banco_}}.frag env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+#@incluir servidor/_bancos/{{_banco_}}.frag servico
+
+volumes:
+  dados:
+EOF,
+  .env: <<<EOF
+#@incluir servidor/_bancos/{{_banco_}}.frag dotenv
+EOF,
+  .env.example: <<<EOF
+# copie para .env e troque a senha
+DB_PASSWORD=troque-esta-senha
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+.venv
+__pycache__
+*.pyc
+EOF,
+  .gitignore: <<<EOF
+.env
+.venv/
+__pycache__/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+API FastAPI + {{_banco_nome_}}.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:8000/docs
+- Saúde: `curl http://127.0.0.1:8000/health`
+- Criar nota: `curl -X POST http://127.0.0.1:8000/api/notas -H 'Content-Type: application/json' -d '{"texto":"oi"}'`
+- Abrir o banco no terminal:
+  ```
+#@incluir servidor/_bancos/{{_banco_}}.frag cliente
+  ```
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile) e marque {{_banco_nome_}} para esta app;
+  o banco fica na stack do servidor (`<leader>kx`).
+
+O acesso ao banco está todo em `app/db.py`; as rotas ficam em `app/main.py`.
+#@se banco=cassandra,oracle,sqlserver
+O banco demora para subir na primeira vez (um a dois minutos); o `docker compose up` espera.
+#@fim
+EOF,
+  ?bin:docker
+)

@@ -1,0 +1,116 @@
+# Assembly x86-64 para Linux com NASM: chamadas de sistema diretas, sem libc
+#   make run (ou <leader>rr) · make debug (gdb) · make test
+# Mostra: seções, laço, chamada de função (call/ret), pilha e conversão número → texto.
+# @no-header
+{{_ask:Projeto_}}(
+  src(
+    main.asm: <<<EOF
+; Escreve uma saudação e conta de 1 a 5.
+; Registradores das chamadas de sistema do Linux x86-64:
+;   rax = número da chamada · argumentos em rdi, rsi, rdx · "syscall" executa
+        global  _start
+        extern  escrever, escrever_numero
+
+        section .rodata
+ola:    db      "Olá, assembly!", 10
+ola_n:  equ     $ - ola
+
+        section .text
+_start:
+        lea     rsi, [rel ola]          ; endereço do texto
+        mov     rdx, ola_n              ; tamanho em bytes
+        call    escrever
+
+        mov     rbx, 1                  ; rbx é preservado entre chamadas
+.laco:
+        mov     rdi, rbx
+        call    escrever_numero
+        inc     rbx
+        cmp     rbx, 5
+        jle     .laco
+
+        mov     eax, 60                 ; exit(0)
+        xor     edi, edi
+        syscall
+EOF,
+    saida.asm: <<<EOF
+; Rotinas de saída. Convenção System V: 1º argumento em rdi, 2º em rsi, 3º em rdx.
+        global  escrever, escrever_numero
+
+        section .text
+
+; escrever(rsi = texto, rdx = tamanho): grava na saída padrão
+escrever:
+        mov     eax, 1                  ; write(fd, texto, tamanho)
+        mov     edi, 1                  ; fd 1 = saída padrão
+        syscall
+        ret
+
+; escrever_numero(rdi = número sem sinal): escreve em decimal e pula a linha
+escrever_numero:
+        sub     rsp, 32                 ; espaço na pilha para os dígitos
+        lea     rsi, [rsp + 31]
+        mov     byte [rsi], 10          ; a quebra de linha fica no fim
+        mov     rax, rdi
+        mov     ecx, 10
+.digito:
+        xor     edx, edx
+        div     rcx                     ; rax = quociente, rdx = resto
+        add     dl, '0'
+        dec     rsi
+        mov     [rsi], dl               ; monta do último dígito para o primeiro
+        test    rax, rax
+        jnz     .digito
+
+        lea     rdx, [rsp + 32]
+        sub     rdx, rsi                ; tamanho = fim - começo
+        call    escrever
+        add     rsp, 32
+        ret
+EOF
+  ),
+  Makefile: <<<EOF
+ASMFLAGS := -f elf64 -g -F dwarf -Wall
+BIN := build/{{_ask:Projeto_}}
+SRC := $(wildcard src/*.asm)
+OBJ := $(SRC:src/%.asm=build/%.o)
+
+$(BIN): $(OBJ)
+	ld -o $@ $^
+
+build/%.o: src/%.asm
+	@mkdir -p build
+	nasm $(ASMFLAGS) $< -o $@
+
+run: $(BIN)
+	./$(BIN)
+
+debug: $(BIN)
+	gdb -q -ex 'break _start' -ex 'run' $(BIN)
+
+test: $(BIN)
+	./$(BIN) | tr '\n' ' ' | grep -q 'assembly! 1 2 3 4 5'
+	@echo ok
+
+clean:
+	rm -rf build
+
+.PHONY: run debug test clean
+EOF,
+  .gitignore: <<<EOF
+build/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Assembly x86-64 para Linux (NASM), sem libc.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`)
+- Depurar: `make debug` abre o gdb parado em `_start`; `si` anda uma instrução, `info registers` mostra os registradores
+- Testar: `make test`
+- Precisa de `nasm` e `ld` (binutils). Só roda em Linux x86-64.
+
+`src/main.asm` é o programa; `src/saida.asm` tem as rotinas reutilizáveis.
+EOF,
+  ?bin:nasm
+)

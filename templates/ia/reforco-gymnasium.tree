@@ -1,0 +1,350 @@
+# Aprendizado por reforço num ambiente simulado e controlado (Gymnasium + Q-learning)
+#   make run (ou <leader>rr) treina · make avaliar compara com políticas simples · make test
+# Exemplo pronto: o agente controla a válvula de um reservatório para manter o nível no alvo
+# enquanto o consumo varia. O ambiente segue a API do Gymnasium (serve em qualquer biblioteca de RL).
+# @no-header
+{{_ask:Projeto_}}(
+  ambiente.py: <<<EOF
+"""Ambiente simulado: reservatório com válvula de entrada e consumo que varia.
+
+Para modelar outro problema, mude `step` (a física), a recompensa e os espaços.
+"""
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+ID = "Reservatorio-v0"
+PASSOS = 200
+
+
+class ReservatorioEnv(gym.Env):
+    """Observação: [nível, consumo]. Ações: 0 = fechar, 1 = meia vazão, 2 = abrir tudo."""
+
+    metadata = {"render_modes": ["ansi"]}
+    VAZOES = (0.0, 0.05, 0.10)  # entrada por passo, em fração do tanque
+    CONSUMO_MAX = 0.10
+
+    def __init__(self, alvo: float = 0.5, render_mode: str | None = None):
+        self.alvo = alvo
+        self.render_mode = render_mode
+        self.observation_space = spaces.Box(
+            low=np.array([0.0, 0.0], dtype=np.float32),
+            high=np.array([1.0, self.CONSUMO_MAX], dtype=np.float32),
+        )
+        self.action_space = spaces.Discrete(len(self.VAZOES))
+        self.nivel = alvo
+        self.consumo = self.CONSUMO_MAX / 2
+
+    def _observar(self) -> np.ndarray:
+        return np.array([self.nivel, self.consumo], dtype=np.float32)
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None):
+        super().reset(seed=seed)  # self.np_random: toda a aleatoriedade sai daqui
+        self.nivel = float(self.np_random.uniform(0.2, 0.8))
+        self.consumo = float(self.np_random.uniform(0.02, 0.08))
+        return self._observar(), {}
+
+    def step(self, acao: int):
+        # consumo: passeio aleatório que volta para a média (perturbação que o agente não controla)
+        media = self.CONSUMO_MAX / 2
+        self.consumo += 0.1 * (media - self.consumo) + float(self.np_random.normal(0, 0.008))
+        self.consumo = float(np.clip(self.consumo, 0.0, self.CONSUMO_MAX))
+
+        bruto = self.nivel + self.VAZOES[int(acao)] - self.consumo
+        transbordou_ou_secou = bruto <= 0.0 or bruto >= 1.0
+        self.nivel = float(np.clip(bruto, 0.0, 1.0))
+
+        # recompensa: perto do alvo é bom; secar ou transbordar custa caro
+        recompensa = -abs(self.nivel - self.alvo) - (1.0 if transbordou_ou_secou else 0.0)
+        return self._observar(), recompensa, False, False, {"falha": transbordou_ou_secou}
+
+    def render(self):
+        if self.render_mode != "ansi":
+            return None
+        largura = 40
+        cheio = round(self.nivel * largura)
+        barra = "█" * cheio + "·" * (largura - cheio)
+        marca = round(self.alvo * largura)
+        return f"|{barra}| nível {self.nivel:.2f} (alvo na coluna {marca}) consumo {self.consumo:.3f}"
+
+
+# o limite de passos encerra o episódio por tempo (truncated), não por fracasso
+gym.register(id=ID, entry_point=ReservatorioEnv, max_episode_steps=PASSOS)
+EOF,
+  agente.py: <<<EOF
+"""Q-learning tabular: a observação contínua vira uma célula de uma grade."""
+
+from pathlib import Path
+
+import numpy as np
+
+
+class AgenteQ:
+    def __init__(self, espaco_obs, n_acoes: int, divisoes=(12, 6), taxa=0.1, desconto=0.97, semente=0):
+        self.baixo, self.alto = espaco_obs.low, espaco_obs.high
+        self.divisoes = np.array(divisoes)
+        self.q = np.zeros((*divisoes, n_acoes))
+        self.taxa, self.desconto = taxa, desconto
+        self.rng = np.random.default_rng(semente)
+
+    def estado(self, obs) -> tuple[int, ...]:
+        fracao = (np.asarray(obs) - self.baixo) / (self.alto - self.baixo)
+        return tuple(np.clip((fracao * self.divisoes).astype(int), 0, self.divisoes - 1))
+
+    def agir(self, obs, explorar: float = 0.0) -> int:
+        """ε-guloso: com probabilidade `explorar` escolhe ao acaso."""
+        if self.rng.random() < explorar:
+            return int(self.rng.integers(self.q.shape[-1]))
+        return int(self.q[self.estado(obs)].argmax())
+
+    def aprender(self, obs, acao: int, recompensa: float, proxima, terminou: bool) -> None:
+        s, s2 = self.estado(obs), self.estado(proxima)
+        alvo = recompensa + (0.0 if terminou else self.desconto * self.q[s2].max())
+        self.q[s][acao] += self.taxa * (alvo - self.q[s][acao])
+
+    def salvar(self, caminho: Path) -> None:
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        np.save(caminho, self.q)
+
+    def carregar(self, caminho: Path) -> "AgenteQ":
+        self.q = np.load(caminho)
+        return self
+EOF,
+  treinar.py: <<<EOF
+"""Treina o agente e desenha a curva de aprendizado: python treinar.py [episódios]"""
+
+import sys
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+
+import ambiente
+from agente import AgenteQ
+
+TABELA = Path("modelos/q.npy")
+GRAFICO = Path("saida/aprendizado.png")
+
+
+def criar_agente(env, semente: int = 0) -> AgenteQ:
+    return AgenteQ(env.observation_space, env.action_space.n, semente=semente)
+
+
+def treinar(episodios: int = 600, semente: int = 0) -> tuple[AgenteQ, list[float]]:
+    env = gym.make(ambiente.ID)
+    agente = criar_agente(env, semente)
+    retornos = []
+    for episodio in range(episodios):
+        # explora muito no começo e quase nada no fim
+        explorar = max(0.02, 1.0 - episodio / (0.7 * episodios))
+        obs, _ = env.reset(seed=semente + episodio)
+        total, fim = 0.0, False
+        while not fim:
+            acao = agente.agir(obs, explorar)
+            proxima, recompensa, terminou, truncou, _ = env.step(acao)
+            agente.aprender(obs, acao, recompensa, proxima, terminou)
+            obs, total, fim = proxima, total + recompensa, terminou or truncou
+        retornos.append(total)
+    env.close()
+    return agente, retornos
+
+
+def desenhar(retornos: list[float]) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")  # sem tela
+    import matplotlib.pyplot as plt
+
+    janela = 25
+    media = np.convolve(retornos, np.ones(janela) / janela, mode="valid")
+    GRAFICO.parent.mkdir(exist_ok=True)
+    plt.figure(figsize=(8, 4))
+    plt.plot(retornos, alpha=0.3, label="retorno por episódio")
+    plt.plot(range(janela - 1, len(retornos)), media, label=f"média móvel ({janela})")
+    plt.xlabel("episódio")
+    plt.ylabel("retorno (quanto maior, melhor)")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(GRAFICO, dpi=120)
+
+
+if __name__ == "__main__":
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 600
+    agente, retornos = treinar(n)
+    agente.salvar(TABELA)
+    desenhar(retornos)
+    print(f"retorno médio: primeiros 50 episódios {np.mean(retornos[:50]):.1f} → últimos 50 {np.mean(retornos[-50:]):.1f}")
+    print(f"tabela Q em {TABELA}, curva de aprendizado em {GRAFICO}")
+EOF,
+  avaliar.py: <<<EOF
+"""Compara o agente treinado com políticas simples: python avaliar.py"""
+
+import sys
+
+import gymnasium as gym
+import numpy as np
+
+import ambiente
+from treinar import TABELA, criar_agente
+
+
+def retorno_medio(politica, episodios: int = 50, semente: int = 10_000) -> tuple[float, float]:
+    """Roda `politica(obs) -> ação` em episódios novos. Devolve (retorno médio, falhas por episódio)."""
+    env = gym.make(ambiente.ID)
+    retornos, falhas = [], 0
+    for episodio in range(episodios):
+        obs, _ = env.reset(seed=semente + episodio)  # sementes que o treino nunca viu
+        total, fim = 0.0, False
+        while not fim:
+            obs, recompensa, terminou, truncou, info = env.step(politica(obs))
+            total, fim = total + recompensa, terminou or truncou
+            falhas += info["falha"]
+        retornos.append(total)
+    env.close()
+    return float(np.mean(retornos)), falhas / episodios
+
+
+def politicas(agente) -> dict:
+    rng = np.random.default_rng(0)
+    return {
+        "ao acaso": lambda obs: int(rng.integers(3)),
+        "liga/desliga (abre abaixo do alvo)": lambda obs: 2 if obs[0] < 0.5 else 0,
+        "agente treinado": agente.agir,
+    }
+
+
+def assistir(agente, passos: int = 15) -> None:
+    env = gym.make(ambiente.ID, render_mode="ansi")
+    obs, _ = env.reset(seed=1)
+    for _ in range(passos):
+        obs, *_ = env.step(agente.agir(obs))
+        print(env.render())
+    env.close()
+
+
+if __name__ == "__main__":
+    if not TABELA.exists():
+        sys.exit("tabela Q não encontrada: rode `make run` (python treinar.py) primeiro")
+    env = gym.make(ambiente.ID)
+    agente = criar_agente(env).carregar(TABELA)
+    env.close()
+    print(f"{'política':<38} {'retorno médio':>14} {'falhas/episódio':>16}")
+    for nome, politica in politicas(agente).items():
+        media, falhas = retorno_medio(politica)
+        print(f"{nome:<38} {media:>14.1f} {falhas:>16.2f}")
+    print("\num episódio com o agente:")
+    assistir(agente)
+EOF,
+  tests(
+    test_reforco.py: <<<EOF
+import gymnasium as gym
+import numpy as np
+from gymnasium.utils.env_checker import check_env
+
+import ambiente
+from avaliar import politicas, retorno_medio
+from treinar import criar_agente, treinar
+
+
+def test_ambiente_segue_a_api_do_gymnasium():
+    check_env(gym.make(ambiente.ID).unwrapped, skip_render_check=True)
+
+
+def test_mesma_semente_mesmo_episodio():
+    def rodar():
+        env = gym.make(ambiente.ID)
+        obs, _ = env.reset(seed=7)
+        return [obs.tolist()] + [env.step(1)[0].tolist() for _ in range(20)]
+
+    assert rodar() == rodar()
+
+
+def test_episodio_acaba_por_tempo():
+    env = gym.make(ambiente.ID)
+    env.reset(seed=0)
+    passos, truncou = 0, False
+    while not truncou:
+        *_, truncou, _ = env.step(1)
+        passos += 1
+    assert passos == ambiente.PASSOS
+
+
+def test_estado_cai_dentro_da_tabela():
+    env = gym.make(ambiente.ID)
+    agente = criar_agente(env)
+    for obs in (env.observation_space.low, env.observation_space.high):
+        assert np.all(np.array(agente.estado(obs)) < agente.divisoes)
+
+
+def test_agente_aprende_mais_que_o_acaso():
+    agente, retornos = treinar(episodios=300)
+    assert np.mean(retornos[-30:]) > np.mean(retornos[:30])
+    acaso, _ = retorno_medio(politicas(agente)["ao acaso"], episodios=20)
+    treinado, falhas = retorno_medio(agente.agir, episodios=20)
+    assert treinado > acaso / 2  # retornos são negativos: metade do custo ou menos
+    assert falhas < 1
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (ambiente, agente, treinar)
+EOF,
+  requirements.txt: <<<EOF
+gymnasium==1.3.0
+numpy==2.5.3
+matplotlib==3.11.2
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) treinar.py
+
+avaliar: .venv
+	$(PY) avaliar.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv modelos saida .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run avaliar test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+modelos/
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Aprendizado por reforço num ambiente simulado: o agente abre e fecha a válvula de um reservatório para manter o nível no alvo enquanto o consumo varia.
+
+- Treinar: `make run` (no Neovim: `<leader>rr`) → `modelos/q.npy` e `saida/aprendizado.png`
+- Comparar com políticas simples e ver um episódio: `make avaliar`
+- Testar: `make test`
+
+| Arquivo | O que tem |
+|---|---|
+| `ambiente.py` | a simulação: estado, ações, física e recompensa (API do Gymnasium) |
+| `agente.py` | Q-learning tabular com a observação dividida numa grade |
+| `treinar.py` | laço de treino com exploração que diminui |
+| `avaliar.py` | compara com "ao acaso" e "liga/desliga" em episódios que o treino não viu |
+
+Para modelar outro problema, mexa só em `ambiente.py`. O teste `check_env` avisa se a API foi quebrada.
+A simulação é reproduzível: toda a aleatoriedade vem da semente passada a `reset`.
+
+Como o ambiente segue a API do Gymnasium, dá para trocar o agente por um de biblioteca, por exemplo
+`pip install stable-baselines3` e `PPO("MlpPolicy", gym.make(ambiente.ID)).learn(50_000)`.
+EOF,
+  ?bin:python3
+)

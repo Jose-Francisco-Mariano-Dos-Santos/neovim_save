@@ -1,0 +1,421 @@
+# Servidor pronto: Next.js 16 (App Router, React 19) + o banco que você escolher, tudo em containers
+#   docker compose up --build   → http://127.0.0.1:3000 (página que lista e cria notas)
+#   GET /health (confere o banco) · GET/POST /api/notas
+# Dev sem Docker na app: npm install && npm run dev (precisa do banco no ar).
+# Publicar num servidor: <leader>kw (Dockerfile) + o mesmo banco na stack (<leader>kx).
+# O .env já vem com uma senha aleatória (fica fora do git e da imagem).
+# @escolha banco "Banco de dados": postgres=PostgreSQL 18 | mysql=MySQL 8.4 | mongodb=MongoDB 8
+# @no-header
+{{_ask:Projeto_}}(
+  package.json: <<<EOF
+{
+  "name": "{{_ask:Projeto_}}",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^16.3.8",
+#@se banco=postgres
+    "pg": "^8.23.1",
+#@fim
+#@se banco=mysql
+    "mysql2": "^3.24.5",
+#@fim
+#@se banco=mongodb
+    "mongodb": "^7.7.0",
+#@fim
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+#@se banco=postgres
+    "@types/pg": "^8.23.1",
+#@fim
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.0"
+  }
+}
+EOF,
+  next.config.ts: <<<EOF
+import type { NextConfig } from "next";
+
+const config: NextConfig = {
+  // gera .next/standalone: um servidor Node enxuto, sem node_modules inteiro na imagem
+  output: "standalone",
+};
+
+export default config;
+EOF,
+  tsconfig.json: <<<EOF
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [{ "name": "next" }],
+    "paths": { "@/*": ["./*"] }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+EOF,
+  lib(
+#@se banco=postgres
+    db.ts: <<<EOF
+// Conexão com o Postgres. Só roda no servidor (rotas, server components e server actions).
+import { Pool } from "pg";
+
+export type Nota = { id: number; texto: string; criada_em: Date };
+
+// em dev o Next recarrega os módulos: guardar no globalThis evita abrir um pool a cada recarga
+const guardado = globalThis as unknown as { pool?: Pool; tabela?: Promise<unknown> };
+
+function pool(): Pool {
+  // criado no primeiro uso: o `next build` não tem (nem precisa de) banco
+  guardado.pool ??= new Pool({ connectionString: process.env.DATABASE_URL });
+  return guardado.pool;
+}
+
+async function pronto(): Promise<Pool> {
+  guardado.tabela ??= pool().query(
+    "CREATE TABLE IF NOT EXISTS notas (id SERIAL PRIMARY KEY, texto TEXT NOT NULL, criada_em TIMESTAMPTZ NOT NULL DEFAULT now())",
+  );
+  try {
+    await guardado.tabela;
+  } catch (erro) {
+    guardado.tabela = undefined; // banco ainda subindo: tenta de novo no próximo pedido
+    throw erro;
+  }
+  return pool();
+}
+
+export async function ping(): Promise<void> {
+  await (await pronto()).query("SELECT 1");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const { rows } = await (await pronto()).query("SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100");
+  return rows;
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const { rows } = await (await pronto()).query(
+    "INSERT INTO notas (texto) VALUES ($1) RETURNING id, texto, criada_em",
+    [texto],
+  );
+  return rows[0];
+}
+
+/** Devolve o texto limpo, ou null se não servir. */
+export function validar(texto: unknown): string | null {
+  if (typeof texto !== "string") return null;
+  const limpo = texto.trim();
+  return limpo.length > 0 && limpo.length <= 2000 ? limpo : null;
+}
+EOF
+#@fim
+#@se banco=mysql
+    db.ts: <<<EOF
+// Conexão com o MySQL. Só roda no servidor (rotas, server components e server actions).
+import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+
+export type Nota = { id: number; texto: string; criada_em: Date };
+
+// em dev o Next recarrega os módulos: guardar no globalThis evita abrir um pool a cada recarga
+const guardado = globalThis as unknown as { pool?: Pool; tabela?: Promise<unknown> };
+
+function pool(): Pool {
+  // criado no primeiro uso: o `next build` não tem (nem precisa de) banco
+  // DATABASE_URL = mysql://usuario:senha@host:3306/banco
+  guardado.pool ??= mysql.createPool(process.env.DATABASE_URL ?? "");
+  return guardado.pool;
+}
+
+async function pronto(): Promise<Pool> {
+  guardado.tabela ??= pool().query(
+    "CREATE TABLE IF NOT EXISTS notas (id INT AUTO_INCREMENT PRIMARY KEY, texto TEXT NOT NULL, criada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  );
+  try {
+    await guardado.tabela;
+  } catch (erro) {
+    guardado.tabela = undefined; // banco ainda subindo: tenta de novo no próximo pedido
+    throw erro;
+  }
+  return pool();
+}
+
+export async function ping(): Promise<void> {
+  await (await pronto()).query("SELECT 1");
+}
+
+export async function listar(): Promise<Nota[]> {
+  const [linhas] = await (await pronto()).query<RowDataPacket[]>(
+    "SELECT id, texto, criada_em FROM notas ORDER BY id DESC LIMIT 100",
+  );
+  return linhas as Nota[];
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const banco = await pronto();
+  // o MySQL não tem RETURNING: grava, pega o id gerado e lê a linha
+  const [gravada] = await banco.execute<ResultSetHeader>("INSERT INTO notas (texto) VALUES (?)", [texto]);
+  const [linhas] = await banco.execute<RowDataPacket[]>("SELECT id, texto, criada_em FROM notas WHERE id = ?", [
+    gravada.insertId,
+  ]);
+  return linhas[0] as Nota;
+}
+
+/** Devolve o texto limpo, ou null se não servir. */
+export function validar(texto: unknown): string | null {
+  if (typeof texto !== "string") return null;
+  const limpo = texto.trim();
+  return limpo.length > 0 && limpo.length <= 2000 ? limpo : null;
+}
+EOF
+#@fim
+#@se banco=mongodb
+    db.ts: <<<EOF
+// Conexão com o MongoDB. Só roda no servidor (rotas, server components e server actions).
+// Cada nota é um documento da coleção "notas".
+import { type Collection, MongoClient, type WithId } from "mongodb";
+
+export type Nota = { id: string; texto: string; criada_em: Date };
+
+type Documento = { texto: string; criada_em: Date };
+
+// em dev o Next recarrega os módulos: guardar no globalThis evita abrir um cliente a cada recarga
+const guardado = globalThis as unknown as { cliente?: MongoClient };
+
+function cliente(): MongoClient {
+  // criado no primeiro uso: o `next build` não tem (nem precisa de) banco
+  // MONGODB_URL = mongodb://usuario:senha@host:27017/banco?authSource=admin
+  guardado.cliente ??= new MongoClient(process.env.MONGODB_URL ?? "", { serverSelectionTimeoutMS: 5000 });
+  return guardado.cliente;
+}
+
+function notas(): Collection<Documento> {
+  return cliente().db().collection<Documento>("notas"); // db() = o banco que está no endereço
+}
+
+const saida = (d: WithId<Documento>): Nota => ({ id: d._id.toHexString(), texto: d.texto, criada_em: d.criada_em });
+
+export async function ping(): Promise<void> {
+  await cliente().db("admin").command({ ping: 1 });
+}
+
+export async function listar(): Promise<Nota[]> {
+  return (await notas().find().sort({ _id: -1 }).limit(100).toArray()).map(saida);
+}
+
+export async function criar(texto: string): Promise<Nota> {
+  const doc = { texto, criada_em: new Date() };
+  const { insertedId } = await notas().insertOne(doc);
+  return saida({ _id: insertedId, ...doc });
+}
+
+/** Devolve o texto limpo, ou null se não servir. */
+export function validar(texto: unknown): string | null {
+  if (typeof texto !== "string") return null;
+  const limpo = texto.trim();
+  return limpo.length > 0 && limpo.length <= 2000 ? limpo : null;
+}
+EOF
+#@fim
+  ),
+  app(
+    layout.tsx: <<<EOF
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+
+export const metadata: Metadata = { title: "{{_ask:Projeto_}}" };
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="pt-BR">
+      <body style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
+        {children}
+      </body>
+    </html>
+  );
+}
+EOF,
+    page.tsx: <<<EOF
+import { revalidatePath } from "next/cache";
+
+import { criar, listar, validar } from "@/lib/db";
+
+// a página lê o banco a cada pedido (sem isto o Next tentaria gerá-la no build)
+export const dynamic = "force-dynamic";
+
+// server action: roda no servidor quando o formulário é enviado, sem escrever uma rota
+async function salvar(formulario: FormData) {
+  "use server";
+  const texto = validar(formulario.get("texto"));
+  if (texto) await criar(texto);
+  revalidatePath("/");
+}
+
+export default async function Pagina() {
+  const notas = await listar();
+  return (
+    <main>
+      <h1>{{_ask:Projeto_}}</h1>
+      <form action={salvar} style={{ display: "flex", gap: 8 }}>
+        <input name="texto" placeholder="Escreva uma nota" required maxLength={2000} style={{ flex: 1, padding: 8 }} />
+        <button type="submit">Salvar</button>
+      </form>
+      <ul>
+        {notas.map((nota) => (
+          <li key={nota.id}>
+            {nota.texto} <small>({new Date(nota.criada_em).toLocaleString("pt-BR")})</small>
+          </li>
+        ))}
+      </ul>
+      {notas.length === 0 && <p>Nenhuma nota ainda.</p>}
+    </main>
+  );
+}
+EOF,
+    health(
+      route.ts: <<<EOF
+import { ping } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    await ping();
+    return Response.json({ status: "ok" });
+  } catch (erro) {
+    // banco fora: 503 (o healthcheck do Docker vê)
+    return Response.json({ status: "indisponível", erro: (erro as Error).message }, { status: 503 });
+  }
+}
+EOF
+    ),
+    api(
+      notas(
+        route.ts: <<<EOF
+import { criar, listar, validar } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  return Response.json(await listar());
+}
+
+export async function POST(pedido: Request) {
+  const corpo = await pedido.json().catch(() => null);
+  const texto = validar(corpo?.texto);
+  if (!texto) {
+    return Response.json({ erro: 'envie {"texto": "..."} com até 2000 caracteres' }, { status: 400 });
+  }
+  return Response.json(await criar(texto), { status: 201 });
+}
+EOF
+      )
+    )
+  ),
+  public(
+    robots.txt: <<<EOF
+User-agent: *
+Allow: /
+EOF
+  ),
+  Dockerfile: <<<EOF
+FROM node:24-alpine AS build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY . .
+RUN npm run build
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+# standalone = server.js + só os módulos usados; estáticos e public vão à parte
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD wget -qO- "http://127.0.0.1:${PORT}/health" || exit 1
+CMD ["node", "server.js"]
+EOF,
+  compose.yaml: <<<EOF
+# docker compose up --build  (Ctrl+C para; docker compose down -v apaga o banco)
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000" # só este PC; para a rede: "3000:3000"
+    environment:
+#@incluir servidor/_bancos/{{_banco_}}.frag env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+#@incluir servidor/_bancos/{{_banco_}}.frag servico
+
+volumes:
+  dados:
+EOF,
+  .env: <<<EOF
+#@incluir servidor/_bancos/{{_banco_}}.frag dotenv
+EOF,
+  .env.example: <<<EOF
+# copie para .env e troque a senha
+DB_PASSWORD=troque-esta-senha
+EOF,
+  .dockerignore: <<<EOF
+.git
+.env
+node_modules
+.next
+EOF,
+  .gitignore: <<<EOF
+.env
+node_modules/
+.next/
+next-env.d.ts
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Next.js 16 (App Router) + React 19 + {{_banco_nome_}}.
+
+- Subir: `docker compose up --build` → http://127.0.0.1:3000
+- Saúde: `curl http://127.0.0.1:3000/health`
+- Criar nota pela API: `curl -X POST http://127.0.0.1:3000/api/notas -H 'Content-Type: application/json' -d '{"texto":"oi"}'`
+- Abrir o banco no terminal:
+  ```
+#@incluir servidor/_bancos/{{_banco_}}.frag cliente
+  ```
+- Dev: `npm install && npm run dev` (com a variável do `compose.yaml` no ambiente)
+- Publicar: `<leader>kw` no Neovim (usa o Dockerfile) e marque {{_banco_nome_}} para esta app;
+  o banco fica na stack do servidor (`<leader>kx`).
+
+Onde está cada coisa:
+- `app/page.tsx`: página renderizada no servidor, com o formulário ligado a uma server action;
+- `app/api/notas/route.ts` e `app/health/route.ts`: rotas HTTP;
+- `lib/db.ts`: tudo que fala com o banco (nunca vai para o navegador).
+EOF,
+  ?bin:docker
+)

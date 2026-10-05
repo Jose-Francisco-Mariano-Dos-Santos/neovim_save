@@ -10,6 +10,10 @@
 #                                saem, como escolas/empresas): o que funciona
 #                                e se as mensagens explicam o que não funciona.
 #                                ESCOLA_BLOQUEIO=reject muda o tipo de bloqueio.
+#   bash tests/vps.sh bancos [banco]  publica o template python-api com cada
+#                                banco da stack (Postgres, MySQL, MongoDB,
+#                                Cassandra, Oracle, SQL Server), um por vez.
+#                                Pesado: Oracle e SQL Server pedem 2 GB de RAM.
 #   bash tests/vps.sh parar      apaga os containers
 #
 # Usa uma chave SSH criada só para isso e um known_hosts próprio (numa pasta
@@ -72,6 +76,22 @@ if [[ ${1:-} == escola ]]; then
     -v "$NVIM_DIR:$NVIM_DIR:ro" -v "$PWD:/cfg:ro" -v "$DIR:$DIR" \
     nvim-teste-escola "$(readlink -f "$(command -v nvim)")" --headless -u NONE -l /cfg/tests/run.lua escola
   exit $?
+fi
+
+if [[ ${1:-} == bancos ]]; then
+  # as imagens que este PC já tem entram no Docker do servidor de teste (sem baixar de novo)
+  declare -A IMG=([postgres]=postgres:16-alpine [mysql]=mysql:8.4 [mongodb]=mongo:8 [cassandra]=cassandra:5
+    [oracle]=gvenzl/oracle-free:23-slim [sqlserver]=mcr.microsoft.com/mssql/server:2022-latest)
+  for _ in $(seq 60); do docker exec "$NAME" docker info >/dev/null 2>&1 && break; sleep 0.5; done
+  for b in ${2:-postgres mysql mongodb cassandra oracle sqlserver}; do
+    for img in python:3.13-slim "${IMG[$b]}"; do
+      docker exec "$NAME" docker image inspect "$img" >/dev/null 2>&1 && continue
+      docker image inspect "$img" >/dev/null 2>&1 && docker save "$img" | docker exec -i "$NAME" docker load >/dev/null
+    done
+    NVIM_TESTE_BANCOS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" SO_BANCO=$b nvim --headless -u NONE -l tests/run.lua bancos || FALHOU=1
+    docker exec "$NAME" sh -c 'docker rm -f $(docker ps -aq) >/dev/null 2>&1; docker system prune -af --volumes >/dev/null 2>&1' || true
+  done
+  exit "${FALHOU:-0}"
 fi
 
 NVIM_TESTE_VPS="127.0.0.1:$PORT:$DIR/chave:$DIR/known_hosts" NVIM_TESTE_WEB=$WEB VPS_WEB_HOST=${VPS_WEB_HOST:-} nvim --headless -u NONE -l tests/run.lua remoto

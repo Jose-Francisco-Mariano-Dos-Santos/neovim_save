@@ -1,0 +1,230 @@
+# Simulação de Monte Carlo em Python (numpy): modelo com incerteza → distribuição do resultado
+#   make run (ou <leader>rr) · make test
+# Exemplo pronto: risco de prazo e custo de um projeto com tarefas de duração incerta.
+# @no-header
+{{_ask:Projeto_}}(
+  modelo.py: <<<EOF
+"""O problema modelado. Para outro problema, troque as entradas e `simular`.
+
+Cada tarefa tem duração (em dias) otimista, mais provável e pessimista.
+As tarefas A e B correm em paralelo; depois vêm C e D em sequência.
+"""
+
+import numpy as np
+
+# tarefa: (otimista, mais provável, pessimista)
+TAREFAS = {
+    "A projeto": (8, 10, 16),
+    "B compras": (5, 9, 20),
+    "C montagem": (10, 14, 25),
+    "D testes": (4, 6, 12),
+}
+CUSTO_POR_DIA = 1800.0
+MULTA_POR_DIA_DE_ATRASO = 5000.0
+PRAZO = 35
+
+
+def simular(rng: np.random.Generator, n: int) -> dict[str, np.ndarray]:
+    """Roda `n` cenários de uma vez (vetorizado). Devolve um vetor por resultado."""
+    d = {nome: rng.triangular(*faixa, size=n) for nome, faixa in TAREFAS.items()}
+    duracao = np.maximum(d["A projeto"], d["B compras"]) + d["C montagem"] + d["D testes"]
+    atraso = np.maximum(duracao - PRAZO, 0)
+    custo = duracao * CUSTO_POR_DIA + atraso * MULTA_POR_DIA_DE_ATRASO
+    return {"duracao": duracao, "atraso": atraso, "custo": custo}
+EOF,
+  monte_carlo.py: <<<EOF
+"""Ferramentas que servem para qualquer modelo."""
+
+import numpy as np
+
+
+def media_com_ic(amostras: np.ndarray, z: float = 1.96) -> tuple[float, float, float]:
+    """(média, limite inferior, limite superior) do IC 95% da MÉDIA.
+
+    O erro cai com a raiz de n: para a metade do erro, quatro vezes mais cenários.
+    """
+    media = float(np.mean(amostras))
+    erro = float(np.std(amostras, ddof=1) / np.sqrt(len(amostras)))
+    return media, media - z * erro, media + z * erro
+
+
+def probabilidade(evento: np.ndarray, z: float = 1.96) -> tuple[float, float, float]:
+    """Proporção de cenários em que `evento` é verdadeiro, com IC 95%."""
+    return media_com_ic(evento.astype(float), z)
+
+
+def percentis(amostras: np.ndarray, quais=(5, 50, 80, 95)) -> dict[int, float]:
+    return {q: float(v) for q, v in zip(quais, np.percentile(amostras, quais))}
+
+
+def convergencia(amostras: np.ndarray, pontos: int = 200) -> tuple[np.ndarray, np.ndarray]:
+    """Média acumulada conforme os cenários entram: mostra se `n` já é suficiente."""
+    n = np.unique(np.geomspace(10, len(amostras), pontos).astype(int))
+    return n, np.cumsum(amostras)[n - 1] / n
+EOF,
+  simular.py: <<<EOF
+"""Roda a simulação e mostra o risco: python simular.py [cenários]"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from modelo import PRAZO, simular
+from monte_carlo import convergencia, media_com_ic, percentis, probabilidade
+
+SAIDA = Path("saida")
+SEMENTE = 0  # mesma semente = mesmo resultado; mude para ver a variação
+
+
+def reais(valor: float) -> str:
+    return f"R$ {valor:,.0f}".replace(",", ".")  # ponto como separador de milhar
+
+
+def desenhar(r: dict[str, np.ndarray]) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")  # sem tela
+    import matplotlib.pyplot as plt
+
+    SAIDA.mkdir(exist_ok=True)
+    figura, (esq, dir_) = plt.subplots(1, 2, figsize=(11, 4))
+    esq.hist(r["duracao"], bins=60, color="steelblue")
+    esq.axvline(PRAZO, color="crimson", label=f"prazo ({PRAZO} dias)")
+    esq.set_xlabel("duração do projeto (dias)")
+    esq.set_ylabel("cenários")
+    esq.legend()
+    n, media = convergencia(r["duracao"])
+    dir_.semilogx(n, media)
+    dir_.set_xlabel("número de cenários")
+    dir_.set_ylabel("duração média estimada")
+    dir_.set_title("Convergência")
+    figura.tight_layout()
+    destino = SAIDA / "simulacao.png"
+    figura.savefig(destino, dpi=120)
+    return destino
+
+
+if __name__ == "__main__":
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 100_000
+    r = simular(np.random.default_rng(SEMENTE), n)
+
+    media, baixo, alto = media_com_ic(r["duracao"])
+    print(f"{n} cenários")
+    print(f"duração média: {media:.2f} dias (IC 95% da média: {baixo:.2f} a {alto:.2f})")
+    print("percentis da duração:", ", ".join(f"P{q} = {v:.1f}" for q, v in percentis(r["duracao"]).items()))
+
+    p, p_baixo, p_alto = probabilidade(r["duracao"] > PRAZO)
+    print(f"chance de estourar o prazo de {PRAZO} dias: {p:.1%} (IC 95%: {p_baixo:.1%} a {p_alto:.1%})")
+
+    custo, c_baixo, c_alto = media_com_ic(r["custo"])
+    print(f"custo esperado: {reais(custo)} (IC 95%: {reais(c_baixo)} a {reais(c_alto)})")
+    print(f"custo que só 5% dos cenários passam: {reais(percentis(r['custo'])[95])}")
+    print(f"gráficos em {desenhar(r)}")
+EOF,
+  tests(
+    test_simulacao.py: <<<EOF
+import numpy as np
+import pytest
+
+from modelo import PRAZO, TAREFAS, simular
+from monte_carlo import convergencia, media_com_ic, percentis, probabilidade
+
+
+def test_mesma_semente_mesmo_resultado():
+    a = simular(np.random.default_rng(1), 1000)
+    b = simular(np.random.default_rng(1), 1000)
+    assert np.array_equal(a["custo"], b["custo"])
+
+
+def test_duracao_fica_dentro_do_possivel():
+    r = simular(np.random.default_rng(0), 20_000)
+    minimo = max(TAREFAS["A projeto"][0], TAREFAS["B compras"][0]) + TAREFAS["C montagem"][0] + TAREFAS["D testes"][0]
+    maximo = max(TAREFAS["A projeto"][2], TAREFAS["B compras"][2]) + TAREFAS["C montagem"][2] + TAREFAS["D testes"][2]
+    assert r["duracao"].min() >= minimo
+    assert r["duracao"].max() <= maximo
+    assert np.all(r["atraso"] == np.maximum(r["duracao"] - PRAZO, 0))
+
+
+def test_ic_contem_o_valor_verdadeiro():
+    # a média de um dado é 3,5: o intervalo de 95% deve conter esse valor
+    dado = np.random.default_rng(0).integers(1, 7, 50_000)
+    media, baixo, alto = media_com_ic(dado)
+    assert baixo < 3.5 < alto
+    assert alto - baixo < 0.05
+
+
+def test_ic_estreita_com_mais_cenarios():
+    rng = np.random.default_rng(0)
+
+    def largura(n):
+        _, baixo, alto = media_com_ic(simular(rng, n)["duracao"])
+        return alto - baixo
+
+    assert largura(100_000) < largura(1_000) / 5  # 100× mais cenários ≈ 10× mais estreito
+
+
+def test_probabilidade_e_percentis():
+    p, baixo, alto = probabilidade(np.array([True, False, True, True]))
+    assert p == pytest.approx(0.75) and baixo < p < alto
+    assert percentis(np.arange(101.0), (50, 95)) == {50: 50.0, 95: 95.0}
+
+
+def test_convergencia_termina_na_media():
+    amostras = np.random.default_rng(0).normal(10, 2, 5000)
+    n, media = convergencia(amostras)
+    assert n[-1] == 5000
+    assert media[-1] == pytest.approx(amostras.mean())
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar os módulos da raiz (modelo, monte_carlo)
+EOF,
+  requirements.txt: <<<EOF
+numpy==2.5.3
+matplotlib==3.11.2
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) simular.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv saida .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Simulação de Monte Carlo com numpy.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`) → números no terminal e `saida/simulacao.png`
+- Mais cenários: `.venv/bin/python simular.py 1000000`
+- Testar: `make test`
+
+- `modelo.py`: o problema (entradas incertas e a conta que liga entradas ao resultado)
+- `monte_carlo.py`: média com intervalo de confiança, probabilidade, percentis e convergência
+- `simular.py`: roda e mostra
+
+Para outro problema, reescreva só `modelo.py`: sorteie as entradas com `rng` e devolva vetores.
+O gráfico de convergência mostra se o número de cenários basta: a curva tem de estabilizar.
+EOF,
+  ?bin:python3
+)

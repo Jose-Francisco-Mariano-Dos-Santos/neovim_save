@@ -18,6 +18,115 @@ ok(
 )
 
 ---------------------------------------------------------------
+section("Templates: escolha (# @escolha), #@se e #@incluir")
+do
+  local saved_dir, saved_confirm = T.dir, vim.fn.confirm
+  T.dir = tmp .. "/tpl-dir"
+  vim.fn.mkdir(T.dir .. "/servidor/_pedacos", "p")
+  vim.fn.writefile(
+    { "#@parte um", "linha um", "#@parte dois", "linha dois", "segunda de dois" },
+    T.dir .. "/servidor/_pedacos/b.frag"
+  )
+  vim.fn.writefile({ "x" }, T.dir .. "/servidor/visivel.tree")
+  local tree = table.concat({
+    '# @escolha banco "Banco de dados": a=Banco A | b=Banco B | c=Banco C',
+    "# @no-header",
+    "{{_ask:Projeto_}}(",
+    "  leia.txt: <<<EOF",
+    "banco={{_banco_}} nome={{_banco_nome_}}",
+    "#@se banco=a,b",
+    "a ou b",
+    "#@se banco=b",
+    "so b",
+    "#@fim",
+    "depois do de dentro",
+    "#@fim",
+    "#@se banco!=a",
+    "nao a",
+    "#@fim",
+    "#@incluir servidor/_pedacos/b.frag dois",
+    "fim",
+    "EOF,",
+    "#@se banco=c",
+    "  so-c.txt: <<<EOF",
+    "c",
+    "EOF",
+    "#@fim",
+    ")",
+  }, "\n")
+  local asked, title
+  local function gerar(n, pasta)
+    asked = 0
+    vim.fn.confirm = function(msg)
+      asked, title = asked + 1, msg
+      return n
+    end
+    local made = T.process_structure(tree, tmp .. "/" .. pasta)
+    local f = io.open(tmp .. "/" .. pasta .. "/demo/leia.txt")
+    local text = f and f:read("*a") or ""
+    if f then
+      f:close()
+    end
+    return made, text
+  end
+  local made, b = gerar(2, "esc-b")
+  ok(
+    made and asked == 1 and title == "Banco de dados:" and b:find("banco=b nome=Banco B", 1, true),
+    "pergunta uma vez e troca {{_banco_}} e {{_banco_nome_}}",
+    b
+  )
+  ok(
+    b == "banco=b nome=Banco B\na ou b\nso b\ndepois do de dentro\nnao a\nlinha dois\nsegunda de dois\nfim\n",
+    "#@se (inclusive um dentro do outro), != e #@incluir de uma parte",
+    b
+  )
+  local _, a = gerar(1, "esc-a")
+  ok(
+    a == "banco=a nome=Banco A\na ou b\ndepois do de dentro\nlinha dois\nsegunda de dois\nfim\n",
+    "outra opção: outras linhas",
+    a
+  )
+  local made_c, c = gerar(3, "esc-c")
+  ok(
+    c == "banco=c nome=Banco C\nnao a\nlinha dois\nsegunda de dois\nfim\n"
+      and uv.fs_stat(tmp .. "/esc-c/demo/so-c.txt")
+      and not uv.fs_stat(tmp .. "/esc-b/demo/so-c.txt")
+      and #made_c == 2,
+    "#@se em volta de um arquivo inteiro: o arquivo só existe naquela opção",
+    c
+  )
+  local r = H.user({}, function()
+    ok(gerar(0, "esc-esc") == nil and not uv.fs_stat(tmp .. "/esc-esc"), "Esc na escolha: cancela sem criar nada")
+  end)
+  ok(r.said("cancelada"), "Esc na escolha: avisa", r.all())
+  local r2 = H.user({}, function()
+    local bad = tree:gsub("b%.frag dois", "b.frag tres")
+    vim.fn.confirm = function()
+      return 1
+    end
+    ok(T.process_structure(bad, tmp .. "/esc-falta") == nil, "#@incluir de parte que não existe: não cria nada")
+  end)
+  ok(r2.said("não achei servidor/_pedacos/b.frag (parte tres)"), "…e diz qual arquivo e parte faltam", r2.all())
+  local names = vim.tbl_map(function(it)
+    return it.category .. "/" .. it.name
+  end, T.list())
+  ok(
+    vim.tbl_contains(names, "servidor/visivel.tree") and #names == 1,
+    "pastas que começam com _ não aparecem no seletor",
+    table.concat(names, " ")
+  )
+  T.dir, vim.fn.confirm = saved_dir, saved_confirm
+  local todos = true
+  for name, t in vim.fs.dir(root .. "/templates/servidor/_bancos") do
+    local text = t == "file" and io.open(root .. "/templates/servidor/_bancos/" .. name):read("*a") or ""
+    for _, parte in ipairs({ "servico", "env", "env_spring", "dotenv", "cliente" }) do
+      todos = todos and text:find("#@parte " .. parte .. "\n", 1, true) ~= nil
+    end
+  end
+  ok(todos, "cada banco de templates/servidor/_bancos tem as cinco partes que os templates incluem")
+end
+
+---------------------------------------------------------------
 section("Cenários: templates (erros simples)")
 do
   local user = H.user

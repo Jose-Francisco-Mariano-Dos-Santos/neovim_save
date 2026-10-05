@@ -1,0 +1,253 @@
+# Simulação com equações diferenciais em Julia: modelo, integrador RK4, gráfico no terminal e CSV
+#   julia --project=. main.jl (ou <leader>rr) · julia --project=. test/runtests.jl
+# Exemplo pronto: presas e predadores (Lotka-Volterra).
+# Sem pacotes externos: roda na hora. O README mostra como trocar pelo OrdinaryDiffEq.
+# @no-header
+{{_ask:Projeto_}}(
+  Project.toml: <<<EOF
+# Dependências do projeto. Para adicionar uma:
+#   julia --project=. -e 'using Pkg; Pkg.add("NomeDoPacote")'
+[deps]
+EOF,
+  src(
+    Modelo.jl: <<<EOF
+"""
+O modelo, sem nada de saída. Para outro problema: troque `Parametros` e `derivada!`.
+
+Presas `x` e predadores `y`:
+
+    dx/dt =  α x − β x y     (presas nascem e são comidas)
+    dy/dt = −γ y + δ x y     (predadores morrem e crescem comendo)
+"""
+module Modelo
+
+export Parametros, rk4, simular, equilibrio, invariante
+
+Base.@kwdef struct Parametros
+    α::Float64 = 1.1   # natalidade das presas
+    β::Float64 = 0.4   # taxa de predação
+    γ::Float64 = 0.4   # mortalidade dos predadores
+    δ::Float64 = 0.1   # conversão de presa em predador
+end
+
+"Escreve em `du` a derivada do estado `u = [presas, predadores]` (sem alocar memória)."
+function derivada!(du, u, p::Parametros, t)
+    x, y = u
+    du[1] = p.α * x - p.β * x * y
+    du[2] = -p.γ * y + p.δ * x * y
+    return nothing
+end
+
+"""
+Runge-Kutta de 4ª ordem com passo fixo. Serve para qualquer `f!(du, u, p, t)`.
+Devolve o estado em cada instante de `tempos`. Passo pela metade = erro 16 vezes menor.
+"""
+function rk4(f!, inicial::AbstractVector{<:Real}, tempos, p)
+    u = float.(inicial)
+    estados = [copy(u)]
+    k1, k2, k3, k4, meio = (similar(u) for _ in 1:5)
+    for i in 1:length(tempos)-1
+        t, h = tempos[i], tempos[i+1] - tempos[i]
+        f!(k1, u, p, t)
+        @. meio = u + h / 2 * k1
+        f!(k2, meio, p, t + h / 2)
+        @. meio = u + h / 2 * k2
+        f!(k3, meio, p, t + h / 2)
+        @. meio = u + h * k3
+        f!(k4, meio, p, t + h)
+        @. u += h / 6 * (k1 + 2k2 + 2k3 + k4)
+        push!(estados, copy(u))
+    end
+    return estados
+end
+
+"Simula de 0 até `duracao`. Devolve `(t, u)`: os instantes e o estado em cada um."
+function simular(p::Parametros = Parametros(); inicial = [10.0, 5.0], duracao = 60.0, passo = 0.01)
+    tempos = 0.0:passo:duracao
+    return (t = collect(tempos), u = rk4(derivada!, inicial, tempos, p))
+end
+
+"Ponto em que as duas populações ficam paradas."
+equilibrio(p::Parametros) = [p.γ / p.δ, p.α / p.β]
+
+"Quantidade que o modelo conserva: serve para conferir a solução numérica."
+invariante(u, p::Parametros) = p.δ * u[1] - p.γ * log(u[1]) + p.β * u[2] - p.α * log(u[2])
+
+end
+EOF,
+    Grafico.jl: <<<EOF
+"Gráfico em texto, para ver o resultado sem instalar nada."
+module Grafico
+
+using Printf
+
+export grafico
+
+const SIMBOLOS = "*o+x#"
+
+"""
+    grafico(x, "nome" => y, ...; largura = 70, altura = 16)
+
+Desenha cada série com um símbolo. `x` não precisa estar em ordem (serve para espaço de fase).
+"""
+function grafico(x, series::Pair...; largura = 70, altura = 16)
+    xmin, xmax = extrema(x)
+    ymin = minimum(minimum(last(s)) for s in series)
+    ymax = maximum(maximum(last(s)) for s in series)
+    dx = max(xmax - xmin, eps())
+    dy = max(ymax - ymin, eps())
+
+    tela = fill(' ', altura, largura)
+    for (k, (_, y)) in enumerate(series), (xi, yi) in zip(x, y)
+        coluna = 1 + round(Int, (xi - xmin) / dx * (largura - 1))
+        linha = altura - round(Int, (yi - ymin) / dy * (altura - 1))
+        tela[linha, coluna] = SIMBOLOS[mod1(k, length(SIMBOLOS))]
+    end
+
+    saida = IOBuffer()
+    for linha in 1:altura
+        rotulo = linha == 1 ? @sprintf("%8.2f", ymax) : linha == altura ? @sprintf("%8.2f", ymin) : " "^8
+        println(saida, rotulo, " |", String(tela[linha, :]))
+    end
+    println(saida, " "^9, "+", "-"^largura)
+    println(saida, " "^10, @sprintf("%-10.2f", xmin), " "^(largura - 20), @sprintf("%10.2f", xmax))
+    legenda = join(("$(SIMBOLOS[mod1(k, length(SIMBOLOS))]) $(first(s))" for (k, s) in enumerate(series)), "   ")
+    println(saida, " "^10, legenda)
+    return String(take!(saida))
+end
+
+end
+EOF
+  ),
+  main.jl: <<<EOF
+include("src/Modelo.jl")
+include("src/Grafico.jl")
+using .Modelo
+using .Grafico
+using Printf
+
+function salvar_csv(caminho, solucao; a_cada = 10)
+    mkpath(dirname(caminho))
+    open(caminho, "w") do arquivo
+        println(arquivo, "tempo,presas,predadores")
+        for i in 1:a_cada:length(solucao.t)
+            @printf(arquivo, "%.2f,%.5f,%.5f\n", solucao.t[i], solucao.u[i][1], solucao.u[i][2])
+        end
+    end
+end
+
+function main()
+    p = Parametros()
+    solucao = simular(p)
+    presas, predadores = first.(solucao.u), last.(solucao.u)
+
+    println("populações ao longo do tempo")
+    print(grafico(solucao.t, "presas" => presas, "predadores" => predadores))
+    println("\nespaço de fase (presas × predadores): uma órbita fechada em volta do equilíbrio")
+    print(grafico(presas, "predadores" => predadores; largura = 50))
+
+    eq = equilibrio(p)
+    @printf("\nequilíbrio: %.2f presas e %.2f predadores\n", eq[1], eq[2])
+    @printf("presas entre %.2f e %.2f; predadores entre %.2f e %.2f\n", extrema(presas)..., extrema(predadores)...)
+    v = [invariante(u, p) for u in solucao.u]
+    @printf("erro numérico (variação da quantidade conservada): %.1e\n", maximum(v) - minimum(v))
+
+    salvar_csv("saida/populacoes.csv", solucao)
+    println("dados em saida/populacoes.csv")
+end
+
+main()
+EOF,
+  test(
+    runtests.jl: <<<EOF
+include("../src/Modelo.jl")
+include("../src/Grafico.jl")
+using .Modelo
+using .Grafico
+using Test
+
+@testset "rk4" begin
+    # du/dt = -u tem solução exata exp(-t)
+    decaimento!(du, u, p, t) = (du[1] = -u[1]; nothing)
+    erro(passo) = abs(rk4(decaimento!, [1.0], 0.0:passo:2.0, nothing)[end][1] - exp(-2))
+    @test erro(0.01) < 1e-9
+    @test 12 < erro(0.1) / erro(0.05) < 20   # 4ª ordem: passo pela metade, erro ~16× menor
+end
+
+@testset "presa-predador" begin
+    p = Parametros()
+
+    @testset "no equilíbrio nada muda" begin
+        solucao = simular(p; inicial = equilibrio(p), duracao = 20.0)
+        @test all(u -> isapprox(u, equilibrio(p); rtol = 1e-9), solucao.u)
+    end
+
+    @testset "a quantidade conservada não varia" begin
+        solucao = simular(p)
+        v = [invariante(u, p) for u in solucao.u]
+        @test maximum(v) - minimum(v) < 1e-6
+    end
+
+    @testset "populações ficam positivas e oscilam" begin
+        solucao = simular(p)
+        presas = first.(solucao.u)
+        @test all(u -> all(>(0), u), solucao.u)
+        @test length(solucao.t) == length(solucao.u) == 6001
+        @test minimum(presas) < equilibrio(p)[1] < maximum(presas)
+    end
+
+    @testset "sem predadores as presas crescem sem limite" begin
+        solucao = simular(p; inicial = [1.0, 0.0], duracao = 5.0)
+        @test solucao.u[end][1] ≈ exp(p.α * 5.0) rtol = 1e-8
+        @test solucao.u[end][2] == 0
+    end
+end
+
+@testset "gráfico" begin
+    texto = grafico([0, 1, 2], "a" => [0, 1, 4], "b" => [4, 1, 0]; largura = 20, altura = 5)
+    linhas = split(texto, '\n')
+    @test occursin("4.00", linhas[1]) && occursin("0.00", linhas[5])
+    @test count(==('*'), texto) == 3   # 2 pontos de "a" (o do meio fica sob "b") + o da legenda
+    @test occursin("* a", texto) && occursin("o b", texto)
+    @test occursin("constante", grafico([0, 1], "constante" => [2, 2]))   # sem divisão por zero
+end
+EOF
+  ),
+  .gitignore: <<<EOF
+Manifest.toml
+saida/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Simulação com equações diferenciais em Julia (presas e predadores), sem pacotes externos.
+
+- Rodar: `julia --project=. main.jl` (no Neovim: `<leader>rr`) → gráficos no terminal e `saida/populacoes.csv`
+- Testar: `julia --project=. test/runtests.jl`
+- Explorar: `julia --project=.`, depois `include("src/Modelo.jl"); using .Modelo; s = simular(Parametros(β = 0.6))`
+
+| Arquivo | O que tem |
+|---|---|
+| `src/Modelo.jl` | os parâmetros, as equações (`derivada!`) e o integrador `rk4` |
+| `src/Grafico.jl` | gráfico em texto |
+| `test/runtests.jl` | confere o integrador e o modelo contra respostas conhecidas |
+
+Para modelar outro sistema, mexa em `Parametros` e `derivada!`.
+Teste sempre contra algo que você sabe a resposta: um ponto de equilíbrio, uma quantidade conservada ou um caso com solução exata.
+
+## Quando o problema crescer
+
+O `rk4` tem passo fixo. Para passo adaptativo, equações rígidas ou eventos, use o OrdinaryDiffEq
+(a instalação compila bastante coisa: num PC modesto passa de 20 minutos e usa mais de 1 GB de memória):
+
+```julia
+# julia --project=. -e 'using Pkg; Pkg.add("OrdinaryDiffEqTsit5")'
+using OrdinaryDiffEqTsit5
+problema = ODEProblem(Modelo.derivada!, [10.0, 5.0], (0.0, 60.0), Parametros())
+solucao = solve(problema, Tsit5(); saveat = 0.1, reltol = 1e-8)
+```
+
+A função `derivada!` já está no formato que ele espera. Para gráficos em imagem: `Plots` ou `CairoMakie`.
+EOF,
+  ?bin:julia
+)

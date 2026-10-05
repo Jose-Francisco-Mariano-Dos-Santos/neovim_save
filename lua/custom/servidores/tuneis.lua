@@ -97,6 +97,19 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
   end,
 })
 
+--- dica da porta remota: os bancos ligados na stack deste servidor
+function M.remote_port_hint(server_name)
+  local Bancos = require("custom.servidores.publicar.bancos")
+  local st = require("custom.servidores.publicar.comum").stack_of(server_name)
+  local ports = vim.tbl_map(function(b)
+    return ("%d %s"):format(b.porta, b.nome)
+  end, Bancos.ligados(st))
+  if #ports == 0 then
+    return "a porta do serviço no servidor, ex: 5432 do Postgres"
+  end
+  return "a porta do serviço no servidor; bancos da stack: " .. table.concat(ports, ", ")
+end
+
 --- Pergunta os dados de um túnel novo (porta remota já conhecida é opcional)
 function M.tunnel_new(server, remote_port, cb)
   local function ask_ports(s)
@@ -116,7 +129,7 @@ function M.tunnel_new(server, remote_port, cb)
         end
         M.tunnel_start(t, cb)
       end, { min = 1024, why = "abaixo de 1024 precisa de administrador; ex: 15432" })
-    end, { why = "a porta do serviço no servidor, ex: 5432 do Postgres" })
+    end, { why = M.remote_port_hint(s.name) })
   end
   if server then
     return ask_ports(server)

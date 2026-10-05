@@ -212,6 +212,7 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 | LSPs/formatadores | `:Mason` (ou `<leader>cm`) |
 | Extras do LazyVim | `:LazyExtras` (ou `x` na tela inicial) |
 | Dependências do sistema | `:DevCheck` |
+| Espaço em disco (remover ferramentas, caches, imagens) | `:Espaco` |
 | Arquivos desta config | `c` na tela inicial, ou `<leader>fc` |
 
 **Como a config é organizada:**
@@ -362,7 +363,7 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 | `m` | Maven: escolher a classe principal |
 | `o` `B` `k` `p` `g` `D` | CMake: alvo, tipo de build, kit, preset, configurar, depurar alvo |
 
-**Projetos reconhecidos:** CMake, Maven, Gradle, Laravel, Go, Node (npm/pnpm/yarn), PlatformIO, Terraform, Docker Compose e Make.
+**Projetos reconhecidos:** CMake, Maven, Gradle, Laravel, Go, Rust (Cargo), Zig, Julia (`Project.toml`), Node (npm/pnpm/yarn), PlatformIO, Terraform, Docker Compose e Make. Os templates de Python (IA, dados, simulação) e de Assembly trazem um `Makefile`, então `<leader>rr` = `make run` e `<leader>rt` = `make test`.
 
 **Maven e Gradle:** compilam primeiro fora do terminal (erros do `javac`/Kotlin na quickfix) e só depois rodam (`exec:java` / `run`, ou `spring-boot:run` / `bootRun` no Spring). Projeto Maven sem `exec.mainClass` no `pom.xml`: o painel acha a classe com `main()` sozinho (se houver várias, pergunta uma vez e salva; troque com a letra `m`). Argumentos viram `-Dexec.args` / `--args`. No Gradle, a entrada pelo teclado exige `standardInput = System.in` na tarefa `run` (o template já tem).
 
@@ -370,7 +371,7 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 - **Programa de console** (lê do teclado): o terminal fica com o teclado enquanto ele roda. Quando termina, o foco volta sozinho para o código, e os atalhos funcionam na hora. Para sair do terminal com o programa ainda rodando: `Esc` `Esc`.
 - **Programa com janela** (liga glfw, OpenGL, SDL, raylib, SFML, Qt, Vulkan…): o teclado fica no código desde o início, então os atalhos funcionam com o jogo aberto.
 
-**Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua. Num `.cpp` que faz parte de um projeto CMake, a letra `f` pergunta se é para rodar o alvo do projeto ou compilar só o arquivo (sozinho, ele não tem as bibliotecas do projeto). Em `.c`/`.cpp` avulso, o clangd usa as mesmas flags do runner (C++20), sem criar arquivo nenhum na pasta.
+**Arquivo sozinho:** C, C++ (g++ `-std=c++20`), Java (`java Arquivo.java`), Python, JavaScript, TypeScript, Go, PHP, Shell, Lua, Julia, R (`Rscript`), Rust (`rustc`), Zig (`zig run`) e Assembly (NASM, só Linux x86-64). Num `.cpp` que faz parte de um projeto CMake, a letra `f` pergunta se é para rodar o alvo do projeto ou compilar só o arquivo (sozinho, ele não tem as bibliotecas do projeto). Em `.c`/`.cpp` avulso, o clangd usa as mesmas flags do runner (C++20), sem criar arquivo nenhum na pasta.
 
 **Entrada para programas:**
 - **Letra `I` (qualquer projeto):** escolhe um arquivo (`*.in`, `*.txt`) que vira a entrada toda vez que rodar; fica salvo por projeto. "Nenhuma" volta para o teclado.
@@ -679,6 +680,13 @@ Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categori
 | Angular | `projeto-angular` | Angular 19 (standalone, signals, rotas, lazy loading) |
 | PHP | `projeto-laravel` | `composer create-project laravel/laravel` |
 | HTML | `site-basico` | HTML/CSS/JS para o Live Server |
+| Rust | `projeto-cli` | Cargo + clap (argumentos) + anyhow (erros) + testes de unidade e de ponta a ponta |
+| Zig | `projeto-zig` | `build.zig` + executável + módulo com testes (Zig 0.17+) |
+| Julia | `projeto-julia` | módulo em `src/`, `main.jl` e `test/runtests.jl`, sem pacotes externos |
+| Julia | `simulacao-edo` | equações diferenciais (presa-predador) sem pacotes externos: integrador RK4, gráfico no terminal e CSV |
+| Assembly | `hello-nasm` | x86-64 Linux com NASM, chamadas de sistema diretas (sem libc) + `Makefile` |
+| Assembly | `asm-com-c` | funções em assembly chamadas de C (convenção System V) + testes |
+| R | `analise-estatistica` | só R base: descritiva, teste t de Welch, regressão e gráfico em PNG |
 | Terraform | `modulo` | módulo com variables/main/outputs/versions + exemplo |
 | K8s | `app.yaml`, `ingress.yaml` | Deployment+Service, Ingress |
 | Docker | `Dockerfile.{node,spring,go,python,cpp,estatico,vite,laravel}`, `dockerignore`, `compose.yaml` | arquivos soltos: multi-stage, sem root e com `HEALTHCHECK` |
@@ -688,16 +696,46 @@ Arquivos: `lua/custom/projetos/templates.lua`; conteúdo em `templates/<categori
 - um **`.env` com senha aleatória** (fora do git e da imagem);
 - porta aberta **só neste PC** (`127.0.0.1`).
 
-Para publicar num servidor, use `<leader>kw`.
+**O banco é escolhido na criação.** Antes do nome do projeto, o template pergunta "Banco de dados" (tecla do número, ou Enter para o primeiro) e gera só o código daquele banco: driver, `compose.yaml` e um arquivo com todo o acesso ao banco (`app/db.py`, `banco.go`, `src/banco.ts`...). As rotas são as mesmas em qualquer banco.
 
-| Template | O que cria |
-|---|---|
-| `python-api-postgres` | FastAPI + psycopg 3 (pool assíncrono) + Postgres 18; documentação em `/docs` |
-| `go-api-postgres` | Go `net/http` (sem framework) + pgx + Postgres 18, desligamento limpo |
-| `node-api-postgres-redis` | Express 5 + TypeScript + Postgres 18 + Redis 8 |
-| `spring-api-postgres` | Spring Boot 4.1 (Java 25) + JPA + Actuator (`/health`) + Postgres 18 |
-| `laravel-mysql` | Laravel (PHP 8.4-FPM + Caddy) + MySQL 8.4. Cria o Laravel com o Composer do PC ou, sem PHP, com o do Docker |
-| `site-estatico-caddy` | HTML/CSS/JS pelo Caddy: compressão, cache, cabeçalhos de segurança e página 404 |
+Para publicar num servidor, use `<leader>kw` e marque o mesmo banco para a app ([seção 19.3](#193-publicar--deploy-de-um-projeto-leaderkw)).
+
+| Template | O que cria | Bancos |
+|---|---|---|
+| `python-api` | FastAPI; documentação em `/docs` | Postgres, MySQL, MongoDB, Cassandra, Oracle, SQL Server |
+| `go-api` | Go `net/http` (sem framework), desligamento limpo | Postgres, MySQL, MongoDB, Cassandra, SQL Server (sem Oracle: o driver Go sem cgo não entra no Oracle 26ai) |
+| `node-api-redis` | Express 5 + TypeScript + Redis 8 (contador em `/api/visitas`) | os seis do `python-api` |
+| `spring-api` | Spring Boot 4.1 (Java 25) + Actuator (`/health`); JPA nos relacionais, Spring Data no MongoDB e no Cassandra | os seis do `python-api` |
+| `rust-api` | axum + tokio; imagem final só com o executável | Postgres, MySQL, MongoDB |
+| `next` | Next.js 16 (App Router, saída `standalone`) + React 19; página com *server action* | Postgres, MySQL, MongoDB |
+| `django` | Django 6 + gunicorn + WhiteNoise; migrations ao subir, admin pronto | Postgres, MySQL, Oracle |
+| `laravel` | Laravel (PHP 8.4-FPM + Caddy). Cria o Laravel com o Composer do PC ou, sem PHP, com o do Docker | MySQL, Postgres |
+| `ia-api-modelo` | FastAPI que serve um classificador de texto (scikit-learn) treinado no build; grava cada previsão no banco | Postgres |
+| `site-estatico-caddy` | HTML/CSS/JS pelo Caddy: compressão, cache, cabeçalhos de segurança e página 404 | nenhum |
+
+Versões dos bancos: PostgreSQL 18, MySQL 8.4, MongoDB 8, Cassandra 5, Oracle Database Free 23ai e SQL Server 2022 Express.
+- **Cassandra, Oracle e SQL Server** levam um a dois minutos para subir na primeira vez e pedem cerca de 2 GB de RAM cada.
+- **MongoDB 5 ou mais novo** só roda em CPU com AVX (em x86-64). Em máquina sem AVX o container cai com "Illegal instruction".
+- **Oracle e SQL Server** têm licença própria: Oracle Database Free (até 2 CPUs, 2 GB de RAM e 12 GB de dados) e SQL Server Express (10 GB por banco).
+
+**IA, dados e simulação (Python):** cada projeto traz um `Makefile`. O primeiro `make run` (ou `<leader>rr`) cria o `.venv` da pasta e instala as bibliotecas; `make test` (`<leader>rt`) roda os testes. Todos vêm com dados de exemplo e dizem no `README.md` onde trocar pelos seus.
+
+| Categoria | Template | O que cria |
+|---|---|---|
+| IA | `classificador-sklearn` | do CSV ao modelo salvo: pipeline, validação cruzada, métricas em JSON, `prever.py` |
+| IA | `rede-neural-pytorch` | PyTorch em CPU: dados, modelo, laço de treino, validação e checkpoint |
+| IA | `reforco-gymnasium` | aprendizado por reforço num ambiente simulado próprio (API do Gymnasium) + Q-learning + comparação com políticas simples |
+| Dados | `previsao-series` | série temporal: base de comparação, Holt-Winters, backtest e previsão com gráfico |
+| Dados | `analise-estatistica` | pandas + scipy: descritiva, teste t, intervalo de confiança, tamanho de efeito, correlação, regressão, qui-quadrado |
+| Dados | `limpeza-dados` | CSV bagunçado → Parquet limpo; cada linha recusada sai com o motivo |
+| Dados | `teste-ab` | tamanho da amostra antes, e análise depois por teste z, bootstrap e Bayes |
+| Dados | `painel-streamlit` | painel no navegador: filtros, indicadores, gráficos, tabela e download |
+| Simulação | `monte-carlo` | modelo com incerteza → distribuição, percentis, intervalo de confiança e convergência |
+| Simulação | `eventos-discretos` | filas com SimPy: espera por número de atendentes, conferida com a fórmula M/M/1 |
+| Simulação | `manim-cenas` | animações matemáticas com Manim: tangente móvel, soma de vetores, soma de Riemann |
+| Simulação | `manim-simulacao` | modelo numérico (RK4) separado da animação: pêndulo com espaço de fase, projétil com arrasto |
+
+Os dois de Manim não precisam de LaTeX (usam `Text`); o vídeo sai em `media/videos/`. No Linux e no macOS o `pip` compila o pycairo, que precisa do Cairo de desenvolvimento: o `:DevCheck` instala (grupo "Ciência e linguagens novas").
 
 Há também **templates de arquivo**:
 - Java: Classe, Controller, Entity, Repository, Service;
@@ -718,6 +756,17 @@ Variáveis que funcionam em qualquer template:
 | `{{_variable_}}` | pergunta **toda vez** que aparece |
 | `{{_ask:Nome_}}` | pergunta **uma vez** por nome (ex: `{{_ask:Projeto_}}` em vários lugares = uma pergunta) |
 | `{{_lua:expressão_}}` | resultado de uma expressão Lua |
+
+**Escolhas (só no `.tree`):** uma pergunta de múltipla escolha que muda o que é gerado.
+
+| No template | Efeito |
+|---|---|
+| `# @escolha banco "Banco de dados": postgres=PostgreSQL 18 \| mysql=MySQL 8.4` | pergunta uma vez; a primeira opção é o padrão (Enter) |
+| `{{_banco_}}` · `{{_banco_nome_}}` | a opção escolhida (`mysql`) e o nome dela (`MySQL 8.4`) |
+| `#@se banco=mysql,oracle` … `#@fim` | as linhas entre os dois só entram nessas opções (`banco!=mysql` inverte; pode ficar um dentro do outro) |
+| `#@incluir servidor/_bancos/{{_banco_}}.frag servico` | cola a parte `#@parte servico` daquele arquivo |
+
+Pastas que começam com `_` (como `templates/servidor/_bancos/`) guardam esses pedaços e não aparecem no seletor.
 
 **Autor e e-mail:** vêm de um módulo `uteis` opcional (`lua/uteis.lua` retornando `{ author = "...", email = "..." }`); sem ele, são usados os valores padrão.
 
@@ -769,7 +818,7 @@ No corpo, use:
 | OpenGL/Vulkan (C++) | `glwin` janela GLFW 3.3 · `glshader` compilar shader com erro · `glvao` VAO/VBO · `glmmvp` matrizes · `vkcheck` VK_CHECK · `vkbarrier` barreira de imagem |
 | GLSL (`.vert`/`.frag`) | `glvert` · `glfrag` (OpenGL 3.3) · `vkvert` · `vkfrag` (Vulkan) |
 | Dockerfile | `dkmulti` multi-stage · `dkuser` sem root · `dkhealth` HEALTHCHECK · `dkcache` cache do BuildKit · `dkpy` Python · `dkgo` Go |
-| compose (YAML) | `dcpg` Postgres · `dcmysql` MySQL · `dcredis` Redis · `dcapp` app que espera o banco · `dccaddy` Caddy com HTTPS |
+| compose (YAML) | `dcpg` Postgres · `dcmysql` MySQL · `dcmongo` MongoDB · `dccassandra` Cassandra · `dcoracle` Oracle · `dcmssql` SQL Server · `dcredis` Redis · `dcapp` app que espera o banco · `dccaddy` Caddy com HTTPS |
 | Python | `fapi` app FastAPI · `fget` rota GET · `fpost` POST com validação |
 | TypeScript | `exapp` app Express 5 · `exroute` rota |
 | Java | `restcontroller` · `dto` (record com validação) · `test` · `testclass` · `webmvctest` |
@@ -1124,19 +1173,37 @@ Tudo fica em `~/stack` no servidor, com um `compose.yaml` gerado pelo Neovim.
 
 | Item | Detalhe |
 |---|---|
-| **Postgres 16** | usuário `app`, banco `app`, senha gerada **no servidor**; escuta só em `127.0.0.1:5432` |
-| **Redis 7** | com senha; só em `127.0.0.1:6379` |
+| **Bancos de dados** | abre a lista de marcar (tabela abaixo) |
+| **Abrir um banco no editor** | abre o túnel SSH, lê a senha no servidor e registra a conexão no `<leader>D` |
 | **Proxy/HTTPS** | **Caddy** (HTTPS automático, recomendado) ou **Nginx + certbot**; pergunta na primeira vez que precisa |
 | **E-mail** | para os avisos do Let's Encrypt (opcional) |
 | **Cloudflare Tunnel** | publica sem abrir portas (pede o token) |
 | **▶ Aplicar** | grava as configs e sobe tudo (`docker compose up -d`) |
 | **Status / Logs / Ver senhas** | `docker compose ps`, logs ao vivo, conteúdo de `~/stack/.env` |
 
+**Bancos disponíveis.** Nenhum vem marcado. Marcar só grava a escolha neste PC: o banco sobe no próximo **▶ Aplicar** (ou deploy), e o Docker baixa só as imagens dos marcados.
+
+| Banco | Porta | Observação |
+|---|---|---|
+| Postgres 16 | 5432 | |
+| MySQL 8.4 | 3306 | |
+| Oracle Free 23ai | 1521 | ≥ 2 GB de RAM; licença grátis da Oracle (2 CPUs, 2 GB de RAM, 12 GB de dados); minutos para subir na 1ª vez |
+| SQL Server 2022 | 1433 | ≥ 2 GB de RAM, só x86-64; edição Express (10 GB por banco); marcar é aceitar a licença da Microsoft |
+| MongoDB 8 | 27017 | em x86-64 a CPU precisa ter AVX; o Aplicar confere e avisa |
+| Cassandra 5 | 9042 | ≥ 2 GB de RAM; sobe com heap de 512 MB e login com senha |
+| Redis 7 | 6379 | um só, compartilhado pelas apps |
+
+- **Um container por tipo de banco, um banco por app.** Cada app que usa o MySQL, por exemplo, ganha o seu banco dentro do mesmo container (com o nome da app), então duas apps não disputam tabelas.
+- **Desmarcar e aplicar** remove o container; os dados continuam no volume.
+- **Remover uma app** não apaga o banco dela: os dados ficam no container do banco até você apagar à mão.
+- **Senhas:** uma por banco, geradas no servidor na primeira vez.
+
 **Segurança:** o Docker **ignora o firewall** quando publica portas. Por isso bancos e apps escutam só em `127.0.0.1`, e apenas o proxy expõe 80/443. As senhas ficam só em `~/stack/.env` no servidor.
 
-**Para acessar o Postgres do servidor pelo seu PC:**
-1. `<leader>kt` → novo túnel → porta remota 5432, local 15432.
-2. Conecte em `localhost:15432`, usuário `app`, banco `app`, com a senha de **Ver senhas**.
+**Para abrir um banco do servidor no seu PC:** `<leader>kx` → **Abrir um banco no editor** → escolha o banco. O Neovim abre o túnel (porta local = porta do banco + 10000, ex.: 15432), lê a senha e abre a lista do `<leader>D` já com a conexão. A senha fica só na memória desta sessão.
+- Precisa do cliente do banco neste PC (`psql`, `mysql`, `mongosh`, `sqlcmd`, `sqlplus`, `redis-cli`): o `:DevCheck` instala (grupo Back-end).
+- O Cassandra não tem suporte no `<leader>D`: ele abre o `cqlsh` num terminal, já conectado.
+- À mão: `<leader>kt` → novo túnel (a pergunta da porta lista os bancos da stack) e a senha de **Ver senhas**.
 
 ### 19.3 Publicar / deploy de um projeto (`<leader>kw`)
 Abra qualquer arquivo do projeto e aperte `<leader>kw`.
@@ -1148,8 +1215,9 @@ Abra qualquer arquivo do projeto e aperte `<leader>kw`.
    - **Container (recomendado):** nada além do Docker no servidor. Se o projeto não tiver `Dockerfile`, ele oferece criar um para Node, Maven, Gradle ou Go (e um `.dockerignore`).
    - **Serviço systemd:** roda direto no servidor. Você informa o comando de início, e o runtime precisa estar instalado lá.
 4. **Porta** em que a app escuta. O padrão é detectado: Node 3000, Java/Go 8080.
-5. **Como publicar:** uma das 5 formas abaixo.
-6. **Fazer o primeiro deploy agora?**
+5. **Bancos que a app usa** (só em container): lista de marcar, já sugerida pelo `compose.yaml` do projeto. Banco que ainda não estava na stack do servidor é ligado sozinho. Site só de arquivos não pergunta.
+6. **Como publicar:** uma das 5 formas abaixo.
+7. **Fazer o primeiro deploy agora?**
 
 **O deploy:**
 1. **Envia o código** para `~/apps/<nome>`, sem `.git`, `node_modules`, `target`, `build`, `dist` e `.env`.
@@ -1166,10 +1234,22 @@ Abra qualquer arquivo do projeto e aperte `<leader>kw`.
 - **Editar `.env` de produção**: fica no servidor, e o deploy nunca sobrescreve;
 - **Remover**: só da lista, desligando no servidor, ou desligando e apagando os arquivos (o mesmo que `d` no Painel, [seção 18.0](#180-painel-leaderks--o-que-existe-e-o-que-está-no-ar)).
 
-**Variáveis que a app recebe sozinha:**
-- `PORT`;
-- com Postgres ligado: `DATABASE_URL` e `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, apontando para o banco do stack;
-- com Redis ligado: `REDIS_URL`.
+**Variáveis que a app recebe sozinha:** `PORT` e as dos bancos que ela marcou. O banco de cada app tem o nome dela (`minha-loja` → `minha_loja`).
+
+| Banco marcado | Variáveis |
+|---|---|
+| Postgres | `DATABASE_URL` (`postgresql://app:senha@postgres:5432/minha_loja`) |
+| MySQL | `DATABASE_URL` e `MYSQL_URL` (`mysql://…@mysql:3306/minha_loja`) |
+| Oracle | `DATABASE_URL` e `ORACLE_URL` (`oracle://minha_loja:senha@oracle:1521/FREEPDB1`; no Oracle cada app é um usuário) |
+| SQL Server | `DATABASE_URL` e `MSSQL_URL` (`sqlserver://app:senha@sqlserver:1433?database=minha_loja`) |
+| MongoDB | `MONGODB_URL` (`mongodb://app:senha@mongodb:27017/minha_loja?authSource=admin`) |
+| Cassandra | `CASSANDRA_HOSTS`, `CASSANDRA_PORT`, `CASSANDRA_DC`, `CASSANDRA_KEYSPACE`, `CASSANDRA_USER`, `CASSANDRA_PASSWORD` |
+| Redis | `REDIS_URL` |
+
+- Com um banco relacional marcado, a app recebe também `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` (Spring) e `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` (Laravel).
+- `DATABASE_URL` é uma variável só. Se a app marcar mais de um relacional, ela aponta para o primeiro nesta ordem: Postgres, MySQL, Oracle, SQL Server.
+- **Trocar depois:** `<leader>kw` → **Bancos desta app**. Vale no próximo deploy.
+- **Deploys feitos antes desta escolha existir** continuam como eram: recebem as variáveis de todos os bancos ligados e usam o banco compartilhado `app`. Ao escolher os bancos, a app passa para um banco próprio, que começa vazio; os dados antigos ficam no banco `app`.
 
 > **Importante:** a app precisa escutar em **`0.0.0.0`** (não só `localhost`) na porta configurada, ou ler a variável `PORT`. Os templates já fazem isso.
 
@@ -1307,7 +1387,8 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 | **C++** | g++, cmake, ninja, gdb, valgrind |
 | **Java / Spring Boot** | java, mvn, gradle |
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
-| **Back-end** | php, composer, go, psql, mysql, sqlite3 |
+| **Back-end** | php, composer, go, psql, mysql, sqlite3, redis-cli, mongosh, sqlcmd, cqlsh, sqlplus |
+| **Ciência e linguagens novas** | make, cairo de desenvolvimento (para o Manim; Linux/macOS), julia (juliaup), Rscript, cargo (rustup), zig, nasm. As bibliotecas Python (scikit-learn, PyTorch, Manim…) cada template instala no próprio `.venv` |
 | **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
 | **Servidores e rede** | ss, ip, ufw (só Linux), ssh, rsync (Linux/macOS), oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
@@ -1317,6 +1398,21 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 - `script` (instalador sem sudo, Linux);
 - `manual` (instrução por sistema), quando não houver pacote;
 - `only` (sistemas em que aparece).
+
+### 21.1 Espaço em disco (`:Espaco`)
+Mostra quanto cada parte do ambiente ocupa, do maior para o menor, e deixa remover item a item. **Nada é apagado sem confirmar.**
+
+| Grupo | O que lista | `d` remove | `u` atualiza |
+|---|---|---|---|
+| **Ferramentas do Neovim (Mason)** | cada LSP, linter, formatador e depurador | desinstala o pacote | instala a versão mais nova |
+| **Caches** | npm, pnpm, yarn, pip, uv, Go, Cargo, Maven, Gradle, PlatformIO, Julia e o cache do Neovim | apaga a pasta (a ferramenta baixa de novo quando precisar) | |
+| **Docker: imagens** | cada imagem; `●` = em uso por um container | `docker rmi` (nunca força: imagem em uso não sai) | `docker pull` |
+| **Docker: cache de build** | camadas de builds antigos | `docker builder prune` | |
+| **Docker: volumes** | cada volume; `●` = em uso | apaga o volume (são **dados**: a pergunta avisa que não tem volta) | |
+
+- **`↻` ao lado de um pacote do Mason:** um extra do LazyVim pede aquele pacote, então ele volta sozinho ao abrir o Neovim. Para não voltar, desligue o extra em `:LazyExtras` e remova depois.
+- **`m`** abre o `:Mason` (instalar) e **`D`** o `:DevCheck`. O que o DevCheck instala pelo gerenciador do sistema (apt, brew, winget) sai pelo próprio gerenciador.
+- **As imagens dos bancos de dados não precisam ficar neste PC.** A stack do servidor (`<leader>kx`) baixa as dela no servidor. Aqui elas só servem para o `docker compose up` de um projeto que use aquele banco, e o Docker baixa de novo na hora.
 
 ---
 
@@ -1552,6 +1648,8 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 
 Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar` apaga os containers.
 
+**Bancos da stack (Docker):** `bash tests/vps.sh bancos [banco]` publica o template `python-api` no servidor de teste com cada banco, pelo mesmo caminho do `<leader>kw`. Confere que a app respondeu, que a nota foi parar no banco próprio dela e que aplicar de novo não quebra. Pesado: Oracle e SQL Server pedem 2 GB de RAM cada (roda um por vez).
+
 **VPS zerada (Docker com systemd):** `bash tests/vps.sh preparar` simula uma VPS nova (Ubuntu, entrando como root) e roda `tests/preparar.lua`. Precisa de internet (instala fail2ban e Docker dentro do container).
 - **Preparar servidor (`<leader>kb`), pelo menu, passo a passo:** usuário com sudo, SSH endurecido, ufw, fail2ban e Docker. Depois confere tudo por uma conexão nova.
 - **SSH deste PC (`<leader>kh`):** roda os scripts de desligar e ligar dentro do container. Confere a porta 22, a chave do "celular" entrando e o ufw só para a rede local. O seu PC não é tocado.
@@ -1559,7 +1657,8 @@ Usa uma chave própria; o seu `~/.ssh` não é tocado. `bash tests/vps.sh parar`
 **Templates (Docker, nada instalado no PC):**
 - `bash tests/placas.sh` roda, em containers de Ubuntu, Fedora, Arch e openSUSE, o que o DevCheck manda instalar para as placas (PlatformIO, grupo da porta serial, link do `esp`) e depois usa o PlatformIO de verdade. `bash tests/placas-real.sh uno` faz o mesmo uso real neste PC (cria, compila, biblioteca, importar `.ino`, renomear; não grava em placa). No GitHub, o workflow **placas** repete isso em Linux, macOS e Windows, com Uno e ESP32; roda só à mão (aba Actions), porque baixa ~1 GB de compiladores.
 - `bash tests/graficos.sh` cria os templates gráficos de C/C++ (raylib, raygui, OpenGL e Vulkan). Depois compila sem avisos e roda cada um 4 s numa tela virtual, com mesa/lavapipe.
-- `bash tests/servidores-prontos.sh` sobe cada servidor pronto com `docker compose`. Depois testa `/health` e uma gravação no banco, e apaga tudo.
+- `bash tests/servidores-prontos.sh [template[:banco]]` sobe cada servidor pronto com `docker compose`, uma vez para cada banco que o template oferece. Depois testa `/health` e uma gravação no banco, e apaga tudo. Em PC sem AVX, a variante MongoDB é testada com a imagem 4.4 e a saída avisa.
+- `bash tests/linguagens.sh [nome]` cria cada template de IA, dados, simulação, Julia, R, Assembly, Rust e Zig e roda o programa e os testes dele (inclusive grava um vídeo do Manim). Demora na primeira vez: baixa PyTorch, Manim e os pacotes de cada linguagem, que ficam num volume do Docker. `bash tests/linguagens.sh limpar` apaga a imagem e o volume.
 - `bash tests/dockerfiles.sh` monta cada Dockerfile avulso com um app mínimo e espera o `HEALTHCHECK` ficar `healthy`, rodando sem root.
 
 **Rede de escola (Docker):** `bash tests/vps.sh escola` roda o Neovim num container que só deixa sair DNS e as portas 80/443, como em escolas, empresas e Wi-Fi público. Confere que o SSH e o túnel funcionam pela porta 443. Confere também que, quando algo é bloqueado, a mensagem diz que o problema é a **rede**, e não o servidor. `ESCOLA_BLOQUEIO=reject` testa o outro tipo de bloqueio.

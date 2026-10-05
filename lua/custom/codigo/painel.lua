@@ -17,6 +17,9 @@ local kinds = {
   gradle = { "󰬷", "Gradle" },
   laravel = { "󰫐", "Laravel" },
   go = { "󰟓", "Go" },
+  cargo = { "󱘗", "Rust (Cargo)" },
+  zig = { "", "Zig" },
+  julia = { "", "Julia" },
   node = { "󰎙", "Node" },
   terraform = { "󱁢", "Terraform" },
   compose = { "󰡨", "Docker Compose" },
@@ -24,7 +27,8 @@ local kinds = {
 }
 
 local langs = { cpp = "C++", c = "C", java = "Java", python = "Python", javascript = "JavaScript",
-  typescript = "TypeScript", go = "Go", php = "PHP", sh = "Shell", lua = "Lua" }
+  typescript = "TypeScript", go = "Go", php = "PHP", sh = "Shell", lua = "Lua", julia = "Julia", r = "R",
+  rust = "Rust", zig = "Zig", asm = "Assembly", nasm = "Assembly" }
 
 local function home(p)
   return vim.fn.fnamemodify(p, ":~")

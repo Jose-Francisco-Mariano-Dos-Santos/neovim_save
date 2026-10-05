@@ -118,6 +118,31 @@ curl -fsSLo font.tar.xz "https://github.com/ryanoasis/nerd-fonts/releases/downlo
 tar xJf font.tar.xz -C "$D"
 fc-cache -f "$D"
 echo ">> Escolha 'JetBrainsMono Nerd Font' nas preferências do seu terminal"]],
+  -- clientes de banco que as distros não empacotam (para o <leader>D)
+  mongosh = [[v=$(latest mongodb-js/mongosh)
+curl -fsSL "https://github.com/mongodb-js/mongosh/releases/download/$v/mongosh-${v#v}-linux-$([ "$A" = amd64 ] && echo x64 || echo arm64).tgz" | tar xz
+install -m755 mongosh-*/bin/mongosh "$B/"
+cp mongosh-*/bin/mongosh_crypt_v1.so "$B/" 2>/dev/null || true]],
+  sqlcmd = [[v=$(latest microsoft/go-sqlcmd)
+curl -fsSLo sqlcmd.tar.bz2 "https://github.com/microsoft/go-sqlcmd/releases/download/$v/sqlcmd-linux-$A.tar.bz2"
+tar xjf sqlcmd.tar.bz2 sqlcmd
+install -m755 sqlcmd "$B/"]],
+  cqlsh = [[python3 -m venv "$HOME/.local/cqlsh"
+"$HOME/.local/cqlsh/bin/pip" install -q -U cqlsh
+ln -sf "$HOME/.local/cqlsh/bin/cqlsh" "$B/cqlsh"]],
+  -- juliaup: instalador oficial, guarda as versões em ~/.juliaup (sem sudo)
+  julia = [[curl -fsSL https://install.julialang.org | sh -s -- --yes
+ln -sf "$HOME/.juliaup/bin/julia" "$B/julia"]],
+  -- rustup: instalador oficial, tudo em ~/.cargo e ~/.rustup (sem sudo)
+  rust = [[curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y
+for b in cargo rustc rustup; do ln -sf "$HOME/.cargo/bin/$b" "$B/$b"; done]],
+  -- última versão estável de ziglang.org (os pacotes das distribuições costumam estar atrasados)
+  zig = [[arq=$(uname -m)
+url=$(curl -fsSL https://ziglang.org/download/index.json | grep -o "https://ziglang.org/download/[0-9.]*/zig-$arq-linux-[0-9.]*\.tar\.xz" | sort -V | tail -1)
+[ -n "$url" ] || { echo "!! não achei o Zig para $arq em https://ziglang.org/download"; exit 1; }
+curl -fsSL "$url" | tar -xJ
+rm -rf "$HOME/.local/zig"; mv zig-*-linux-* "$HOME/.local/zig"
+ln -sf "$HOME/.local/zig/zig" "$B/zig"]],
   gradle = [[url=$(curl -fsSL https://services.gradle.org/versions/current | grep -o '"downloadUrl" *: *"[^"]*"' | cut -d'"' -f4)
 curl -fsSLo gradle.zip "$url"
 rm -rf "$HOME/.local/gradle"; mkdir -p "$HOME/.local/gradle"
@@ -226,6 +251,15 @@ local function has_venv()
   end
   vim.fn.system({ py, "-c", "import ensurepip, venv" })
   return vim.v.shell_error == 0 and "venv" or nil
+end
+
+--- Cairo com os arquivos de desenvolvimento: o pip compila o pycairo (do Manim) com eles
+local function has_cairo()
+  if vim.fn.executable("pkg-config") == 0 then
+    return nil
+  end
+  vim.fn.system({ "pkg-config", "--exists", "cairo" })
+  return vim.v.shell_error == 0 and "cairo" or nil
 end
 
 --- grupo que pode abrir a porta serial da placa (Linux)
@@ -606,6 +640,105 @@ M.groups = {
         pkg = { apt = "sqlite3", dnf = "sqlite", pacman = "sqlite", zypper = "sqlite3" },
         brew = "sqlite",
         winget = "SQLite.SQLite",
+      },
+      {
+        bin = { "redis-cli", "valkey-cli" },
+        label = "redis-cli",
+        why = "cliente Redis (<leader>D)",
+        pkg = { apt = "redis-tools", dnf = "valkey", pacman = "valkey", zypper = "redis" },
+        brew = "redis",
+        manual = { windows = "use o do container: docker compose exec cache redis-cli" },
+      },
+      {
+        bin = "mongosh",
+        why = "cliente MongoDB (<leader>D)",
+        script = scripts.mongosh,
+        brew = "mongosh",
+        winget = "MongoDB.Shell",
+      },
+      {
+        bin = "sqlcmd",
+        why = "cliente SQL Server (<leader>D)",
+        script = scripts.sqlcmd,
+        brew = "sqlcmd",
+        winget = "Microsoft.Sqlcmd",
+      },
+      {
+        bin = "cqlsh",
+        why = "cliente Cassandra (stack: abrir no editor)",
+        script = scripts.cqlsh,
+        manual = { mac = "pipx install cqlsh", windows = "pipx install cqlsh" },
+      },
+      {
+        bin = { "sqlplus", "sql" },
+        label = "sqlplus",
+        why = "cliente Oracle (<leader>D)",
+        manual = {
+          linux = "Oracle Instant Client (Basic + SQL*Plus): oracle.com/database/technologies/instant-client",
+          mac = "brew tap InstantClientTap/instantclient && brew install instantclient-sqlplus",
+          windows = "Oracle Instant Client (Basic + SQL*Plus): oracle.com/database/technologies/instant-client",
+        },
+      },
+    },
+  },
+  {
+    -- bibliotecas Python (scikit-learn, PyTorch, Manim...) cada template instala no próprio .venv
+    name = "Ciência e linguagens novas",
+    tools = {
+      {
+        bin = "make",
+        why = "templates ia/, dados/ e simulacao/ (make run)",
+        pkg = build,
+        winget = "ezwinports.make",
+        manual = { mac = "xcode-select --install" },
+      },
+      {
+        check = has_cairo,
+        label = "cairo (dev)",
+        why = "o pip compila o pycairo do Manim (simulacao/manim-*)",
+        pkg = {
+          apt = "pkg-config libcairo2-dev libpango1.0-dev python3-dev",
+          dnf = "pkgconf-pkg-config cairo-devel pango-devel python3-devel",
+          pacman = "pkgconf cairo pango",
+          zypper = "pkg-config cairo-devel pango-devel python3-devel",
+        },
+        brew = "cairo pango pkgconf",
+        only = { "linux", "mac" },
+      },
+      {
+        bin = "julia",
+        why = "liga Julia (templates julia/)",
+        script = scripts.julia,
+        brew = "juliaup",
+        winget = "Julialang.Juliaup",
+      },
+      {
+        bin = "Rscript",
+        why = "liga R (template r/analise-estatistica)",
+        pkg = { apt = "r-base-core", dnf = "R-core", pacman = "r", zypper = "R-base" },
+        brew = "r",
+        winget = "RProject.R",
+      },
+      {
+        bin = "cargo",
+        why = "liga Rust (templates rust/ e servidor Rust)",
+        script = scripts.rust,
+        brew = "rustup",
+        winget = "Rustlang.Rustup",
+      },
+      {
+        bin = "zig",
+        why = "liga Zig (template zig/projeto-zig)",
+        script = scripts.zig,
+        brew = "zig",
+        winget = "zig.zig",
+      },
+      {
+        bin = "nasm",
+        why = "assembly x86-64 (templates asm/)",
+        pkg = "nasm",
+        brew = "nasm",
+        winget = "NASM.NASM",
       },
     },
   },

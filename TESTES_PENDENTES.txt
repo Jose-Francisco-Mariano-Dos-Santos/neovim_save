@@ -193,6 +193,76 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
+2026-10-05 (outros bancos de dados, banco por app e :Espaco)
+  [x] tests/servidores-prontos.sh, cada template × cada banco (compose up
+      --wait, /health 200, POST/GET no banco): 34 variantes, todas ok.
+      python-api, node-api-redis e spring-api: Postgres, MySQL, MongoDB,
+      Cassandra, Oracle, SQL Server. go-api: os mesmos menos Oracle.
+      rust-api e next: Postgres, MySQL, MongoDB. django: Postgres, MySQL,
+      Oracle. laravel: MySQL, Postgres.
+  [x] tests/vps.sh bancos (stack de ponta a ponta no servidor de teste,
+      pelo caminho do <leader>kw, com o python-api): Postgres, MySQL,
+      Cassandra, SQL Server e Oracle sobem, criam o banco próprio da app,
+      a nota é lida de dentro do banco, aplicar de novo não quebra e
+      nenhuma porta fica exposta.
+  [x] TUI de verdade (pty): lista de bancos da stack (colunas alinhadas,
+      nada passa da janela), menu da stack, bancos da app no deploy,
+      pergunta do banco no template (tecla 2 = MySQL), DevCheck com os
+      clientes novos, conexão registrada no DBUI sem mostrar a senha, e
+      :Espaco (mede, alinha, d + Não não apaga).
+  [x] Instaladores do DevCheck para mongosh, sqlcmd e cqlsh num Ubuntu
+      24.04 limpo.
+  [x] Achados e corrigidos:
+      - este PC não tem AVX: MongoDB 5+ cai com "Illegal instruction". O
+        teste dos templates troca para mongo:4.4 e avisa; na stack, o
+        Aplicar confere o AVX do servidor e para explicando;
+      - healthcheck do Oracle com "grep 1" passava com o banco ainda
+        fechado (a mensagem de erro tem "1") → consulta devolve PRONTO;
+      - go-ora (driver Go sem cgo) recebe ORA-01017 do Oracle 26ai, até
+        com a versão mais nova e o usuário system → go-api sem Oracle;
+      - a imagem do Cassandra vem sem login → o comando liga a senha e o
+        healthcheck cria o usuário app e desliga cassandra/cassandra;
+      - a imagem do SQL Server não cria banco → o healthcheck cria.
+  [ ] Não testado aqui:
+      - MongoDB 8 de verdade (nem nos templates, nem na stack): falta AVX
+        neste PC. O código das apps passou contra o MongoDB 4.4;
+      - "Abrir um banco no editor" de ponta a ponta (túnel + senha lida
+        no servidor + consulta pelo <leader>D): só as partes (endereços,
+        lista, registro no DBUI). Os clientes não estão instalados aqui;
+      - escolha de bancos pelo assistente do <leader>kw contra um
+        servidor real (o teste de ponta a ponta monta o deploy direto);
+      - stack com dois bancos pesados ao mesmo tempo (RAM deste PC);
+      - servidor ARM (Oracle Cloud Ampere): a checagem de x86-64 do SQL
+        Server e as imagens arm64 dos outros bancos;
+      - :Espaco removendo de verdade (os testes conferem a pergunta e o
+        comando de cada remoção) e a medição no Windows (PowerShell);
+      - instalação de redis-cli/sqlplus e os IDs de winget/brew dos
+        clientes novos.
+  Suíte: tests/run.lua 530 ok, 0 falha(s).
+
+2026-10-05 (templates de IA, dados, simulação, Julia, R, Assembly, Rust e Zig)
+  [x] tests/linguagens.sh (container Ubuntu 24.04; Julia 1.13, Rust 1.99,
+      Zig 0.17, R 4.3, NASM 2.16, Python 3.12): os 19 templates criam,
+      rodam o programa e passam nos próprios testes. Os dois de Manim
+      gravam o vídeo; os quadros foram conferidos a olho.
+  [x] tests/servidores-prontos.sh: next-postgres, django-postgres,
+      rust-api-postgres e ia-api-modelo — compose up --wait, /health 200,
+      POST/GET no banco. No Next, a página com o formulário abre.
+  [x] TUI de verdade (pty): painel <leader>r num projeto Cargo, :DevCheck
+      com o grupo novo (nenhuma linha passa da janela) e <leader>rr num
+      projeto Python com Makefile (roda e o foco volta ao código).
+  [x] Achados e corrigidos: este Docker não tem BuildKit (Dockerfile do
+      Rust sem RUN --mount); Manim no Linux compila o pycairo (precisa do
+      Cairo de desenvolvimento → DevCheck e README); OrdinaryDiffEq passou
+      de 20 min compilando neste PC (template Julia usa RK4 próprio, sem
+      pacotes); AppTest do Streamlit resolve o caminho pelo arquivo de
+      teste.
+  [ ] Não testado aqui: <leader>rr com cargo/zig/julia/Rscript/nasm
+      instalados NESTE PC (só no container; aqui só os comandos montados,
+      em tests/codigo.lua); os instaladores do DevCheck para julia, rustup
+      e zig; qualquer um destes templates no macOS/Windows; PyTorch com
+      GPU; Manim com LaTeX.
+
 2026-10-04 (placas: <leader>E para Arduino e outras, multiplataforma)
   [x] Script bin/esp nos três sistemas com pio falso (tests/esp.lua no CI) e
       com o PlatformIO de verdade (workflow "placas"): Linux 30 ok, macOS

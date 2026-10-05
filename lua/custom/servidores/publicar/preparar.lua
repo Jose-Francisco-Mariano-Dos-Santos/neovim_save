@@ -433,7 +433,7 @@ function M.prepare(server)
         }
       end
       steps[#steps + 1] = {
-        "   Stack de containers (Postgres, Redis, proxy/HTTPS)",
+        "   Stack de containers (bancos de dados, proxy/HTTPS)",
         function()
           require("custom.servidores.publicar.stack").stack_menu(srv)
         end,

@@ -1,0 +1,216 @@
+# Limpeza e validação de dados (ETL) com pandas: CSV bagunçado → Parquet limpo + relatório
+#   make run (ou <leader>rr) · make test
+# Cada linha recusada vai para um CSV com o motivo; nada some em silêncio.
+# @no-header
+{{_ask:Projeto_}}(
+  dados(
+    bruto(
+      pedidos.csv: <<<EOF
+id;cliente;email;data;valor;estado
+1;Ana Souza;ana@exemplo.com;2026-01-05;120,50;SP
+2;  bruno lima ;BRUNO@EXEMPLO.COM;05/01/2026;89,90;rj
+3;Carla Dias;carla@exemplo.com;2026-01-07;1.250,00;MG
+3;Carla Dias;carla@exemplo.com;2026-01-07;1.250,00;MG
+4;Davi Rocha;davi-sem-arroba;2026-01-08;45,00;SP
+5;Elisa Nunes;elisa@exemplo.com;2026-13-40;300,00;PR
+6;Fabio Melo;fabio@exemplo.com;2026-01-10;-15,00;SP
+7;;gabi@exemplo.com;2026-01-11;60,00;BA
+8;Hugo Paz;hugo@exemplo.com;2026-01-12;abc;RS
+9;Iara Reis;iara@exemplo.com;2026-01-12;75,25;São Paulo
+10;João Vaz;joao@exemplo.com;2026-01-13;210,00;sc
+EOF
+    )
+  ),
+  limpar.py: <<<EOF
+"""Lê dados/bruto/pedidos.csv, limpa, valida e grava dados/limpo/: python limpar.py"""
+
+from pathlib import Path
+
+import pandas as pd
+
+BRUTO = Path("dados/bruto/pedidos.csv")
+LIMPO = Path("dados/limpo/pedidos.parquet")
+REJEITADOS = Path("dados/limpo/rejeitados.csv")
+
+ESTADOS = {
+    "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
+    "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+}  # fmt: skip
+
+
+def ler(caminho: Path = BRUTO) -> pd.DataFrame:
+    # tudo como texto: a conversão é feita depois, sob controle
+    return pd.read_csv(caminho, sep=";", dtype=str, keep_default_na=False)
+
+
+def numero_br(texto: pd.Series) -> pd.Series:
+    """'1.250,00' → 1250.0; o que não for número vira NaN."""
+    sem_milhar = texto.str.strip().str.replace(".", "", regex=False).str.replace(",", ".", regex=False)
+    return pd.to_numeric(sem_milhar, errors="coerce")
+
+
+def data_iso_ou_br(texto: pd.Series) -> pd.Series:
+    """Aceita 2026-01-05 e 05/01/2026; data impossível vira NaT."""
+    texto = texto.str.strip()
+    iso = pd.to_datetime(texto, format="%Y-%m-%d", errors="coerce")
+    br = pd.to_datetime(texto, format="%d/%m/%Y", errors="coerce")
+    return iso.fillna(br)
+
+
+def normalizar(bruto: pd.DataFrame) -> pd.DataFrame:
+    """Padroniza formatos sem descartar nada."""
+    t = pd.DataFrame(index=bruto.index)
+    t["id"] = pd.to_numeric(bruto["id"], errors="coerce").astype("Int64")
+    t["cliente"] = bruto["cliente"].str.split().str.join(" ").str.title()
+    t["email"] = bruto["email"].str.strip().str.lower()
+    t["data"] = data_iso_ou_br(bruto["data"])
+    t["valor"] = numero_br(bruto["valor"])
+    t["estado"] = bruto["estado"].str.strip().str.upper()
+    return t
+
+
+# regra → (motivo, função que marca as linhas RUINS)
+REGRAS = {
+    "id_ausente": lambda t: t["id"].isna(),
+    "cliente_vazio": lambda t: t["cliente"].eq(""),
+    "email_invalido": lambda t: ~t["email"].str.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+"),
+    "data_invalida": lambda t: t["data"].isna(),
+    "valor_invalido": lambda t: t["valor"].isna() | (t["valor"] <= 0),
+    "estado_desconhecido": lambda t: ~t["estado"].isin(ESTADOS),
+}
+
+
+def validar(tabela: pd.DataFrame) -> pd.Series:
+    """Para cada linha, os motivos de recusa separados por vírgula ('' = linha boa)."""
+    motivos = pd.Series("", index=tabela.index)
+    for motivo, ruim in REGRAS.items():
+        motivos = motivos.where(~ruim(tabela), motivos + motivo + ",")
+    return motivos.str.rstrip(",")
+
+
+def limpar(bruto: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Devolve (linhas boas, linhas recusadas com o motivo, contagens)."""
+    sem_repetidas = bruto.drop_duplicates()
+    tabela = normalizar(sem_repetidas)
+    motivos = validar(tabela)
+    boas = tabela[motivos == ""].sort_values("id").reset_index(drop=True)
+    recusadas = sem_repetidas[motivos != ""].assign(motivo=motivos[motivos != ""])
+    contagens = {
+        "lidas": len(bruto),
+        "repetidas": len(bruto) - len(sem_repetidas),
+        "recusadas": len(recusadas),
+        "boas": len(boas),
+    }
+    return boas, recusadas, contagens
+
+
+if __name__ == "__main__":
+    boas, recusadas, contagens = limpar(ler())
+    LIMPO.parent.mkdir(parents=True, exist_ok=True)
+    boas.to_parquet(LIMPO, index=False)
+    recusadas.to_csv(REJEITADOS, index=False)
+
+    for nome, quantidade in contagens.items():
+        print(f"{nome:<10} {quantidade}")
+    print("\nmotivos de recusa:")
+    print(recusadas["motivo"].str.split(",").explode().value_counts().to_string())
+    print(f"\nlimpo: {LIMPO} · recusadas (com o motivo): {REJEITADOS}")
+    print(boas.to_string(index=False))
+EOF,
+  tests(
+    test_limpar.py: <<<EOF
+import pandas as pd
+
+from limpar import data_iso_ou_br, ler, limpar, numero_br
+
+
+def test_numero_brasileiro():
+    resultado = numero_br(pd.Series(["120,50", "1.250,00", " 7 ", "abc", ""]))
+    assert resultado.iloc[:3].tolist() == [120.5, 1250.0, 7.0]
+    assert resultado.iloc[3:].isna().all()
+
+
+def test_data_nos_dois_formatos():
+    datas = data_iso_ou_br(pd.Series(["2026-01-05", "05/01/2026", "2026-13-40", ""]))
+    assert datas.iloc[0] == datas.iloc[1] == pd.Timestamp("2026-01-05")
+    assert datas.iloc[2:].isna().all()
+
+
+def test_arquivo_de_exemplo():
+    boas, recusadas, contagens = limpar(ler())
+    assert contagens == {"lidas": 11, "repetidas": 1, "recusadas": 6, "boas": 4}
+    assert boas["id"].tolist() == [1, 2, 3, 10]
+    assert boas.loc[1, ["cliente", "email", "estado"]].tolist() == ["Bruno Lima", "bruno@exemplo.com", "RJ"]
+    assert boas["valor"].tolist() == [120.5, 89.9, 1250.0, 210.0]
+
+
+def test_cada_recusa_tem_motivo():
+    _, recusadas, _ = limpar(ler())
+    motivos = dict(zip(recusadas["id"], recusadas["motivo"]))
+    assert motivos == {
+        "4": "email_invalido",
+        "5": "data_invalida",
+        "6": "valor_invalido",
+        "7": "cliente_vazio",
+        "8": "valor_invalido",
+        "9": "estado_desconhecido",
+    }
+
+
+def test_nenhuma_linha_some():
+    _, _, c = limpar(ler())
+    assert c["lidas"] == c["repetidas"] + c["recusadas"] + c["boas"]
+EOF
+  ),
+  conftest.py: <<<EOF
+# vazio de propósito: faz o pytest achar o módulo da raiz (limpar)
+EOF,
+  requirements.txt: <<<EOF
+pandas==3.0.6
+pyarrow==25.0.1
+pytest==9.1.1
+EOF,
+  Makefile: <<<EOF
+PY := .venv/bin/python
+
+run: .venv
+	$(PY) limpar.py
+
+test: .venv
+	$(PY) -m pytest -q
+
+.venv: requirements.txt
+	python3 -m venv .venv
+	$(PY) -m pip install -q -r requirements.txt
+	@touch .venv
+
+clean:
+	rm -rf .venv dados/limpo .pytest_cache __pycache__ tests/__pycache__
+
+.PHONY: run test clean
+EOF,
+  .gitignore: <<<EOF
+.venv/
+__pycache__/
+.pytest_cache/
+dados/limpo/
+EOF,
+  README.md: <<<EOF
+# {{_ask:Projeto_}}
+
+Limpeza e validação de dados com pandas.
+
+- Rodar: `make run` (no Neovim: `<leader>rr`) → `dados/limpo/pedidos.parquet` e `dados/limpo/rejeitados.csv`
+- Testar: `make test`
+
+Etapas em `limpar.py`:
+1. `ler`: tudo entra como texto, sem conversão automática.
+2. `normalizar`: padroniza nomes, e-mails, datas (ISO ou dia/mês/ano), números com vírgula e siglas.
+3. `validar`: aplica as `REGRAS`; cada linha ruim recebe o motivo.
+4. `limpar`: separa as boas das recusadas e conta. A soma sempre fecha com o total lido.
+
+Para os seus dados: troque `dados/bruto/pedidos.csv`, as colunas em `normalizar` e as `REGRAS`.
+Regra nova = uma linha em `REGRAS` e um caso no teste.
+EOF,
+  ?bin:python3
+)
