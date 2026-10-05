@@ -15,21 +15,50 @@ local M = {}
 local uv = vim.uv
 local notify = require("custom.base.ui").notifier("Aprender", { id = "custom_aprender" })
 
---- Área de trabalho do sistema (Linux: xdg-user-dir, que vem traduzido; macOS/Windows: ~/Desktop)
+--- Primeira pasta de Área de trabalho que existe: no perfil, depois nas pastas do OneDrive
+--- (no Windows a Área de Trabalho costuma ser movida para lá, e ~/Desktop deixa de existir)
+function M.desktop_in(home, roots)
+  local all = { home }
+  vim.list_extend(all, roots or {})
+  for _, root in ipairs(all) do
+    for _, name in ipairs({ "Área de trabalho", "Área de Trabalho", "Desktop" }) do
+      if uv.fs_stat(root .. "/" .. name) then
+        return root .. "/" .. name
+      end
+    end
+  end
+end
+
+-- o que o próprio sistema diz (Linux: vem traduzido; Windows: segue o OneDrive)
+local function desktop_asked()
+  local cmd
+  if vim.fn.has("win32") == 1 then
+    cmd = { "powershell", "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')" }
+  elseif vim.fn.executable("xdg-user-dir") == 1 then
+    cmd = { "xdg-user-dir", "DESKTOP" }
+  end
+  if not cmd or vim.fn.executable(cmd[1]) == 0 then
+    return nil
+  end
+  local out = vim.trim(vim.fn.system(cmd))
+  if vim.v.shell_error == 0 and out ~= "" and uv.fs_stat(out) then
+    return vim.fs.normalize(out)
+  end
+end
+
+--- Área de trabalho do sistema. Pergunta ao sistema uma vez só (no Windows é um PowerShell, lento).
 function M.desktop()
-  if vim.fn.executable("xdg-user-dir") == 1 then
-    local dir = vim.trim(vim.fn.system({ "xdg-user-dir", "DESKTOP" }))
-    if vim.v.shell_error == 0 and dir ~= "" and uv.fs_stat(dir) then
-      return dir
+  if not M._desktop then
+    local home = vim.fs.normalize(uv.os_homedir() or vim.fn.expand("~"))
+    local roots = {}
+    for _, var in ipairs({ "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }) do
+      if (vim.env[var] or "") ~= "" then
+        roots[#roots + 1] = vim.fs.normalize(vim.env[var])
+      end
     end
+    M._desktop = desktop_asked() or M.desktop_in(home, roots) or (home .. "/Desktop")
   end
-  local home = vim.fs.normalize(vim.uv.os_homedir() or vim.fn.expand("~"))
-  for _, name in ipairs({ "Área de trabalho", "Desktop" }) do
-    if uv.fs_stat(home .. "/" .. name) then
-      return home .. "/" .. name
-    end
-  end
-  return home .. "/Desktop"
+  return M._desktop
 end
 
 function M.base()
@@ -297,6 +326,15 @@ function M.first_prompt(dir)
   return "Vamos começar o curso. Siga o CLAUDE.md: comece pelo diagnóstico."
 end
 
+--- Aba em que o curso desta pasta já está aberto (marcada em M.start)
+function M.tab_of(dir)
+  for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+    if vim.t[tab].aprender_dir == dir then
+      return tab
+    end
+  end
+end
+
 --- Abre o curso: aba própria, aula em cima, Claude embaixo.
 --- `dir` = pasta de um curso já começado (retomar não depende do título do CLAUDE.md).
 function M.start(name, dir)
@@ -313,21 +351,36 @@ function M.start(name, dir)
   if not ok_term then
     return notify("O plugin claudecode.nvim não carregou (extra ai.claudecode)", vim.log.levels.ERROR)
   end
+  local target = dir or (M.base() .. "/" .. M.slug(name))
+  local tab = M.tab_of(target) -- o curso já tem aba: volta para ela em vez de abrir outra
+  local active = term.get_active_terminal_bufnr()
+  local term_opts = { cwd = target, split_side = "right", snacks_win_opts = { position = "bottom", height = 0.4 } }
+  if tab and active and M.session and M.session.buf == active and M.session.dir == target then
+    vim.api.nvim_set_current_tabpage(tab)
+    term.open(term_opts) -- a conversa do curso continua a mesma; só mostra e foca
+    return notify("O curso de " .. M.title(target) .. " já estava aberto: voltei para a aba dele")
+  end
   local function open()
     dir = assert(M.prepare(name, nil, dir)) -- só aqui: recusar a pergunta abaixo não deixa pasta criada
     offer_rules(dir)
-    vim.cmd("tabnew")
-    vim.cmd("tcd " .. vim.fn.fnameescape(dir)) -- pickers e explorer desta aba ficam na pasta do curso
-    vim.cmd("edit " .. vim.fn.fnameescape(M.current_file(dir)))
-    term.open({
-      cwd = dir,
-      split_side = "right",
-      snacks_win_opts = { position = "bottom", height = 0.4 },
-    }, require("custom.base.os").quote(M.first_prompt(dir)))
+    if tab and vim.api.nvim_tabpage_is_valid(tab) then
+      vim.api.nvim_set_current_tabpage(tab) -- a aba ficou sem o professor (outra conversa o fechou)
+    else
+      vim.cmd("tabnew")
+      vim.cmd("tcd " .. vim.fn.fnameescape(dir)) -- pickers e explorer desta aba ficam na pasta do curso
+      vim.cmd("edit " .. vim.fn.fnameescape(M.current_file(dir)))
+      vim.t.aprender_dir = dir
+    end
+    term.open(term_opts, require("custom.base.os").quote(M.first_prompt(dir)))
+    local function remember()
+      M.session = { dir = dir, buf = term.get_active_terminal_bufnr() }
+    end
+    remember()
+    vim.schedule(remember) -- o provedor do terminal pode criar o buffer só no próximo ciclo
     notify("Curso de " .. M.title(dir) .. " · " .. vim.fn.fnamemodify(dir, ":~"))
   end
   -- só existe um terminal do Claude por vez: outra conversa aberta fecha antes (com confirmação)
-  if term.get_active_terminal_bufnr() then
+  if active then
     if vim.fn.confirm("Já há uma conversa com o Claude aberta. Fechar para abrir o curso?", "&Sim\n&Não", 2) ~= 1 then
       return
     end

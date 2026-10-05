@@ -372,6 +372,24 @@ do
   vim.fn.writefile({ "# Professor de Go", "regras de uma versão antiga" }, d3 .. "/CLAUDE.md")
   ok(A.rules_state(d3) == "editado", "curso antigo sem registro das regras: pergunta com o padrão em manter")
   A.protocol = antigas
+
+  -- Área de trabalho movida para o OneDrive (Windows): ~/Desktop não existe, a do OneDrive sim
+  local casa, nuvem = H.tmp .. "/perfil", H.tmp .. "/perfil/OneDrive"
+  vim.fn.mkdir(nuvem .. "/Desktop", "p")
+  ok(A.desktop_in(casa, { nuvem }) == nuvem .. "/Desktop", "área de trabalho no OneDrive é achada", A.desktop_in(casa, { nuvem }))
+  ok(A.desktop_in(casa, {}) == nil, "sem OneDrive e sem ~/Desktop: nenhuma (cai no padrão)")
+  vim.fn.mkdir(casa .. "/Desktop", "p")
+  ok(A.desktop_in(casa, { nuvem }) == casa .. "/Desktop", "a do perfil, quando existe, vem primeiro")
+  ok(A.desktop() == A.desktop() and uv.fs_stat(vim.fs.dirname(A.desktop())), "pergunta ao sistema uma vez e guarda", A.desktop())
+
+  -- curso que já tem aba: acha a aba em vez de abrir outra
+  vim.cmd("tabnew")
+  vim.t.aprender_dir = d3
+  local aba = vim.api.nvim_get_current_tabpage()
+  vim.cmd("tabfirst")
+  ok(A.tab_of(d3) == aba and A.tab_of(d2) == nil, "acha a aba do curso aberto (e só a dele)")
+  vim.cmd("tabonly")
+  ok(A.tab_of(d3) == nil, "aba fechada: o curso volta a abrir numa aba nova")
 end
 
 section("Windows e macOS simulados (rodam em qualquer sistema)")

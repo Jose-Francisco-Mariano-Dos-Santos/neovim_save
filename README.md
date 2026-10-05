@@ -607,7 +607,7 @@ Arquivo: `lua/custom/codigo/aprender.lua`. Um **curso completo** com o Claude co
 - **O professor não faz os exercícios por você:** dá dicas em níveis e corrige quando você pede (`corrigir 3`). Os exemplos rodam com o painel do projeto (`<leader>r`).
 - **Dá para parar e voltar dias depois:** tudo fica em arquivos, e a sessão seguinte lê o `PROGRESSO.md` e continua de onde parou.
 
-Cada assunto fica em `<Área de trabalho>/aprender/<assunto>/` (no macOS e no Windows, `~/Desktop/aprender/`):
+Cada assunto fica em `<Área de trabalho>/aprender/<assunto>/` (no macOS, `~/Desktop/aprender/`; no Windows, a Área de Trabalho que o sistema informa, inclusive quando ela foi movida para o OneDrive):
 
 | Arquivo | Para quê |
 |---|---|
@@ -617,7 +617,7 @@ Cada assunto fica em `<Área de trabalho>/aprender/<assunto>/` (no macOS e no Wi
 | `exercicios/NN-tema/` | exemplos e exercícios de cada aula, e a correção (`CORRECAO.md`) |
 | `.claude/settings.json` | deixa o professor escrever aulas **só nesta pasta** sem pedir licença; comandos (compilar, rodar) continuam pedindo |
 
-Na conversa você pode digitar: `próxima aula`, `corrigir N`, `explica de novo X`, `mais exercícios`, `prova do módulo`, `onde parei?`, `refazer o plano`. Só existe uma conversa com o Claude aberta por vez; se houver outra, ele pergunta antes de fechá-la (responder não também não cria a pasta do assunto novo).
+Na conversa você pode digitar: `próxima aula`, `corrigir N`, `explica de novo X`, `mais exercícios`, `prova do módulo`, `onde parei?`, `refazer o plano`. Só existe uma conversa com o Claude aberta por vez; se houver outra, ele pergunta antes de fechá-la (responder não também não cria a pasta do assunto novo). Pedir um curso que já está aberto volta para a aba dele em vez de abrir outra.
 
 O curso é achado pelo título, pelo nome da pasta ou pelo nome original (`:Aprender cpp` e `:Aprender C++` abrem o mesmo), então editar o título no `CLAUDE.md` não cria um curso duplicado. Um nome sem letra nem número (`...`) é recusado com um aviso.
 
