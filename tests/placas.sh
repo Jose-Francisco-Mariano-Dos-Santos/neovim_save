@@ -16,7 +16,7 @@ DISTROS="\
 apt ubuntu:24.04 apt-get update -qq && apt-get install -y -qq sudo ca-certificates >/dev/null
 dnf fedora:latest dnf install -y -q sudo shadow-utils util-linux >/dev/null
 pacman archlinux:latest pacman -Sy --noconfirm --needed sudo >/dev/null
-zypper opensuse/tumbleweed:latest zypper -n -q install sudo shadow >/dev/null"
+zypper opensuse/tumbleweed:latest zypper -n -q install sudo shadow system-group-hardware >/dev/null"
 
 FALHOU=""
 while read -r pm imagem preparo; do

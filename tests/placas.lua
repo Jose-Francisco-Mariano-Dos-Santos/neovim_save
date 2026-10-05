@@ -60,7 +60,9 @@ if vim.trim(script) ~= "" and #missing > 0 then
   local f = assert(io.open(file, "wb"))
   f:write(script)
   f:close()
-  local res = vim.system(IS_WIN and { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file } or { "bash", file }, { stdout = false, stderr = false }):wait()
+  local res = vim.system(IS_WIN and { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file } or { "bash", file }, { text = true }):wait()
+  io.stdout:write("---- saída da instalação (fim)\n" .. table.concat(vim.list_slice(vim.split((res.stdout or "") .. (res.stderr or ""), "\n"), -25), "\n") .. "\n----\n")
+  ok(not ((res.stdout or "") .. (res.stderr or "")):find("!! ", 1, true), "nenhum instalador avisou falha (!!)")
   ok(res.code == 0, "o script de instalação terminou sem erro", res.code)
 end
 -- 2) o que ele manda fazer à mão: roda o comando escrito na instrução

@@ -101,7 +101,12 @@ local scripts = {
 for b in pio platformio; do ln -sf "$HOME/.local/platformio/bin/$b" "$B/$b"; done]],
   esp = ('ln -sf "%s/bin/esp" "$B/esp"'):format(M.config_dir),
   -- a porta serial (/dev/ttyUSB0) é do grupo dialout (uucp no Arch)
-  serial = [[g=$(getent group dialout >/dev/null && echo dialout || echo uucp)
+  serial = [[g=""; for n in dialout uucp; do getent group "$n" >/dev/null && { g=$n; break; }; done
+if [ -z "$g" ]; then
+  echo "!! este sistema não tem o grupo dialout nem uucp (no openSUSE: sudo zypper install system-group-hardware)"
+  echo "   com a placa ligada, veja de que grupo é a porta: ls -l /dev/ttyUSB0"
+  exit 1
+fi
 sudo usermod -aG "$g" "$USER"
 echo ">> Entrou no grupo $g: saia da sessão e entre de novo para valer"]],
   lazygit = [[v=$(latest jesseduffield/lazygit)

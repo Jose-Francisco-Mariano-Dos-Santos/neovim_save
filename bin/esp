@@ -102,10 +102,12 @@ raiz_ou_erro() {
 
 # plataforma da placa $1: pela lista acima ou, fora dela, perguntando ao pio
 plataforma_de() {
-  local placa="$1" achou
+  local placa="$1" achou=""
   [[ "$placa" =~ ^[A-Za-z0-9_-]+$ ]] || erro "placa “${placa}” inválida. Veja os nomes com: esp placas"
-  achou="$(awk -v id="$placa" '$2 == id { print $1; exit }' <<<"$PLACAS")"
-  [[ -n "$achou" ]] && { echo "$achou"; return 0; }
+  local plat id resto
+  while read -r plat id resto; do
+    [[ "$id" == "$placa" ]] && { echo "$plat"; return 0; }
+  done <<<"$PLACAS"
   precisa_pio
   python_ou_erro
   # o python só responde em ASCII ("ok plataforma" / "sem" / "semarduino a,b"): as mensagens ficam aqui
@@ -432,7 +434,10 @@ cmd_placas() {
     return
   fi
   info "placas mais usadas (todas: esp placas <filtro>, ex.: esp placas stm32)"
-  awk '{ id = $2; plat = $1; $1 = $2 = ""; sub(/^ +/, ""); printf "  %-22s %-14s %s\n", id, plat, $0 }' <<<"$PLACAS"
+  local plat id nome
+  while read -r plat id nome; do
+    printf '  %-22s %-14s %s\n' "$id" "$plat" "$nome"
+  done <<<"$PLACAS"
 }
 
 # separa -e <ambiente> e --porta <porta> do resto: AMB, PORTA, RESTO
@@ -545,9 +550,14 @@ case "$sub" in
   atualizar | update) no_projeto; pio pkg update ;;
   portas | p) cmd_portas "$@" ;;
   placas) cmd_placas "$@" ;;
-  placas-conhecidas) awk '{ print $1, $2 }' <<<"$PLACAS" ;;
+  placas-conhecidas) while read -r plat id _; do echo "$plat $id"; done <<<"$PLACAS" ;;
   clangd) precisa_pio; dir="$(raiz_ou_erro)"; gerar_clangd "$dir" ;;
   raiz) raiz_ou_erro ;;
-  ajuda | -h | --help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0" ;;
+  ajuda | -h | --help)
+    # o cabeçalho deste arquivo (sem awk/sed: um openSUSE mínimo não tem awk)
+    { read -r _
+      while IFS= read -r linha && [[ "$linha" == "#"* ]]; do
+        linha="${linha#\#}"; echo "${linha# }"
+      done; } <"$0" ;;
   *) erro "comando “${sub}” desconhecido. Veja: esp ajuda" ;;
 esac

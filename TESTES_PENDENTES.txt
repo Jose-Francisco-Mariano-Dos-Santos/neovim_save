@@ -166,9 +166,47 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
             atalho) com o passo a passo.
 
 
+--------------------------------------------------------------------------------
+ 11. Placas: ESP32, Arduino… (<leader>E)                             [~]
+--------------------------------------------------------------------------------
+  O quê   : bin/esp (script) + codigo/esp.lua + grupo "Placas" do DevCheck.
+  Feito   : PlatformIO de verdade nos três sistemas (workflow "placas":
+            Uno e ESP32 criados e compilados, biblioteca, importar .ino,
+            renomear) e DevCheck instalando de verdade em apt, dnf, pacman
+            e zypper (bash tests/placas.sh), Homebrew e pip do Windows.
+  Como    : bash tests/placas.sh [apt|dnf|pacman|zypper]
+            bash tests/placas-real.sh uno|completo      (neste PC)
+            CI: o workflow "placas" só roda à mão (aba Actions) ou quando
+            tests/placas.lua, tests/placas-real.sh ou o próprio .yml mudam.
+  Falta   : [ ] gravar (upload), monitor, fs (uploadfs) e apagar numa placa
+                de verdade, em qualquer sistema;
+            [ ] porta do projeto (<leader>Eo) com duas placas ligadas;
+            [ ] portas COM no Windows e /dev/cu.* no macOS com placa ligada;
+            [ ] o grupo dialout valendo depois de sair e entrar na sessão;
+            [ ] winget instalando o Git (a máquina Windows do CI não tem
+                winget; lá o Git já vem instalado).
+  QUEM    : uma placa (ESP32 ou Arduino) e cabo USB de dados. Para fs:
+            ESP32/ESP8266/Pico. O teste de apagar limpa a flash da placa.
+
+
 ================================================================================
  REGISTRO (mais recente em cima)
 ================================================================================
+
+2026-10-04 (placas: <leader>E para Arduino e outras, multiplataforma)
+  [x] Script bin/esp nos três sistemas com pio falso (tests/esp.lua no CI) e
+      com o PlatformIO de verdade (workflow "placas"): Linux 30 ok, macOS
+      30 ok, Windows 30 ok (Uno + ESP32 compilados).
+  [x] DevCheck das placas instalando de verdade: Ubuntu, Fedora, Arch,
+      openSUSE (containers), macOS (brew) e Windows (pip).
+  Bugs que só apareceram nesses testes (corrigidos):
+      - macOS (bash 3.2): "$nome”" lia a aspa como parte do nome da
+        variável → usar ${nome}; e sed -i é diferente → função trocar.
+      - Windows: script bash não é executável → roda pelo bash do Git
+        (esp.lua M.cmd), nunca o bash.exe do WSL.
+      - openSUSE mínimo não tem awk → o script não usa mais awk.
+      - cd "$(raiz_ou_erro)" não parava o script fora de um projeto.
+      - sem grupo dialout/uucp o instalador falhava calado → agora explica.
 
 2026-09-27 (templates, servidores prontos e snippets)
   Ponto de retorno: tag antes-templates-2026-09-27.
