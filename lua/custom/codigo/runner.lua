@@ -88,6 +88,7 @@ end
 ---@field args? string argumentos do programa
 ---@field input? string arquivo que vira a entrada (stdin) do programa
 ---@field main? string classe principal escolhida (Maven)
+---@field profile? string perfil de compilação do arquivo C/C++ avulso (M.profiles)
 
 local settings_file = vim.fn.stdpath("state") .. "/projetos.json"
 local settings ---@type table<string, RunnerSettings>
@@ -573,6 +574,38 @@ M.sanitize_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=address
 -- ThreadSanitizer (condições de corrida entre threads); não combina com ASan
 M.thread_flags = { "-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=thread" }
 
+--- Perfis de compilação do arquivo C/C++ avulso (painel <leader>r, tecla P). O
+--- escolhido fica em projetos.json (chave = o arquivo) e vale para f, i e A.
+--- "analise" deixa o binário fácil de ler no painel de engenharia reversa (<leader>B):
+--- sem otimização, com frame pointer, sem canário; no Linux também endereços fixos
+--- (sem PIE) e ligação tardia (-z lazy), que é o que o ltrace consegue enxergar.
+---@type {id:string, name:string, desc:string, flags:string[]}[]
+M.profiles = {
+  { id = "padrao", name = "Padrão", desc = "Padrão (-g)", flags = { "-g" } },
+  { id = "release", name = "Release", desc = "Release (-O2)", flags = { "-O2" } },
+  { id = "pequeno", name = "Pequeno", desc = "Pequeno (-Os, sem símbolos)", flags = { "-Os", "-s" } },
+  {
+    id = "analise",
+    name = "Análise",
+    desc = "Análise (-O0, sem PIE nem canário)",
+    flags = vim.list_extend(
+      { "-g", "-O0", "-fno-omit-frame-pointer", "-fno-stack-protector" },
+      O.is_linux and { "-no-pie", "-Wl,-z,lazy" } or {}
+    ),
+  },
+}
+
+--- perfil do arquivo (sem escolha = o primeiro, que compila como sempre compilou)
+function M.profile(file)
+  local id = file and file ~= "" and M.settings(file).profile
+  for _, p in ipairs(M.profiles) do
+    if p.id == id then
+      return p
+    end
+  end
+  return M.profiles[1]
+end
+
 --- `launcher` (opcional) vai antes do executável, ex: "setarch x86_64 -R"
 local function compile_cmd(ft, f, flags, launcher)
   local parts = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags)
@@ -1021,7 +1054,7 @@ function M.run_file(from_action)
   end
   local function single()
     local extra = vim.trim(M.apply_io("", s))
-    compile_and_run(ft, file, { "-g" }, { redo = M.run_file, extra = extra ~= "" and extra or nil })
+    compile_and_run(ft, file, M.profile(file).flags, { redo = M.run_file, extra = extra ~= "" and extra or nil })
   end
   local cm_root = not from_action and require("custom.codigo.cmake").root()
   if not cm_root then
@@ -1073,7 +1106,12 @@ function M.run_file_input()
   end
   local ft = vim.bo.filetype
   if M.compilers[ft] then
-    return compile_and_run(ft, file, { "-g" }, { extra = "< " .. vim.fn.shellescape(input), redo = M.run_file_input })
+    return compile_and_run(
+      ft,
+      file,
+      M.profile(file).flags,
+      { extra = "< " .. vim.fn.shellescape(input), redo = M.run_file_input }
+    )
   end
   M.exec(cmd .. " < " .. vim.fn.shellescape(input), cwd)
 end
@@ -1148,7 +1186,10 @@ function M.debug_file()
   end
   vim.fn.mkdir(tmpbin, "p")
   local dir = vim.fs.dirname(file)
-  M.compile(M.compile_args(ft, file, { "-g", "-O0" }), dir, "Compilando para debug", function()
+  -- perfil Análise: o debugger vê o mesmo binário que o painel de engenharia reversa
+  local profile = M.profile(file)
+  local flags = profile.id == "analise" and profile.flags or { "-g", "-O0" }
+  M.compile(M.compile_args(ft, file, flags), dir, "Compilando para debug", function()
     local input = M.input_file(file, false)
     require("dap").run({
       type = "codelldb",
@@ -1159,6 +1200,41 @@ function M.debug_file()
       stopOnEntry = false,
       stdio = input and { input } or nil,
     })
+  end)
+end
+
+--- C/C++: o assembly que o compilador gera para o arquivo atual (sintaxe Intel em
+--- x86), com o perfil escolhido, aberto ao lado. Sem -g e sem tabelas de unwind:
+--- só as instruções, com o nome das variáveis nos comentários (-fverbose-asm).
+function M.show_asm()
+  local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
+  if not M.compilers[ft] or file == "" then
+    vim.notify("Ver assembly: só para arquivos C/C++ salvos", vim.log.levels.WARN, { title = "Runner" })
+    return
+  end
+  local ok_cmd, why = file_cmd()
+  if not ok_cmd then
+    return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
+  end
+  vim.fn.mkdir(tmpbin, "p")
+  local out = tmpbin .. "/" .. vim.fn.fnamemodify(file, ":t:r") .. ".s"
+  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-S", "-fverbose-asm", "-fno-asynchronous-unwind-tables" })
+  local machine = vim.uv.os_uname().machine
+  if machine:match("86") or machine == "AMD64" then -- x86_64, i686, AMD64 (Windows)
+    cmd[#cmd + 1] = "-masm=intel"
+  end
+  for _, flag in ipairs(M.profile(file).flags) do
+    if flag ~= "-g" and flag ~= "-s" and not flag:match("^%-Wl,") and flag ~= "-no-pie" then
+      cmd[#cmd + 1] = flag
+    end
+  end
+  vim.list_extend(cmd, { file, "-o", out })
+  M.compile(cmd, vim.fs.dirname(file), "Assembly de " .. vim.fs.basename(file), function()
+    vim.cmd("botright vsplit " .. vim.fn.fnameescape(out))
+    vim.cmd("silent! edit!") -- mesmo arquivo já aberto de antes: relê o novo
+    vim.bo.filetype = "asm"
+    vim.bo.readonly = true
+    vim.bo.modifiable = false
   end)
 end
 

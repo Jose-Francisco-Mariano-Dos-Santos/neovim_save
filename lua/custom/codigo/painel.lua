@@ -83,6 +83,7 @@ local function info(ctx)
     rows[#rows + 1] = { "Scripts", R.node_pm(ctx.root) .. " · " .. (#scripts > 0 and table.concat(scripts, ", ") or "(nenhum)") }
   elseif not ctx.project and R.compilers[ctx.ft] then
     rows[#rows + 1] = { "Compilador", table.concat(R.compilers[ctx.ft], " ") }
+    rows[#rows + 1] = { "Perfil", R.profile(ctx.file).desc }
   end
   if name ~= "cmake" then
     rows[#rows + 1] = { "Argumentos", (s.args and s.args ~= "") and s.args or "(nenhum)" }
@@ -133,6 +134,8 @@ function M.actions(ctx)
       { "x", "Sanitizers", function() R.run_file_sanitize() end },
       { "X", "ThreadSanitizer", function() R.run_file_sanitize(true) end },
       { "d", "Depurar arquivo", function() R.debug_file() end },
+      { "P", "Perfil de compilação…", M.set_profile },
+      { "A", "Ver assembly", function() R.show_asm() end },
     })
   else
     list[#list + 1] = { "f", "Só este arquivo", function() R.run_file() end }
@@ -240,6 +243,27 @@ function M.set_args(ctx)
   end)
 end
 
+--- Perfil de compilação do arquivo C/C++ avulso (R.profiles); vale para f, i e A
+function M.set_profile(ctx)
+  if ctx.file == "" then
+    return vim.notify("Salve o arquivo primeiro", vim.log.levels.WARN, { title = "Projeto" })
+  end
+  local s = R.settings(ctx.file)
+  local current = R.profile(ctx.file)
+  vim.ui.select(R.profiles, {
+    prompt = "Perfil de compilação de " .. vim.fs.basename(ctx.file),
+    format_item = function(p)
+      return (p == current and "● " or "  ") .. p.name .. "  " .. table.concat(p.flags, " ")
+    end,
+  }, function(p)
+    if p then
+      s.profile = p.id ~= R.profiles[1].id and p.id or nil
+      R.save_settings()
+      vim.notify("Perfil: " .. p.desc, vim.log.levels.INFO, { title = "Projeto" })
+    end
+  end)
+end
+
 --- Arquivos candidatos a entrada: *.in e *.txt da pasta do projeto/arquivo
 function M.input_candidates(dir)
   local list = {}
@@ -311,7 +335,8 @@ function M.open()
     footer = { "letra = ação" },
     keys = keys,
     render = function(set)
-      local lines, hl = M.lines(ctx, M.width)
+      -- terminal estreito: a janela encolhe (lista.lua) e o conteúdo acompanha
+      local lines, hl = M.lines(ctx, math.min(M.width, vim.o.columns - 4))
       set(lines, nil, hl)
     end,
   })

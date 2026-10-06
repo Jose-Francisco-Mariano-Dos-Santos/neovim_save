@@ -354,6 +354,8 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 | `i` | Executar com arquivo de entrada (veja abaixo) |
 | `x` / `X` | Executar com **sanitizers** (ASan + UBSan + STL) / **ThreadSanitizer** (C/C++) |
 | `d` | Depurar este arquivo (C/C++, com codelldb) |
+| `P` | **Perfil de compilação** do arquivo C/C++ avulso: Padrão (`-g`), Release (`-O2`), Pequeno (`-Os -s`) ou Análise (`-O0`, sem PIE nem canário, para estudar o binário no `<leader>B`). Fica salvo por arquivo e vale para `f`, `i` e `A` |
+| `A` | **Ver o assembly** que o compilador gera para o arquivo (sintaxe Intel em x86), aberto ao lado |
 | `s` | Tarefas do projeto (scripts npm, goals do Maven/Gradle, artisan, alvos do make, go…) |
 | `c` | Digitar um comando personalizado (roda na raiz do projeto) |
 | `l` | Repetir o último (C/C++, CMake, Maven, Gradle e Go recompilam antes) |
@@ -1603,6 +1605,7 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>rf` `ri` `rx` `rX` `rd` | só o arquivo · com entrada · sanitizers · TSan · depurar |
 | `<leader>rs` `rc` `rl` | tarefas · comando livre · repetir |
 | `<leader>ra` `rI` `re` `rm` | argumentos · arquivo de entrada · erros · classe (Maven) — `<leader>r` sozinho mostra o painel |
+| `<leader>rP` `rA` | C/C++ avulso: perfil de compilação · ver o assembly gerado |
 | **Engenharia reversa** | |
 | `<leader>B` + `i` `d` `D` `c` `s` `x` | resumo e proteções · desmontar função · desmontar tudo · descompilar · strings · hex |
 | `<leader>B` + `y` `S` `b` `p` `o` | símbolos · seções · bibliotecas · patchelf · trocar o arquivo |

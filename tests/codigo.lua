@@ -611,3 +611,90 @@ do
     H.ok(cmd and cmd:sub(1, #prog) == prog and cmd:find("meu arquivo.x", 1, true), "arquivo sozinho: " .. ft, cmd)
   end
 end
+
+section("Perfis de compilação e assembly (painel <leader>r: P e A)")
+do
+  local R = require("custom.codigo.runner")
+  local P = require("custom.codigo.painel")
+  local dir = tmp .. "/perfis"
+  vim.fn.mkdir(dir, "p")
+  local file = dir .. "/p.c"
+  vim.fn.writefile({ "int dobro(int valor) { return valor * 2; }", "int main(void) { return dobro(21) - 42; }" }, file)
+  ok(R.profile(file).id == "padrao" and vim.deep_equal(R.profile(file).flags, { "-g" }), "sem escolha: compila como sempre compilou (-g)")
+  ok(R.profile("").id == "padrao", "buffer sem nome: perfil padrão")
+  local saved_file_settings = R.save_settings
+  R.save_settings = function() end -- o projetos.json real não é gravado pelos testes
+  vim.cmd.edit(vim.fn.fnameescape(file))
+  vim.bo.filetype = "c"
+  local ctx = P.context()
+  local keys = vim.tbl_map(function(a)
+    return a[1]
+  end, P.actions(ctx))
+  ok(vim.tbl_contains(keys, "P") and vim.tbl_contains(keys, "A"), "C avulso: letras P (perfil) e A (assembly) no painel", table.concat(keys, " "))
+  local seen = {}
+  for _, k in ipairs(keys) do
+    ok(not seen[k], "letra " .. k .. " não se repete no painel")
+    seen[k] = true
+  end
+  local r = H.user({ "Análise" }, function()
+    P.set_profile(ctx)
+  end)
+  ok(R.profile(file).id == "analise" and r.said("Análise"), "escolher o perfil Análise fica guardado para o arquivo", r.all())
+  ok(vim.tbl_contains(R.profile(file).flags, "-fno-stack-protector") and (not O.is_linux or vim.tbl_contains(R.profile(file).flags, "-no-pie")), "Análise: sem canário (e sem PIE no Linux)")
+  for _, p in ipairs(R.profiles) do
+    R.settings(file).profile = p.id
+    local lines = P.lines(P.context())
+    local worst, has = 0, false
+    for _, l in ipairs(lines) do
+      worst = math.max(worst, vim.fn.strdisplaywidth(l))
+      has = has or (l:find("Perfil", 1, true) and l:find(p.name, 1, true)) ~= nil
+    end
+    ok(has and worst <= P.width - 2, "painel mostra o perfil " .. p.name .. " e cabe na caixa", worst)
+  end
+  -- o perfil vale para executar o arquivo e para o debug (sem compilador o runner avisa e para antes)
+  local saved_compile, called = R.compile, nil
+  if vim.fn.executable("gcc") == 1 then
+  R.compile = function(cmd)
+    called = cmd
+  end
+  R.settings(file).profile = "release"
+  R.run_file(true)
+  ok(called and vim.tbl_contains(called, "-O2") and not vim.tbl_contains(called, "-g"), "executar o arquivo usa o perfil (Release: -O2)", vim.inspect(called))
+  R.settings(file).profile = "analise"
+  R.debug_file()
+  ok(called and vim.tbl_contains(called, "-fno-omit-frame-pointer") and vim.tbl_contains(called, "-O0"), "depurar com o perfil Análise usa as flags dele", vim.inspect(called))
+  R.settings(file).profile = nil
+  R.debug_file()
+  ok(called and vim.tbl_contains(called, "-O0") and not vim.tbl_contains(called, "-fno-stack-protector"), "depurar sem perfil: -g -O0 como antes", vim.inspect(called))
+  called = nil
+  R.settings(file).profile = "pequeno"
+  R.show_asm()
+  ok(
+    called and vim.tbl_contains(called, "-S") and vim.tbl_contains(called, "-Os") and not vim.tbl_contains(called, "-s") and called[#called]:match("p%.s$"),
+    "ver assembly: -S com a otimização do perfil, sem as flags de link",
+    vim.inspect(called)
+  )
+  end
+  R.compile = saved_compile
+  vim.cmd.enew()
+  r = H.user({}, function()
+    R.show_asm()
+  end)
+  ok(r.said("só para arquivos C/C++"), "ver assembly fora de C/C++ explica", r.all())
+  if vim.fn.executable("gcc") == 1 and not O.is_win then
+    vim.cmd.edit(vim.fn.fnameescape(file))
+    vim.bo.filetype = "c"
+    R.settings(file).profile = "release"
+    R.show_asm()
+    wait(function()
+      return vim.api.nvim_buf_get_name(0):match("p%.s$") ~= nil
+    end, 30000)
+    local asm = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    ok(asm:find("dobro:", 1, true) and asm:find("main:", 1, true) and vim.bo.readonly, "o assembly do gcc abre ao lado, só leitura", #asm)
+    ok(not O.is_linux or not asm:find(".cfi_", 1, true), "sem as diretivas de unwind (.cfi)", #asm)
+    ok(not uv.os_uname().machine:match("86") or not asm:find("%eax", 1, true), "sintaxe Intel em x86")
+  end
+  R.settings(file).profile = nil
+  R.save_settings = saved_file_settings
+  vim.cmd("silent! %bwipeout!")
+end
