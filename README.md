@@ -405,6 +405,43 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 
 **Snippets de programação competitiva:** `cpmain`, `fastio`, `cpvec`, `cpbfs`, `cpdfs`, `cpgraph`, `forr` ([seção 15](#15-snippets)).
 
+### 7.0 Engenharia reversa — `<leader>B` / `:Reverso [arquivo]`
+Arquivos: `lua/custom/reverso/` (um por funcionalidade; o índice está no `init.lua`).
+
+`<leader>B` abre um painel como o do `<leader>r`: mostra o arquivo em análise (tipo descoberto pelos primeiros bytes, tamanho, saída do `file` e as proteções) e uma letra para cada ação. O alvo é o arquivo aberto, se for um binário; com um `.c`/`.cpp` aberto, é o programa que o `<leader>r` compilou dele; senão o painel pergunta. `o` troca o arquivo.
+
+| Letra | Programa **parado** (nada aqui executa o arquivo) |
+|---|---|
+| `i` | Resumo: tipo, sha256 e cada proteção explicada (PIE, NX, RELRO, canário, fortify, símbolos) |
+| `d` / `D` | Desmontar uma função (escolhe na lista, `main` primeiro) / o programa inteiro (`objdump`, sintaxe Intel) |
+| `c` | Descompilar (tabela abaixo) |
+| `s` | Strings: textos dentro do arquivo, com o offset |
+| `y` `S` `b` | Símbolos (`nm`) · seções (`readelf`) · bibliotecas pedidas (lidas do arquivo; o `ldd` não é usado porque executa o carregador) |
+| `x` | Editor hexadecimal (`xxd`): edite os bytes e salve com `:w`. Pergunta antes e guarda o original em `<arquivo>.bak` (o `.bak` nunca é trocado depois). Arquivo grande: pede o trecho |
+| `p` | `patchelf`: ver ou trocar o interpretador (`ld.so`) e o rpath de um ELF, também com `.bak` |
+
+| Letra | Programa **rodando** (Linux) |
+|---|---|
+| `g` `t` `l` | Iniciar o programa no `gdb` (sintaxe Intel; com o GEF, se instalado) · com `strace` · com `ltrace`. O registro do strace/ltrace abre ao lado quando o programa termina |
+| `P` | Escolher um processo seu e: anexar o `gdb`, anexar o debugger do Neovim (breakpoints no fonte), `strace`, `ltrace`, ver memória/bibliotecas/arquivos abertos (`/proc`), copiar uma região da memória para o editor hex, core dump (`gcore`), variáveis de ambiente |
+
+**Descompiladores** (o painel oferece os que servem para o tipo do arquivo e estão instalados):
+
+| Tipo | Opções |
+|---|---|
+| Código de máquina (ELF, PE, Mach-O) | **radare2**: uma função por vez, na hora (usa o r2ghidra se você tiver). **Ghidra**: o programa inteiro em C, bem mais legível; leva de dezenas de segundos a minutos e o resultado fica guardado enquanto o arquivo não mudar |
+| Java `.class` / `.jar` | **CFR** (fonte Java) · `javap` (bytecode, já vem com o JDK) |
+| Python `.pyc` | `pycdc`, se estiver no PATH · `dis` (bytecode; só com a mesma versão do Python que gerou) |
+| Android `.apk` / `.dex` | **jadx** |
+| WebAssembly | `wasm-decompile` / `wasm2wat` (wabt) |
+
+**Cuidados que o painel toma:**
+- Iniciar um programa (`g`, `t`, `l`) **executa** o arquivo. Se ele não saiu do `<leader>r` desta config, o painel pergunta antes, com "Não" na frente: binário de origem duvidosa se roda num container.
+- Anexar a um processo que o Neovim não iniciou é barrado pelo kernel no Ubuntu/Mint (`ptrace_scope=1`). O painel explica e deixa escolher: `sudo` só naquele comando, ou liberar até reiniciar (o comando aparece numa prévia antes de rodar). Nada no sistema muda sozinho.
+- O `ltrace` só enxerga programa com ligação tardia: compile com `-no-pie -Wl,-z,lazy`.
+
+**Dependências:** grupo "Engenharia reversa" do `:DevCheck`. Ghidra (~1 GB, precisa do JDK 21), jadx, wabt e Frida são **opcionais** (○): não entram no "instalar o que falta"; veja a [seção 21](#21-devcheck-dependências-fora-do-neovim).
+
 ### 7.1 Placas: ESP32, Arduino… (PlatformIO) — `<leader>E`
 Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o script `bin/esp` desta config (a lógica; `~/.local/bin/esp` é um link para ele, então também funciona direto no terminal: `esp ajuda`). Também: `:Esp <subcomando>`.
 
@@ -1379,6 +1416,8 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 | `Y` | Copiar o comando que instala tudo |
 | `q` | Fechar |
 
+**Opcionais (○):** ferramenta pesada ou de uso raro (Ghidra, jadx, wabt, Frida) aparece com `○`, não conta como faltando e fica fora do `i` e do `Y`. Para instalar: `nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais` (pergunta grupo a grupo), ou copie o comando da linha com `y`.
+
 **Grupos:**
 
 | Grupo | Ferramentas |
@@ -1390,6 +1429,7 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 | **Web (front-end)** | Chromium/Chrome e Firefox (debug no navegador) |
 | **Back-end** | php, composer, go, psql, mysql, sqlite3, redis-cli, mongosh, sqlcmd, cqlsh, sqlplus |
 | **Ciência e linguagens novas** | make, cairo de desenvolvimento (para o Manim; Linux/macOS), julia (juliaup), Rscript, cargo (rustup), zig, nasm. As bibliotecas Python (scikit-learn, PyTorch, Manim…) cada template instala no próprio `.venv` |
+| **Engenharia reversa (`<leader>B`)** | binutils (objdump, readelf, nm, strings), file, xxd, strace e ltrace (só Linux), radare2, patchelf, cfr, gef (só Linux). Opcionais: ghidra, jadx, wabt, frida |
 | **Cloud native** | docker/podman, kubectl, k9s, helm, tofu, lazydocker, aws, gcloud |
 | **Servidores e rede** | ss, ip, ufw (só Linux), ssh, rsync (Linux/macOS), oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
@@ -1398,7 +1438,8 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 - `pkg` (Linux), `brew` (macOS; `"cask:nome"` para apps) e `winget` (ID do winget);
 - `script` (instalador sem sudo, Linux);
 - `manual` (instrução por sistema), quando não houver pacote;
-- `only` (sistemas em que aparece).
+- `only` (sistemas em que aparece);
+- `optional = true` (pesada ou de uso raro: só com `--opcionais`).
 
 ### 21.1 Espaço em disco (`:Espaco`)
 Mostra quanto cada parte do ambiente ocupa, do maior para o menor, e deixa remover item a item. **Nada é apagado sem confirmar.**
@@ -1562,6 +1603,10 @@ Os atalhos padrão do LazyVim continuam valendo: `<leader>ff` arquivos, `<leader
 | `<leader>rf` `ri` `rx` `rX` `rd` | só o arquivo · com entrada · sanitizers · TSan · depurar |
 | `<leader>rs` `rc` `rl` | tarefas · comando livre · repetir |
 | `<leader>ra` `rI` `re` `rm` | argumentos · arquivo de entrada · erros · classe (Maven) — `<leader>r` sozinho mostra o painel |
+| **Engenharia reversa** | |
+| `<leader>B` + `i` `d` `D` `c` `s` `x` | resumo e proteções · desmontar função · desmontar tudo · descompilar · strings · hex |
+| `<leader>B` + `y` `S` `b` `p` `o` | símbolos · seções · bibliotecas · patchelf · trocar o arquivo |
+| `<leader>B` + `g` `t` `l` `P` | iniciar no gdb · com strace · com ltrace · processos rodando |
 | **CMake** | |
 | `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
 | `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |
@@ -1637,6 +1682,7 @@ O fim mostra `N ok, 0 falha(s) · <sistema>`. Com falha, o comando sai com erro 
 - **Compartilhar pasta:** o servidor é atacado com `..`, `%2e%2e`, `..\`, `C:\`, `.env`, `.git` e links simbólicos para fora; todos precisam dar 404.
 - **Geração:** templates de projeto, stack de containers (compose + Caddy), compilar e rodar um `.c`, configurar com `cmake` o projeto do template.
 - **Painel do projeto e compilação:** erros de gcc/clang, linker, CMake, Maven, Kotlin e Go viram itens da quickfix com arquivo e linha (erro repetido conta uma vez); terminal único; Maven acha a classe com `main()` e apaga `.class` com erro do jdtls; argumentos e entrada no jeito de cada ferramenta; nenhuma linha do painel passa da caixa; toda letra dos atalhos antigos `<leader>r*` existe no painel.
+- **Engenharia reversa:** tipo do arquivo pelos bytes; proteções lidas de um programa compilado na hora com e sem elas; strings, símbolos e desmontagem de verdade; editor hex com ida e volta e `.bak`; mapa e memória de um processo filho; regras do `ptrace_scope`; descompilador certo para cada tipo; nenhuma linha do painel passa da caixa.
 - **Windows e macOS simulados** (rodam nos três sistemas, trocando `O.is_win`): `mvn.cmd`/`mvnw.cmd` via `cmd.exe /c`, alvo do CMake como `build\app.exe`, cópia do `compile_commands.json` no lugar do link, caminho `file:///C:/…` do Kotlin, e o `/var` → `/private/var` do macOS (mesmo projeto por link não conta como "movido").
 - **Placas (ESP32, Arduino…):** nome do projeto, raiz, e renomear saindo da pasta antes (o Windows não renomeia pasta em uso), levando buffers e `:cd` para a pasta nova. Lista de placas, placa/porta por projeto, bibliotecas e apagar a flash só com "Sim". O script `bin/esp` roda **nos três sistemas** (no Windows, pelo bash do Git) com um `pio` de mentira: cada família gera o `platformio.ini`/`.clangd` certo, importar `.ino`, e cada subcomando chama o `pio` com `-e`/porta.
 - **Servidores:** cadastro (`IP:porta`, `http://`, `usuario@`), monitor e a barra "󰒍 1 fora", remover servidor, prazos da segurança.

@@ -188,10 +188,56 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
   QUEM    : uma placa (ESP32 ou Arduino) e cabo USB de dados. Para fs:
             ESP32/ESP8266/Pico. O teste de apagar limpa a flash da placa.
 
+--------------------------------------------------------------------------------
+ 12. Engenharia reversa (<leader>B)                                  [~]
+--------------------------------------------------------------------------------
+  O quê   : lua/custom/reverso/ + grupo do DevCheck.
+  Feito   : veja o registro de 2026-10-06.
+  Como    : nvim --headless -u NONE -l tests/run.lua reverso
+  Falta   : [ ] no terminal, com o programa de verdade: iniciar no gdb, com
+                strace e com ltrace (teclas g/t/l) e anexar a um processo
+                (tecla P): só as linhas de comando foram testadas;
+            [ ] os dois caminhos do ptrace_scope=1 (sudo no comando e
+                liberar por sysctl): pedem a senha do sudo;
+            [ ] patchelf (não instalado neste PC), jadx, wabt e pycdc: só a
+                escolha do motor e as mensagens foram testadas;
+            [ ] radare2 com o r2ghidra instalado (o pdg): testado só o
+                caminho sem ele (pdc), num container com o radare2 5.5 do apt;
+            [ ] instaladores do DevCheck para CFR, GEF, Ghidra, jadx e Frida
+                rodando de ponta a ponta (os endereços de download foram
+                conferidos; o Ghidra e o CFR baixados assim funcionaram);
+            [ ] macOS (objdump/nm do LLVM, Mach-O) e Windows (PE, Ghidra pelo
+                .bat): só o que roda no CI.
+  QUEM    : senha do sudo para os itens de ptrace; para o resto, instalar
+            pelo :DevCheck (grupo Engenharia reversa).
+
 
 ================================================================================
  REGISTRO (mais recente em cima)
 ================================================================================
+
+2026-10-06 (engenharia reversa)
+  [x] tests/run.lua sem falhas neste PC (Linux), com a área nova "reverso"
+      compilando um C e lendo proteções, símbolos, strings e desmontagem
+      de verdade; editor hex com ida e volta e .bak; memória de um
+      processo filho.
+  [x] TUI de verdade (pty), 120x36 e 64x24: <leader>B com resumo, desmontar função, hex, strings,
+      processos e :Reverso /bin/ls. Achados e corrigidos: o resumo em
+      markdown escondia os "_" de __stack_chk_fail (virou texto puro);
+      rótulos com acento desalinhavam (%-9s conta bytes); em janela
+      estreita a linha divisória ganhava "…" (o painel monta o conteúdo
+      na largura real da janela); a lista de processos
+      mostrava o próprio Neovim (o processo da tela é o pai).
+  [x] Ghidra 12.1.4 de verdade (JDK 21, pasta temporária): o motor da
+      config gerou o C do programa de teste em 41 s, ~500 MB de RAM.
+  [x] radare2 5.5 (container ubuntu:24.04): afl e pdc como o motor chama.
+      Com -g os nomes vêm como dbg.main: o "main primeiro" passou a
+      aceitar qualquer prefixo.
+  [x] CFR 0.152 (.class e .jar), javap e dis do Python: saída conferida.
+  [!] O teste no terminal abriu o Neovim com a interface e o Mason
+      instalou o que estava pendente (gopls, delve, phpactor, helm-ls,
+      terraform-ls…). É o que a primeira abertura normal
+      faria.
 
 2026-10-05 (outros bancos de dados, banco por app e :Espaco)
   [x] tests/servidores-prontos.sh, cada template × cada banco (compose up

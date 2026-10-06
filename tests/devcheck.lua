@@ -166,3 +166,75 @@ if graficos then
   local win, win_manual = plan_g("windows", "winget")
   ok(win:find("--id KhronosGroup.VulkanSDK", 1, true) and select(2, win:gsub("KhronosGroup.VulkanSDK", "")) == 2, "Windows: o Vulkan SDK (uma vez só) traz cabeçalhos, validação e glslc", win .. win_manual)
 end
+
+section("DevCheck: engenharia reversa (<leader>B) e ferramentas opcionais")
+local reverso
+for _, g in ipairs(DC.groups) do
+  if g.name:find("Engenharia reversa", 1, true) then
+    reverso = g
+  end
+end
+ok(reverso ~= nil, "grupo da engenharia reversa existe")
+if reverso then
+  local function plan_r(os_name, pm_name, tools)
+    local saved_os, saved_pm = DC.os, DC.manager
+    DC.os = os_name
+    DC.manager = function()
+      return vim.tbl_filter(function(m)
+        return m.name == pm_name
+      end, DC.managers)[1]
+    end
+    local script, manual = DC.install_script(vim.tbl_filter(function(t)
+      return not t.only or vim.tbl_contains(t.only, os_name)
+    end, tools))
+    DC.os, DC.manager = saved_os, saved_pm
+    return script, table.concat(manual, " | ")
+  end
+  local base = vim.tbl_filter(function(t)
+    return not t.optional
+  end, reverso.tools)
+  local extra = vim.tbl_filter(function(t)
+    return t.optional
+  end, reverso.tools)
+  local function names(list)
+    return table.concat(vim.tbl_map(function(t)
+      return t.label or (type(t.bin) == "table" and t.bin[1] or t.bin)
+    end, list), ",")
+  end
+  ok(names(extra) == "ghidra,jadx,wabt,frida", "opcionais: ghidra, jadx, wabt e frida", names(extra))
+  for pm, xxd in pairs({ apt = "xxd", dnf = "vim-common", pacman = "tinyxxd", zypper = "xxd" }) do
+    local script, manual = plan_r("linux", pm, base)
+    local sem = vim.tbl_filter(function(p)
+      return not script:find(" " .. p, 1, true)
+    end, { "binutils", "strace", "ltrace", "radare2", "patchelf", xxd })
+    ok(#sem == 0 and manual == "", "Linux/" .. pm .. ": binutils, strace, ltrace, radare2, patchelf e xxd pelo gerenciador", table.concat(sem, " ") .. manual)
+    ok(script:find("cfr.jar", 1, true) and script:find("gef.py", 1, true), "Linux/" .. pm .. ": CFR e GEF pelo instalador sem sudo")
+    ok(not script:find("ghidra", 1, true) and not script:find("jadx", 1, true), "Linux/" .. pm .. ": o que é opcional não entra")
+  end
+  local opt = plan_r("linux", "apt", extra)
+  ok(opt:find("NationalSecurityAgency/ghidra", 1, true) and opt:find("skylot/jadx", 1, true) and opt:find(" wabt", 1, true) and opt:find("frida-tools", 1, true), "opcionais têm instalador (Ghidra, jadx, wabt, Frida)", opt)
+  local brew = plan_r("mac", "brew", reverso.tools)
+  ok(brew:find("radare2", 1, true) and brew:find("cfr-decompiler", 1, true) and brew:find("--cask ghidra", 1, true), "macOS: radare2, CFR e Ghidra pelo Homebrew", brew)
+  local win, win_manual = plan_r("windows", "winget", reverso.tools)
+  ok(win:find("radareorg.radare2", 1, true) and win_manual:find("binutils", 1, true), "Windows: radare2 pelo winget; binutils vem com o WinLibs", win .. win_manual)
+  -- opcional que falta não conta como "faltando" (não entra no instalar tudo)
+  local saved_found = DC.found
+  DC.found = function()
+    return nil
+  end
+  local missing, optional = {}, {}
+  for _, g in ipairs(DC.status()) do
+    if g.name == reverso.name then
+      missing, optional = g.missing, g.optional
+    end
+  end
+  DC.found = saved_found
+  ok(#optional >= 3 and #vim.tbl_filter(function(t)
+    return t.optional
+  end, missing) == 0, "nada instalado: os opcionais ficam numa lista à parte", #missing .. " / " .. #optional)
+  -- o DevCheck e o painel procuram o Ghidra nos mesmos lugares
+  local ghidra = vim.tbl_filter(function(t)
+    return t.label == "ghidra"
+  end, reverso.tools)[1]
+  ok((ghidra.check() ~= nil) == (require("custom.reverso.descompilar").ghidra() ~= nil), "DevCheck e <leader>B concordam se há Ghidra")
+end

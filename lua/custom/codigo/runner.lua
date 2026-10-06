@@ -561,6 +561,7 @@ local tmpbin = vim.fn.stdpath("cache") .. "/runner"
 local function out_path(f)
   return tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r") .. (O.is_win and ".exe" or "")
 end
+M.out_path, M.tmpbin = out_path, tmpbin -- o painel de engenharia reversa analisa este binário
 
 --- Compiladores de arquivo avulso (C/C++)
 M.compilers = {

@@ -12,6 +12,7 @@
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua          interativo
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   só lista
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    instala tudo
+--     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais   pergunta também os opcionais (○)
 --   No fim, oferece restaurar os plugins nas versões do lazy-lock.json.
 --
 -- Dentro do Neovim:  :DevCheck
@@ -167,6 +168,34 @@ install -m755 tofu "$B/"]],
   lazydocker = [[v=$(latest jesseduffield/lazydocker)
 curl -fsSL "https://github.com/jesseduffield/lazydocker/releases/download/$v/lazydocker_${v#v}_Linux_$X.tar.gz" | tar xz lazydocker
 install -m755 lazydocker "$B/"]],
+  -- engenharia reversa (<leader>B)
+  -- CFR: um .jar só; o comando `cfr` é um atalho para `java -jar`
+  cfr = [[v=$(latest leibnitz27/cfr)
+D="$HOME/.local/share/cfr"; mkdir -p "$D"
+curl -fsSLo "$D/cfr.jar" "https://github.com/leibnitz27/cfr/releases/download/$v/cfr-$v.jar"
+printf '#!/bin/sh\nexec java -jar "%s/cfr.jar" "$@"\n' "$D" > "$B/cfr"
+chmod +x "$B/cfr"]],
+  -- GEF: um arquivo só; o gdb carrega pelo ~/.gdbinit (a linha só é acrescentada se faltar)
+  gef = [[curl -fsSLo "$HOME/.gef.py" https://raw.githubusercontent.com/hugsy/gef/main/gef.py
+touch "$HOME/.gdbinit"
+grep -q 'gef.py' "$HOME/.gdbinit" || echo 'source ~/.gef.py' >> "$HOME/.gdbinit"
+echo ">> GEF ligado no gdb. Para desligar: apague a linha 'source ~/.gef.py' do ~/.gdbinit"]],
+  -- Ghidra: ~400 MB de download, ~1 GB instalado; precisa do JDK 21 (grupo Java)
+  ghidra = [[url=$(curl -fsSL https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest | grep -o '"browser_download_url": *"[^"]*\.zip"' | cut -d'"' -f4 | head -1)
+[ -n "$url" ] || { echo "!! não achei o download do Ghidra em github.com/NationalSecurityAgency/ghidra/releases"; exit 1; }
+curl -fSLo ghidra.zip "$url"
+unzip -q ghidra.zip -d g
+rm -rf "$HOME/.local/ghidra"; mv g/ghidra_* "$HOME/.local/ghidra"
+ln -sf "$HOME/.local/ghidra/support/analyzeHeadless" "$B/analyzeHeadless"
+ln -sf "$HOME/.local/ghidra/ghidraRun" "$B/ghidra"]],
+  jadx = [[v=$(latest skylot/jadx)
+curl -fsSLo jadx.zip "https://github.com/skylot/jadx/releases/download/$v/jadx-${v#v}.zip"
+rm -rf "$HOME/.local/jadx"; mkdir -p "$HOME/.local/jadx"
+unzip -q jadx.zip -d "$HOME/.local/jadx"
+for b in jadx jadx-gui; do ln -sf "$HOME/.local/jadx/bin/$b" "$B/$b"; done]],
+  frida = [[python3 -m venv "$HOME/.local/frida"
+"$HOME/.local/frida/bin/pip" install -q -U frida-tools
+for b in frida frida-ps frida-trace; do ln -sf "$HOME/.local/frida/bin/$b" "$B/$b"; done]],
   aws = [[curl -fsSLo aws.zip "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip"
 unzip -q aws.zip
 ./aws/install -i "$HOME/.local/aws-cli" -b "$B" --update]],
@@ -300,6 +329,31 @@ local function has_vk_validation()
   end
 end
 
+--- GEF: o gdb carrega pelo ~/.gdbinit
+local function has_gef()
+  local f = io.open(vim.fn.expand("~/.gdbinit"), "r")
+  if not f then
+    return nil
+  end
+  local text = f:read("*a")
+  f:close()
+  return text:lower():find("gef", 1, true) and "gef" or nil
+end
+
+--- Ghidra: analyzeHeadless no PATH, em $GHIDRA_INSTALL_DIR ou nas pastas de costume
+--- (a mesma busca de lua/custom/reverso/descompilar.lua, M.ghidra)
+local function has_ghidra()
+  if vim.fn.executable("analyzeHeadless") == 1 or vim.fn.executable("ghidra-analyzeHeadless") == 1 then
+    return "ghidra"
+  end
+  local name = "analyzeHeadless" .. (IS_WIN and ".bat" or "")
+  for _, dir in ipairs({ vim.env.GHIDRA_INSTALL_DIR or "", "~/.local/ghidra", "/opt/ghidra", "/usr/share/ghidra" }) do
+    if dir ~= "" and vim.uv.fs_stat(vim.fs.normalize(dir) .. "/support/" .. name) then
+      return "ghidra"
+    end
+  end
+end
+
 --- grupo que pode abrir a porta serial da placa (Linux)
 local function serial_group()
   local groups = " " .. vim.trim(vim.fn.system({ "id", "-nG" })) .. " "
@@ -393,6 +447,7 @@ end
 ---@field winget? string              ID do winget
 ---@field manual? table<string,string> instrução por sistema quando não há pacote
 ---@field only? string[]              só aparece nestes sistemas ("linux","mac","windows")
+---@field optional? boolean           pesado ou de uso raro: não conta como faltando; instala só com --opcionais
 
 local build = { apt = "build-essential", dnf = "gcc gcc-c++ make", pacman = "base-devel", zypper = "gcc gcc-c++ make" }
 
@@ -839,6 +894,92 @@ M.groups = {
     },
   },
   {
+    -- painel <leader>B (lua/custom/reverso/). gdb e valgrind estão no grupo C++.
+    -- optional = não entra no "instalar tudo": só com --opcionais
+    name = "Engenharia reversa (<leader>B)",
+    tools = {
+      {
+        bin = "objdump",
+        label = "binutils",
+        why = "desmontar, símbolos e proteções (objdump, readelf, nm, strings)",
+        pkg = "binutils",
+        brew = "binutils",
+        manual = { windows = "vem junto com o WinLibs (gcc/make)" },
+      },
+      { bin = "file", why = "identificar o tipo do arquivo", pkg = "file", only = { "linux", "mac" } },
+      {
+        bin = "xxd",
+        why = "editor hexadecimal (tecla x do painel)",
+        pkg = { apt = "xxd", dnf = "vim-common", pacman = "tinyxxd", zypper = "xxd" },
+        manual = { mac = "já vem com o macOS (vim)", windows = "vem com o Vim e com o Git for Windows (usr/bin/xxd.exe)" },
+      },
+      { bin = "strace", why = "chamadas ao sistema de um programa rodando", pkg = "strace", only = { "linux" } },
+      { bin = "ltrace", why = "chamadas a bibliotecas de um programa rodando", pkg = "ltrace", only = { "linux" } },
+      {
+        bin = { "r2", "radare2" },
+        label = "radare2",
+        why = "descompilar uma função na hora (leve)",
+        pkg = "radare2",
+        brew = "radare2",
+        winget = "radareorg.radare2",
+      },
+      {
+        bin = "patchelf",
+        why = "trocar interpretador e rpath de um ELF",
+        pkg = "patchelf",
+        brew = "patchelf",
+        only = { "linux", "mac" },
+      },
+      {
+        bin = { "cfr", "cfr-decompiler" },
+        label = "cfr",
+        why = "descompilar Java (.class/.jar); precisa do java",
+        script = scripts.cfr,
+        brew = "cfr-decompiler",
+        manual = { windows = "baixe o cfr.jar em github.com/leibnitz27/cfr/releases e crie um cfr.cmd: java -jar cfr.jar %*" },
+      },
+      {
+        check = has_gef,
+        label = "gef",
+        why = "gdb com registradores, pilha e código a cada passo",
+        script = scripts.gef,
+        only = { "linux" },
+      },
+      {
+        check = has_ghidra,
+        label = "ghidra",
+        why = "descompilar o programa inteiro em C (~1 GB, JDK 21, lento)",
+        script = scripts.ghidra,
+        brew = "cask:ghidra",
+        manual = { windows = "baixe o zip em github.com/NationalSecurityAgency/ghidra/releases e aponte GHIDRA_INSTALL_DIR" },
+        optional = true,
+      },
+      {
+        bin = "jadx",
+        why = "descompilar apps Android (.apk/.dex); precisa do java",
+        script = scripts.jadx,
+        brew = "jadx",
+        manual = { windows = "baixe o zip em github.com/skylot/jadx/releases" },
+        optional = true,
+      },
+      {
+        bin = { "wasm-decompile", "wasm2wat" },
+        label = "wabt",
+        why = "descompilar WebAssembly (.wasm)",
+        pkg = "wabt",
+        brew = "wabt",
+        optional = true,
+      },
+      {
+        bin = "frida",
+        why = "interceptar funções de um programa rodando (uso no terminal)",
+        script = scripts.frida,
+        manual = { mac = "pipx install frida-tools", windows = "pipx install frida-tools" },
+        optional = true,
+      },
+    },
+  },
+  {
     name = "Cloud native",
     tools = {
       {
@@ -987,11 +1128,11 @@ function M.pkg_for(tool, pm)
   return p
 end
 
----@return {name:string, items:{tool:DevTool, found:string?}[], missing:DevTool[]}[]
+---@return {name:string, items:{tool:DevTool, found:string?}[], missing:DevTool[], optional:DevTool[]}[]
 function M.status()
   local result = {}
   for _, group in ipairs(M.groups) do
-    local g = { name = group.name, items = {}, missing = {} }
+    local g = { name = group.name, items = {}, missing = {}, optional = {} }
     for _, tool in ipairs(group.tools) do
       if tool.only and not vim.tbl_contains(tool.only, M.os) then
         goto continue
@@ -999,7 +1140,8 @@ function M.status()
       local found = M.found(tool)
       g.items[#g.items + 1] = { tool = tool, found = found }
       if not found then
-        g.missing[#g.missing + 1] = tool
+        local list = tool.optional and g.optional or g.missing
+        list[#list + 1] = tool
       end
       ::continue::
     end
@@ -1051,6 +1193,9 @@ function M.install_script(tools)
   parts[#parts + 1] = "echo; echo '==> pronto'"
   return table.concat(parts, "\n\n") .. "\n", manual
 end
+
+--- como instalar um opcional que só tem instalador próprio (Linux)
+M.optional_hint = "opcional · no terminal: nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais"
 
 --- como instalar à mão (texto) quando não há pacote neste sistema
 function M.manual_for(tool)
@@ -1110,19 +1255,22 @@ function M.open()
   for _, g in ipairs(M.status()) do
     lines[#lines + 1] = "## " .. g.name
     for _, it in ipairs(g.items) do
-      total = total + 1
+      local optional = it.tool.optional and not it.found
+      total = total + (optional and 0 or 1)
       if it.found then
         ok_count = ok_count + 1
         lines[#lines + 1] = ("  ✓ %-12s %s"):format(it.found, it.tool.why)
       else
-        all_missing[#all_missing + 1] = it.tool
+        if not optional then
+          all_missing[#all_missing + 1] = it.tool
+        end
         local pkg = M.pkg_for(it.tool, pm)
         local how = pkg and pm and (pm.install .. " " .. pkg:gsub("^cask:", "--cask "))
           or M.manual_for(it.tool)
-          or (it.tool.script and M.os == "linux" and "instalador em ~/.local/bin (tecla i)")
+          or (it.tool.script and M.os == "linux" and (optional and M.optional_hint or "instalador em ~/.local/bin (tecla i)"))
           or (not pm and M.manager_hint[M.os])
           or "instale manualmente"
-        lines[#lines + 1] = ("  ✗ %-12s %s"):format(label(it.tool), it.tool.why)
+        lines[#lines + 1] = ("  %s %-12s %s"):format(optional and "○" or "✗", label(it.tool), it.tool.why)
         lines[#lines + 1] = "      $ " .. how
         cmds[#lines] = pkg and pm and how or nil
       end
@@ -1137,6 +1285,7 @@ function M.open()
       pm and pm.name or ("sem gerenciador: " .. M.manager_hint[M.os])
     ),
     "  i = instalar o que falta · y = copiar comando da linha · Y = copiar tudo · q = fechar",
+    "  ○ = opcional (pesado ou de uso raro): não entra no “instalar o que falta”",
     "",
   }
   local offset = #header
@@ -1216,10 +1365,13 @@ local function print_status(status, pm)
   for _, g in ipairs(status) do
     print(c("1;34", "\n" .. g.name))
     for _, it in ipairs(g.items) do
-      total = total + 1
+      local optional = it.tool.optional and not it.found
+      total = total + (optional and 0 or 1)
       if it.found then
         ok_count = ok_count + 1
         print(("  %s %-13s %s"):format(c("32", "✓"), it.found, c("2", it.tool.why)))
+      elseif optional then
+        print(("  %s %-13s %s %s"):format(c("2", "○"), label(it.tool), it.tool.why, c("2", "(opcional)")))
       else
         local pkg = M.pkg_for(it.tool, pm)
         local how = pkg and ("pacote: " .. pkg:gsub("^cask:", ""))
@@ -1278,6 +1430,23 @@ function M.cli(args)
     end
   else
     print(c("32", "\nTudo instalado!"))
+  end
+
+  -- opcionais (○): só com --opcionais, e um grupo por vez (com --yes, todos)
+  local optional = {}
+  for _, g in ipairs(status) do
+    if #g.optional > 0 then
+      optional[#optional + 1] = g
+    end
+  end
+  if #optional > 0 and not flags["--opcionais"] then
+    print(c("2", "\nOpcionais (○) ficam de fora. Para escolher entre eles: acrescente --opcionais"))
+  end
+  for _, g in ipairs(flags["--opcionais"] and optional or {}) do
+    local names = table.concat(vim.tbl_map(label, g.optional), ", ")
+    if flags["--yes"] or ask(("\nOpcionais de %s: %s? [s/N]"):format(g.name, names), "n") == "s" then
+      vim.list_extend(chosen, g.optional)
+    end
   end
 
   if #chosen > 0 then

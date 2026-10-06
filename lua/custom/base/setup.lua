@@ -157,6 +157,9 @@ cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snipp
 cmd("DevCheck", call("custom.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
 cmd("Espaco", call("custom.espaco", "open"), { desc = "Espaço em disco: Mason, caches e Docker (remover/atualizar)" })
 cmd("Projeto", call("custom.codigo.painel", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
+cmd("Reverso", function(o)
+  require("custom.reverso").open(o.args)
+end, { nargs = "?", complete = "file", desc = "Engenharia reversa: desmontar, descompilar, hex, processos (<leader>B)" })
 cmd("Aprender", function(o)
   require("custom.codigo.aprender").open(o.args)
 end, {

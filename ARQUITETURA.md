@@ -26,7 +26,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
 | Live Server (também na rede local) / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
-| Instalar dependências do sistema | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`) |
+| Instalar dependências do sistema. `optional = true` numa ferramenta: aparece com ○, não conta como faltando e só instala com `--opcionais` | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`) |
 | Espaço em disco (`:Espaco`): Mason, caches e Docker, com remoção por item. Cache novo: uma linha em `M.caches`; toda remoção passa por `M.removal` (pergunta + comando), que os testes conferem sem apagar nada | `lua/custom/espaco.lua` |
 
 ### Servidores e acesso remoto: `lua/custom/servidores/`
@@ -60,12 +60,30 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | ↳ dados de stack/deploy | `publicar/comum.lua` |
 | ↳ bancos da stack (o que cada um põe no compose, variáveis das apps, banco próprio de cada app, endereço para o `<leader>D`) | `publicar/bancos.lua` |
 
+### Engenharia reversa: `lua/custom/reverso/` (`<leader>B`, `:Reverso`)
+
+| Assunto | Arquivo |
+|---|---|
+| Painel (só a tela; letras = ações, em duas partes: Parado e Rodando) | `init.lua` |
+| Alvo da sessão, tipo do arquivo pelos bytes mágicos (`Alvo.kind`), e as duas peças que todos usam: `Alvo.capture` (roda ferramenta sem shell, com `LC_ALL=C`) e `Alvo.show` (saída ao lado, só leitura) | `alvo.lua` |
+| Programa parado: proteções (`E.protections` lê o `readelf`), seções, símbolos, bibliotecas, strings, desmontagem por função (faixa de endereços do `nm`, nunca o nome) | `estatico.lua` |
+| Descompiladores: uma entrada por motor em `M.engines` (`kinds`, `bin`, `run`). Ghidra roda headless com `bin/ghidra/ExportarC.java` e guarda o resultado em `stdpath("cache")/reverso/` | `descompilar.lua` + `bin/ghidra/` |
+| Editor hex (`xxd`, buffer `acwrite`: o `:w` passa por `Hex.write`, que pergunta e faz o `.bak`) e patchelf | `hex.lua` |
+| Programa rodando (Linux): lista de processos, `ptrace_scope` (`P.blocked`, `P.guard`), gdb/strace/ltrace no terminal, `/proc`, cópia de memória | `processo.lua` |
+
+Regras desta pasta:
+- **Nada de "Parado" executa o arquivo analisado** (por isso `readelf -d` e não `ldd`). O que executa passa por `P.confirm_exec`.
+- **Nome que vem de dentro do binário nunca entra num comando**: ao radare2 e ao objdump vai o endereço em hexadecimal.
+- Os leitores de saída (`readelf`, `nm`, `afl`, `ps`, `/proc/maps`) são funções puras, testadas com texto gravado.
+- Não use `Alvo.path` de fora (é `nil` no começo e o teste de referências acusa): `Alvo.get(cb)` e `Alvo.set(caminho)`.
+
 ## Atalhos → onde estão definidos
 
 | Atalhos | Arquivo |
 |---|---|
 | `<leader>r*` (runner), GoogleTest, clangd | `lua/plugins/codigo.lua` |
 | `<leader>m*` | `lua/plugins/cmake.lua` |
+| `<leader>B` (engenharia reversa; as ações são letras do painel) | `lua/plugins/reverso.lua` |
 | `<leader>E*` (placas: ESP32, Arduino…) | `lua/plugins/esp.lua` |
 | `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
 | `<leader>k*` (servidores) | `lua/plugins/servidores.lua` |
@@ -116,6 +134,7 @@ O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENT
 - `tests/escola.lua` só roda via `tests/vps.sh escola`: o que funciona numa rede que só deixa sair 80/443, e se as mensagens dizem que o bloqueio é da rede.
 - `tests/placas.lua` (não entra no `run.lua`) **instala de verdade** o que o DevCheck manda para as placas e confere; `tests/placas-real.sh` usa o `pio` real (cria, compila, biblioteca, importar, renomear; nunca grava em placa). Os dois rodam em containers (`tests/placas.sh`) e nos três sistemas pelo workflow `placas` (`.github/workflows/placas.yml`: só à mão ou quando esses testes mudam, porque baixa ~1 GB de compiladores).
 - `tests/celular.lua` só roda com `NVIM_TESTE_CELULAR=...` (veja o começo do arquivo): pasta na rede local, receber chave e link da internet **vistos do celular**, dentro de um container isolado no Termux (`tests/termux-container.sh`).
+- `tests/reverso.lua` compila um C pequeno e analisa de verdade (Linux; no macOS só strings e hex; no Windows só os leitores). Motores de descompilação não são instalados pelo teste: ele confere qual motor serve a qual tipo e as mensagens.
 - Os testes nunca leem nem gravam o estado real (`seguranca.json`, `servers.json`): usam arquivos na pasta temporária.
 
 ## Bancos de dados: um lugar para cada coisa
