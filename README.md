@@ -259,8 +259,21 @@ Arquivos: `lua/plugins/ui.lua` e `lua/custom/interface/wk_labels.lua`.
 ### 3.2 Tela inicial (dashboard)
 Arquivo: `lua/custom/interface/dashboard.lua`.
 
-- Mostra o apelido **DRAEDON** entre dois robozinhos, com uma fileira de plantinhas em vaso embaixo.
-- Em terminais com menos de ~85 colunas, os robôs somem para o nome não ser cortado.
+A tela é dividida em **seções sem moldura** (título + régua fina) em dois painéis lado a lado. Em janela com menos de 116 colunas, o painel da direita vai para baixo do da esquerda.
+
+| Seção | Painel | Mostra |
+|---|---|---|
+| Projeto | esquerda | **Pasta** e tipo de projeto (CMake, Node, Python, Rust, Docker…; até dois, ou "pasta comum"); **Ramo** com arquivos modificados, novos e preparados; **Commit**: hash, idade e mensagem do último; **Remoto**: "em dia" e o endereço (sem usuário nem senha), ou quantos commits há a receber/enviar e em que commit o remoto está. A data de hoje fica na régua |
+| Menu | esquerda | os atalhos da tabela abaixo |
+| Recentes | direita | últimos 5 arquivos, teclas `1`–`5` |
+| Projetos | direita | últimos 4 projetos, teclas seguintes (`6`–`9`) |
+| Máquina | direita | **Memória** e **Disco** com barra, % usado e livre/total; **Rede**: IP local e interface; **Portas**: só as que outros aparelhos alcançam, com o programa quando é seu (lista completa em `:Servers`); **Docker**: contêineres rodando com as portas publicadas (some se o Docker não está instalado) |
+
+Regras do desenho:
+- o que serve para agir (menu, recentes, projetos) tem ícone e tecla; o que é só leitura é "rótulo valor" alinhado, com o rótulo apagado;
+- amarelo só para o que pede atenção: memória abaixo de 15% livre, disco abaixo de 10%, commits a receber;
+- **Bateria** só aparece fora da tomada e **Carga** só quando passa do número de CPUs;
+- o remoto vale o que o último `fetch`/`pull` trouxe (a tela não acessa a rede); caminho longo é cortado pelo começo e texto longo pelo fim, com `…`; o que não cabe numa lista vira `+N`.
 
 | Tecla | Ação | Tecla | Ação |
 |---|---|---|---|
@@ -271,9 +284,7 @@ Arquivo: `lua/custom/interface/dashboard.lua`.
 | `r` | Recentes | `l` | Lazy (plugins) |
 | `p` | Projetos | `q` | Sair |
 
-Embaixo ficam as listas **Recentes** (teclas `1`–`5`) e **Projetos** (`6`–`9`), e o tempo de carregamento.
-
-**Trocar o nome:** edite a tabela `name` em `dashboard.lua`. Gere a arte em "ANSI Shadow" (ex: patorjk.com/software/taag) e mantenha todas as linhas com a mesma largura.
+**Para mudar:** cada seção é uma função (`M.project`, `M.menu`, `M.recent`, `M.projects`, `M.machine`) montada com `card()`; os dados vêm de `collect()` e os atalhos de `M.keys()`. A ordem das seções é a lista `sections` em `lua/plugins/ui.lua`, e a largura de cada painel é `M.WIDTH`.
 
 ### 3.3 Tema
 **tokyonight moon com fundo transparente** (`lua/plugins/ui.lua`).
@@ -340,6 +351,8 @@ Instalou o JDK? Na próxima abertura, o suporte a Java aparece sozinho.
 
 ---
 
+**Formatação (`<leader>cf`, e ao salvar):** além do que o LazyVim já traz (stylua, shfmt, prettier, gofumpt, sqlfluff), `lua/plugins/formatacao.lua` liga o `ruff` (ou `black`) para Python, `rustfmt`, `zig fmt` e `gersemi`/`cmake-format`; o que não estiver instalado é ignorado. C e C++ são formatados pelo clangd, que segue o `.clang-format` da pasta do projeto (sem ele, estilo LLVM). Modelos prontos em `<leader>T`, categoria `formato/`: `.clang-format` (LLVM, Allman de 4 espaços ou Google), `.editorconfig`, `rustfmt.toml` e `ruff.toml`.
+
 ## 6. Executar, compilar e testar — `<leader>r`
 Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lua` (a lógica). Também: `:Projeto`.
 
@@ -351,8 +364,6 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 | `b` | Compilar (erros vão para a quickfix) |
 | `t` / `T` | Testar o projeto / só o arquivo ou classe atual |
 | `f` | Executar **só este arquivo** (mesmo dentro de um projeto) |
-**Formatação (`<leader>cf`, e ao salvar):** além do que o LazyVim já traz (stylua, shfmt, prettier, gofumpt, sqlfluff), `lua/plugins/formatacao.lua` liga o `ruff` (ou `black`) para Python, `rustfmt`, `zig fmt` e `gersemi`/`cmake-format`; o que não estiver instalado é ignorado. C e C++ são formatados pelo clangd, que segue o `.clang-format` da pasta do projeto (sem ele, estilo LLVM). Modelos prontos em `<leader>T`, categoria `formato/`: `.clang-format` (LLVM, Allman de 4 espaços ou Google), `.editorconfig`, `rustfmt.toml` e `ruff.toml`.
-
 | `i` | Executar com arquivo de entrada (veja abaixo) |
 | `x` / `X` | Executar com **sanitizers** (ASan + UBSan + STL) / **ThreadSanitizer** (C/C++) |
 | `d` | Depurar este arquivo (C/C++, com codelldb) |
@@ -1518,7 +1529,7 @@ O `lazy-lock.json` (no git) guarda as versões exatas dos plugins. `:Lazy restor
 | Voltar o which-key padrão | apagar o bloco `folke/which-key.nvim` em `ui.lua` |
 | Rótulo original de um atalho no which-key | apagar a linha dele em `lua/custom/interface/wk_labels.lua` |
 | Voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `ui.lua` |
-| Trocar o apelido da tela inicial | tabela `name` em `lua/custom/interface/dashboard.lua` |
+| Mudar uma seção da tela inicial | a função dele (`M.project`, `M.machine`…) em `lua/custom/interface/dashboard.lua` |
 | Tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |
 | Contador de busca no canto (padrão do noice) | apagar `lua/plugins/noice.lua` e a linha `require("custom.interface.searchcount").setup()` em `setup.lua` |
 | Religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |

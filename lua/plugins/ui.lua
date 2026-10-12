@@ -82,7 +82,7 @@ return {
     },
   },
 
-  -- Tela inicial (lua/custom/interface/dashboard.lua): robôs, plantinhas e menu em português.
+  -- Tela inicial (lua/custom/interface/dashboard.lua): situação do projeto e da máquina, menu em português.
   -- Substitui o menu em inglês do LazyVim (mesmos itens + template, servidores e DevCheck).
   {
     "folke/snacks.nvim",
@@ -93,16 +93,11 @@ return {
       opts.styles.notification = vim.tbl_deep_extend("force", opts.styles.notification or {}, { wo = { wrap = true } })
       local dash = require("custom.interface.dashboard")
       opts.dashboard = opts.dashboard or {}
-      opts.dashboard.width = 59 -- mesma largura do nome: menu e desenho centralizados juntos
-      opts.dashboard.preset = opts.dashboard.preset or {}
-      opts.dashboard.preset.keys = dash.keys()
-      opts.dashboard.sections = {
-        dash.header,
-        { section = "keys", padding = 1 },
-        { icon = "󰋚 ", title = "Recentes", section = "recent_files", indent = 2, padding = 1, limit = 5 },
-        { icon = "󰉋 ", title = "Projetos", section = "projects", indent = 2, padding = 1, limit = 4 },
-        dash.startup,
-      }
+      opts.dashboard.width = dash.WIDTH -- largura de cada painel
+      -- painel 1: Projeto e Menu · painel 2: Recentes, Projetos e Máquina (o painel de
+      -- cada seção é definido em dashboard.lua; em janela estreita o snacks empilha
+      -- tudo nesta ordem)
+      opts.dashboard.sections = { dash.project, dash.menu, dash.recent, dash.projects, dash.machine, dash.startup }
     end,
   },
 
