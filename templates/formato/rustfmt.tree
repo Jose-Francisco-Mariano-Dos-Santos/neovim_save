@@ -1,0 +1,8 @@
+# @no-header
+# Lido pelo rustfmt (<leader>cf e cargo fmt).
+rustfmt.toml: <<<EOF
+edition = "2021"
+max_width = 100
+use_small_heuristics = "Default"
+newline_style = "Unix"
+EOF

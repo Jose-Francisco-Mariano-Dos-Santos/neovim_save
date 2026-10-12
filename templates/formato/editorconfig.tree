@@ -1,0 +1,22 @@
+# @no-header
+# O Neovim (e quase todo editor) aplica estas regras aos arquivos da pasta.
+.editorconfig: <<<EOF
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.{c,h,cpp,hpp,java,py,rs,zig,php}]
+indent_size = 4
+
+[{Makefile,makefile,GNUmakefile,*.mk,*.go}]
+indent_style = tab
+
+[*.md]
+trim_trailing_whitespace = false
+EOF

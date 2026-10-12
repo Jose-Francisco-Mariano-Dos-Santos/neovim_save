@@ -189,10 +189,10 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
             ESP32/ESP8266/Pico. O teste de apagar limpa a flash da placa.
 
 --------------------------------------------------------------------------------
- 12. Engenharia reversa (<leader>B) e perfis de compilação           [~]
+ 12. Engenharia reversa (<leader>B) e formatação                     [~]
 --------------------------------------------------------------------------------
   O quê   : lua/custom/reverso/ + perfis de compilação do runner +
-            grupo do DevCheck.
+            lua/plugins/formatacao.lua + grupo do DevCheck.
   Feito   : veja o registro de 2026-10-06.
   Como    : nvim --headless -u NONE -l tests/run.lua reverso
   Falta   : [ ] no terminal, com o programa de verdade: iniciar no gdb, com
@@ -208,7 +208,9 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
                 rodando de ponta a ponta (os endereços de download foram
                 conferidos; o Ghidra e o CFR baixados assim funcionaram);
             [ ] macOS (objdump/nm do LLVM, Mach-O) e Windows (PE, Ghidra pelo
-                .bat): só o que roda no CI.
+                .bat): só o que roda no CI;
+            [ ] formatters novos formatando de verdade: ruff (o Mason
+                instala), rustfmt, zigfmt e gersemi não estão neste PC.
   QUEM    : senha do sudo para os itens de ptrace; para o resto, instalar
             pelo :DevCheck (grupo Engenharia reversa).
 
@@ -217,8 +219,8 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
  REGISTRO (mais recente em cima)
 ================================================================================
 
-2026-10-06 (engenharia reversa e perfis de compilação)
-  [x] tests/run.lua sem falhas neste PC (Linux), com a área nova "reverso"
+2026-10-06 (engenharia reversa, perfis de compilação e formatação)
+  [x] tests/run.lua: 693 ok neste PC (Linux), com a área nova "reverso"
       compilando um C e lendo proteções, símbolos, strings e desmontagem
       de verdade; editor hex com ida e volta e .bak; memória de um
       processo filho.
@@ -236,9 +238,11 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       Com -g os nomes vêm como dbg.main: o "main primeiro" passou a
       aceitar qualquer prefixo.
   [x] CFR 0.152 (.class e .jar), javap e dis do Python: saída conferida.
+  [x] Modelos de templates/formato/: gerados pelo motor de templates; os
+      três .clang-format formatam com o clang-format do Mason.
   [!] O teste no terminal abriu o Neovim com a interface e o Mason
       instalou o que estava pendente (gopls, delve, phpactor, helm-ls,
-      terraform-ls…). É o que a primeira abertura normal
+      terraform-ls… e o ruff novo). É o que a primeira abertura normal
       faria.
 
 2026-10-05 (outros bancos de dados, banco por app e :Espaco)

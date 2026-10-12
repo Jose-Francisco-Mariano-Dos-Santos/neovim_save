@@ -351,6 +351,8 @@ Arquivos: `lua/custom/codigo/painel.lua` (a tela) e `lua/custom/codigo/runner.lu
 | `b` | Compilar (erros vão para a quickfix) |
 | `t` / `T` | Testar o projeto / só o arquivo ou classe atual |
 | `f` | Executar **só este arquivo** (mesmo dentro de um projeto) |
+**Formatação (`<leader>cf`, e ao salvar):** além do que o LazyVim já traz (stylua, shfmt, prettier, gofumpt, sqlfluff), `lua/plugins/formatacao.lua` liga o `ruff` (ou `black`) para Python, `rustfmt`, `zig fmt` e `gersemi`/`cmake-format`; o que não estiver instalado é ignorado. C e C++ são formatados pelo clangd, que segue o `.clang-format` da pasta do projeto (sem ele, estilo LLVM). Modelos prontos em `<leader>T`, categoria `formato/`: `.clang-format` (LLVM, Allman de 4 espaços ou Google), `.editorconfig`, `rustfmt.toml` e `ruff.toml`.
+
 | `i` | Executar com arquivo de entrada (veja abaixo) |
 | `x` / `X` | Executar com **sanitizers** (ASan + UBSan + STL) / **ThreadSanitizer** (C/C++) |
 | `d` | Depurar este arquivo (C/C++, com codelldb) |

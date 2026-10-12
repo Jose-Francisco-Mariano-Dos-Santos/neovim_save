@@ -1,0 +1,13 @@
+# @no-header
+# Lido pelo ruff: formatação (<leader>cf) e avisos.
+ruff.toml: <<<EOF
+line-length = 100
+indent-width = 4
+
+[format]
+quote-style = "double"
+indent-style = "space"
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+EOF

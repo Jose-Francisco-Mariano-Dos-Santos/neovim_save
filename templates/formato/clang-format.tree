@@ -1,0 +1,25 @@
+# @no-header
+# @escolha estilo "Estilo do C/C++": llvm=LLVM (2 espaços, chave na mesma linha) | allman=Allman (4 espaços, chave na linha de baixo) | google=Google
+# O clangd (<leader>cf) e o clang-format leem este arquivo da pasta do projeto.
+.clang-format: <<<EOF
+---
+#@se estilo=llvm
+BasedOnStyle: LLVM
+IndentWidth: 2
+#@fim
+#@se estilo=allman
+BasedOnStyle: LLVM
+IndentWidth: 4
+BreakBeforeBraces: Allman
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+#@fim
+#@se estilo=google
+BasedOnStyle: Google
+#@fim
+ColumnLimit: 100
+PointerAlignment: Left
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+EOF
