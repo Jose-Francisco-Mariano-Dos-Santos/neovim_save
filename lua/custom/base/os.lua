@@ -229,6 +229,16 @@ local function clean_addr(addr)
   return (addr:gsub("%%[^%]]*", ""):gsub("^%[", ""):gsub("%]$", ""))
 end
 
+--- hexadecimal → número, dígito a dígito: tonumber(x, 16) usa o `long` do C, que no
+--- Windows tem 32 bits e achata endereços de 64 bits em 4294967295
+function M.hex(text)
+  local n = 0
+  for digit in text:gsub("^0[xX]", ""):gmatch("%x") do
+    n = n * 16 + tonumber(digit, 16)
+  end
+  return n
+end
+
 --- Linux: `ss -tulpnH`
 function M.parse_ss(text)
   local rows = {}

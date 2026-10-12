@@ -279,7 +279,7 @@ function M.parse_maps(text)
   for line in text:gmatch("[^\n]+") do
     local from, to, perms, offset, name = line:match("^(%x+)%-(%x+) (%S+) (%x+) %S+ %d+%s*(.*)$")
     if from then
-      rows[#rows + 1] = { from = tonumber(from, 16), to = tonumber(to, 16), perms = perms, offset = offset, name = name }
+      rows[#rows + 1] = { from = O.hex(from), to = O.hex(to), perms = perms, offset = offset, name = name }
     end
   end
   return rows

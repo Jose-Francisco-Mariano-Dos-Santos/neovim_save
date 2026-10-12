@@ -93,17 +93,30 @@ end
 local settings_file = vim.fn.stdpath("state") .. "/projetos.json"
 local settings ---@type table<string, RunnerSettings>
 
+--- Chave das configurações: o caminho real, com barras "/". O mesmo arquivo chega
+--- escrito de jeitos diferentes conforme o sistema (macOS: /var é atalho de
+--- /private/var; Windows: barras invertidas e nomes curtos tipo RUNNER~1), e sem
+--- isto a escolha guardada por um caminho não era achada pelo outro.
+local function settings_key(path)
+  if not path or path == "" then
+    return path
+  end
+  return vim.fs.normalize(vim.uv.fs_realpath(path) or path)
+end
+
 ---@return RunnerSettings
 function M.settings(key)
   if not settings then
     local ok, data = pcall(vim.json.decode, read(settings_file))
-    settings = ok and type(data) == "table" and data or {}
-    for k in pairs(settings) do
-      if not exists(k) then -- projeto/arquivo apagado
-        settings[k] = nil
+    data = ok and type(data) == "table" and data or {}
+    settings = {}
+    for k, v in pairs(data) do
+      if exists(k) then -- projeto/arquivo apagado fica de fora
+        settings[settings_key(k)] = v
       end
     end
   end
+  key = settings_key(key)
   settings[key] = settings[key] or {}
   return settings[key]
 end

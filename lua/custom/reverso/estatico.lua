@@ -13,6 +13,7 @@ local M = {}
 local uv = vim.uv
 local Alvo = require("custom.reverso.alvo")
 local ui = require("custom.base.ui")
+local hex = require("custom.base.os").hex -- endereços de 64 bits: tonumber(x, 16) falha no Windows
 local notify = ui.notifier("Reverso")
 
 --- acima disto a desmontagem inteira pergunta antes (o texto fica ~10x maior que o arquivo)
@@ -251,14 +252,14 @@ function M.parse_functions(text)
       addr, kind, name = line:match("^(%x+) (%a) (.+)$") -- rótulo de assembly: sem tamanho
     end
     if addr and (kind == "T" or kind == "t" or kind == "W" or kind == "w") then
-      list[#list + 1] = { name = name, addr = addr, size = size and tonumber(size, 16) or 0 }
+      list[#list + 1] = { name = name, addr = addr, size = size and hex(size) or 0 }
     end
   end
   -- sem tamanho: vai até a próxima função
   for i, f in ipairs(list) do
     local nxt = list[i + 1]
     if f.size == 0 and nxt then
-      f.size = math.max(0, tonumber(nxt.addr, 16) - tonumber(f.addr, 16))
+      f.size = math.max(0, hex(nxt.addr) - hex(f.addr))
     end
   end
   return list
@@ -330,7 +331,7 @@ function M.disasm(path)
       if not f then
         return
       end
-      local start = tonumber(f.addr, 16)
+      local start = hex(f.addr)
       local extra = { ("--start-address=0x%x"):format(start) }
       if f.size > 0 then
         extra[#extra + 1] = ("--stop-address=0x%x"):format(start + f.size)

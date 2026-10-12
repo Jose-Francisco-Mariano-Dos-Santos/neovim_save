@@ -622,6 +622,12 @@ do
   vim.fn.writefile({ "int dobro(int valor) { return valor * 2; }", "int main(void) { return dobro(21) - 42; }" }, file)
   ok(R.profile(file).id == "padrao" and vim.deep_equal(R.profile(file).flags, { "-g" }), "sem escolha: compila como sempre compilou (-g)")
   ok(R.profile("").id == "padrao", "buffer sem nome: perfil padrão")
+  -- o mesmo arquivo por outro caminho (atalho de pasta) tem as mesmas configurações:
+  -- é o caso do /var → /private/var do macOS
+  if not O.is_win and uv.fs_symlink(dir, tmp .. "/perfis-atalho") then
+    ok(R.settings(tmp .. "/perfis-atalho/p.c") == R.settings(file), "configurações do arquivo valem por qualquer caminho até ele (atalho de pasta)")
+  end
+  ok(R.settings((file:gsub("/perfis/", "/perfis//"))) == R.settings(file), "configurações do arquivo: barra repetida no caminho não cria outra entrada")
   local saved_file_settings = R.save_settings
   R.save_settings = function() end -- o projetos.json real não é gravado pelos testes
   vim.cmd.edit(vim.fn.fnameescape(file))
