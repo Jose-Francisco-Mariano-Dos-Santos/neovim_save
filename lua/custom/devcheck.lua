@@ -1183,11 +1183,20 @@ function M.install_script(tools)
     end
   end
   if #pkgs > 0 then
-    local cmd = pm.install .. " " .. table.concat(pkgs, " ")
+    -- Tudo num comando só é rápido, mas se UM pacote não existir nesta distro
+    -- (nome diferente no Mint/Debian/Ubuntu antigo...) o gerenciador recusa a
+    -- lista inteira e, com o `set -e` do prelúdio, o script morria ali sem
+    -- instalar nada. Agora: tenta em lote; se falhar, um por vez, e segue.
+    local list = table.concat(pkgs, " ")
+    local block = { "echo '==> pacotes do sistema (" .. pm.name .. ")'" }
     if pm.update then
-      cmd = pm.update .. " && " .. cmd
+      block[#block + 1] = pm.update .. " || echo '!! não atualizou a lista de pacotes (continuando)'"
     end
-    table.insert(parts, 3, "echo '==> pacotes do sistema (" .. pm.name .. ")'\n" .. cmd)
+    block[#block + 1] = ("if ! %s %s; then"):format(pm.install, list)
+    block[#block + 1] = "  echo; echo '!! a instalação em lote falhou: tentando um pacote por vez'"
+    block[#block + 1] = ("  for p in %s; do %s \"$p\" || echo \"!! falhou: pacote $p\"; done"):format(list, pm.install)
+    block[#block + 1] = "fi"
+    table.insert(parts, 3, table.concat(block, "\n"))
   end
   vim.list_extend(parts, posts)
   parts[#parts + 1] = "echo; echo '==> pronto'"
