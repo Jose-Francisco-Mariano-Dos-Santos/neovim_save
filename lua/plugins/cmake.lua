@@ -38,6 +38,18 @@ return {
       },
     },
   },
+  -- o lint embutido do neocmakelsp acusa "[C0301] Line too long" e só deixa
+  -- mudar o limite, não desligar; o cmakelint acima já cobre o resto
+  {
+    "neovim/nvim-lspconfig",
+    opts = {
+      servers = {
+        neocmake = {
+          init_options = { lint = { enable = false } },
+        },
+      },
+    },
+  },
   {
     "folke/snacks.nvim",
     keys = {
