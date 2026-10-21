@@ -25,6 +25,19 @@ local function runner(key, fn, desc)
 end
 
 return {
+  -- cmakelint (extra lang.cmake) lê os filtros de ./cmakelintrc: desliga
+  -- wonkycase (acusa FetchContent_Declare, que é o nome oficial) e linelength
+  {
+    "mfussenegger/nvim-lint",
+    optional = true,
+    opts = {
+      linters = {
+        cmakelint = {
+          prepend_args = { "--config=" .. vim.fn.stdpath("config") .. "/cmakelintrc" },
+        },
+      },
+    },
+  },
   {
     "folke/snacks.nvim",
     keys = {
