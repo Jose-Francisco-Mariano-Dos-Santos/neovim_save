@@ -22,6 +22,7 @@ return {
       esp("u", "upload", "Gravar na Placa"),
       esp("m", "monitor", "Monitor Serial"),
       esp("g", "up", "Gravar + Monitor"),
+      esp("q", "parar", "Fechar Monitor Serial (libera a porta)"),
       esp("e", "ambiente", "Placa do Projeto (vários [env])"),
       esp("a", "placa", "Acrescentar Placa ao Projeto"),
       esp("o", "porta", "Porta Serial do Projeto"),

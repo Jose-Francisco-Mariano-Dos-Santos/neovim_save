@@ -204,6 +204,17 @@ ok(r.said("Fora de um projeto"), "fora de projeto: diz como criar um", r.all())
 vim.cmd.cd(vim.fn.fnameescape(multi))
 vim.cmd.edit(vim.fn.fnameescape(multi .. "/platformio.ini"))
 
+local mon = vim.api.nvim_create_buf(false, true)
+E.serial_terms = { mon }
+r = user({}, function()
+  E.parar()
+end)
+ok(r.said("porta está livre") and not vim.api.nvim_buf_is_valid(mon), "parar: fecha o terminal do monitor", r.all())
+r = user({}, function()
+  E.parar()
+end)
+ok(r.said("Nenhum monitor"), "parar: sem monitor aberto, avisa", r.all())
+
 section("Placas: acrescentar placa, apagar flash e bibliotecas")
 r = user({}, function()
   E.placa("uno")

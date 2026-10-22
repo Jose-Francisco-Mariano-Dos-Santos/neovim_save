@@ -473,6 +473,7 @@ Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o scrip
 | `<leader>Eu` | `upload` | Gravar na placa |
 | `<leader>Em` | `monitor` | Monitor serial |
 | `<leader>Eg` | `up` | Gravar e abrir o monitor |
+| `<leader>Eq` | `parar` | Fechar o monitor serial (do `Em`/`Eg`) e liberar a porta para outro programa |
 | `<leader>Ee` | `ambiente [nome]` | Projeto com várias placas (`[env:...]`): qual compilar e gravar |
 | `<leader>Ea` | `placa [id]` | Acrescentar outra placa ao projeto (o mesmo código em duas placas) |
 | `<leader>Eo` | `porta [porta\|auto]` | Fixar a porta serial do projeto (duas placas ligadas ao mesmo tempo) |

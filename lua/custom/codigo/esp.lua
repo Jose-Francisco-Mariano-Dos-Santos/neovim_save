@@ -27,6 +27,7 @@ M.subcommands = {
   "upload",
   "monitor",
   "up",
+  "parar",
   "ambiente",
   "porta",
   "placa",
@@ -273,6 +274,9 @@ function M.pick_board(prompt, cb)
   end)
 end
 
+--- terminais do monitor/up: seguram a porta serial até o M.parar
+M.serial_terms = {}
+
 --- roda `esp <args>` no terminal de baixo; on_ok() se terminar com sucesso
 function M.term(args, cwd, on_ok)
   if not need_bin() then
@@ -285,6 +289,9 @@ function M.term(args, cwd, on_ok)
     auto_close = false,
     win = { position = "bottom", height = 0.35, title = " esp " .. table.concat(args, " ") .. " " },
   })
+  if (args[1] == "monitor" or args[1] == "up") and win and win.buf then
+    table.insert(M.serial_terms, win.buf)
+  end
   if on_ok and win and win.buf then
     vim.api.nvim_create_autocmd("TermClose", {
       buffer = win.buf,
@@ -521,6 +528,26 @@ M.teste = in_project("teste", { env = true, port = true })
 M.limpar = in_project("limpar", { env = true })
 M.atualizar = in_project("atualizar")
 M.clangd = in_project("clangd")
+
+--- fecha o monitor serial (<leader>Em/<leader>Eg) e libera a porta para outro programa
+function M.parar()
+  local n = 0
+  for _, buf in ipairs(M.serial_terms) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      local job = vim.b[buf].terminal_job_id
+      if job then
+        pcall(vim.fn.jobstop, job)
+      end
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      n = n + 1
+    end
+  end
+  M.serial_terms = {}
+  if n == 0 then
+    return notify("Nenhum monitor serial aberto pelo <leader>E")
+  end
+  notify("Monitor serial fechado: a porta está livre")
+end
 
 local erase = in_project("apagar", { env = true, port = true })
 --- apaga a flash inteira: só depois do "Sim" ("Não" vem primeiro)
