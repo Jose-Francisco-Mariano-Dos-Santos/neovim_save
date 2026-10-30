@@ -370,3 +370,23 @@ for _, os_name in ipairs({ "mac", "windows" }) do
   ok(DC.pkg_for(val, pm) == (os_name == "mac" and "cask:docker-desktop" or "Docker.DockerDesktop"), os_name .. ": para o lab, instala o Docker")
   DC.os = saved_os
 end
+
+section("DevCheck: regressões vistas no CI do Windows")
+do
+  local found, off = DC.found({
+    check = function()
+      return ("chrome.exe"):gsub("%.exe$", "")
+    end,
+    why = "",
+  })
+  ok(found == "chrome" and off == nil, "checagem que termina em gsub não vira 'achado em 1'", tostring(off))
+  -- depois de instalar, o PATH da sessão só GANHA pastas (nada some)
+  local saved = vim.env.PATH
+  local before = vim.env.PATH
+  DC.refresh_path(O.is_win and "C:\\Windows\\System32;C:\\pasta-nova-do-registro" or nil)
+  ok(vim.startswith(vim.env.PATH, before), "refresh_path soma ao PATH, não troca", vim.env.PATH)
+  if O.is_win then
+    ok(vim.env.PATH:find("pasta-nova-do-registro", 1, true) ~= nil, "Windows: entra a pasta nova do registro")
+  end
+  vim.env.PATH = saved
+end

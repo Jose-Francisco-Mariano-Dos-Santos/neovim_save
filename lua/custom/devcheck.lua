@@ -1514,7 +1514,9 @@ function M.found(tool)
     return engine and ("lab:" .. engine) or nil
   end
   if tool.check then
-    return tool.check()
+    -- só o 1º valor: uma checagem que termina em gsub devolve também a contagem,
+    -- que viraria a "pasta fora do PATH" ("achado em 1")
+    return (tool.check())
   end
   local off
   for _, bin in ipairs(type(tool.bin) == "table" and tool.bin or { tool.bin }) do
@@ -1836,26 +1838,42 @@ end
 
 --- Depois de instalar: o PATH desta sessão passa a ver o que acabou de entrar
 --- (Windows: o PATH novo do registro; todos: as pastas de M.extra_dirs())
-function M.refresh_path()
+function M.refresh_path(registry)
   local sep = IS_WIN and ";" or ":"
-  if IS_WIN then
-    local out = vim.fn.system({
-      "powershell.exe",
-      "-NoProfile",
-      "-Command",
-      "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
-    })
-    if vim.v.shell_error == 0 and vim.trim(out) ~= "" then
-      vim.env.PATH = vim.trim(out)
-    end
+  -- no Windows o PATH não diferencia maiúsculas
+  local function key(d)
+    d = vim.fs.normalize(d)
+    return IS_WIN and d:lower() or d
   end
   local have = {}
   for d in (vim.env.PATH or ""):gmatch("[^" .. sep .. "]+") do
-    have[vim.fs.normalize(d)] = true
+    have[key(d)] = true
+  end
+  local function add(d)
+    if d ~= "" and not have[key(d)] then
+      have[key(d)] = true
+      vim.env.PATH = (vim.env.PATH or "") .. sep .. d
+    end
+  end
+  if IS_WIN then
+    -- SOMA o PATH do registro (onde o winget e os instaladores escrevem) ao desta
+    -- sessão; trocar perderia o que a sessão já tinha (ex.: a pasta do win32yank)
+    local out = registry
+      or vim.fn.system({
+        "powershell.exe",
+        "-NoProfile",
+        "-Command",
+        "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+      })
+    if registry or vim.v.shell_error == 0 then
+      for d in vim.trim(out):gmatch("[^;]+") do
+        add(d)
+      end
+    end
   end
   for _, d in ipairs(M.extra_dirs()) do
-    if not have[d] and vim.uv.fs_stat(d) then
-      vim.env.PATH = (vim.env.PATH or "") .. sep .. d
+    if vim.uv.fs_stat(d) then
+      add(d)
     end
   end
 end

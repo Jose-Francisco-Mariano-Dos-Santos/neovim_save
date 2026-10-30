@@ -42,13 +42,15 @@ jobs:
         shell: pwsh
         run: |
           nvim -l lua/custom/devcheck.lua --so cfr,jadx,redis-cli,xxd,file,wabt --yes --no-plugins
-          $B = "$env:LOCALAPPDATA\nvim-tools\bin"
+          # o que já existia no runner (xxd e file vêm no PATH com o Git) não é reinstalado:
+          # confere o comando, venha do runner ou do atalho em nvim-tools\bin
+          $env:Path = "$env:Path;$env:LOCALAPPDATA\nvim-tools\bin"
           foreach ($t in 'cfr', 'jadx', 'redis-cli', 'xxd', 'file', 'wasm2wat') {
-            if (-not (Test-Path "$B\$t.cmd")) { Write-Error "o instalador não criou $t"; exit 1 }
+            if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Write-Error "falta $t depois do DevCheck"; exit 1 }
           }
-          & "$B\redis-cli.cmd" --version; if ($LASTEXITCODE) { exit 1 }
-          & "$B\wasm2wat.cmd" --version; if ($LASTEXITCODE) { exit 1 }
-          'abc' | & "$B\xxd.cmd"; if ($LASTEXITCODE) { exit 1 }
+          redis-cli --version; if ($LASTEXITCODE) { exit 1 }
+          wasm2wat --version; if ($LASTEXITCODE) { exit 1 }
+          'abc' | xxd; if ($LASTEXITCODE) { exit 1 }
           nvim -l lua/custom/devcheck.lua --list
 
       - name: DevCheck instala de verdade (macOS)
