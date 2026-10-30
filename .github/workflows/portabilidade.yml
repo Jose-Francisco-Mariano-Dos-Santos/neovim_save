@@ -28,7 +28,32 @@ jobs:
           version: stable
 
       - name: Testes (tests/run.lua)
+        # no Linux o runner tem Docker: constrói o laboratório Linux e roda strace/ltrace/valgrind nele
+        env:
+          NVIM_TESTE_LAB: ${{ runner.os == 'Linux' && '1' || '' }}
         run: nvim --headless -u NONE -l tests/run.lua
 
       - name: DevCheck (lista o que este sistema teria que instalar)
         run: nvim -l lua/custom/devcheck.lua --list
+
+      # Instaladores próprios de verdade (downloads pequenos; Ghidra e Vulkan SDK ficam de fora)
+      - name: DevCheck instala de verdade (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          nvim -l lua/custom/devcheck.lua --so cfr,jadx,redis-cli,xxd,file,wabt --yes --no-plugins
+          $B = "$env:LOCALAPPDATA\nvim-tools\bin"
+          foreach ($t in 'cfr', 'jadx', 'redis-cli', 'xxd', 'file', 'wasm2wat') {
+            if (-not (Test-Path "$B\$t.cmd")) { Write-Error "o instalador não criou $t"; exit 1 }
+          }
+          & "$B\redis-cli.cmd" --version; if ($LASTEXITCODE) { exit 1 }
+          & "$B\wasm2wat.cmd" --version; if ($LASTEXITCODE) { exit 1 }
+          'abc' | & "$B\xxd.cmd"; if ($LASTEXITCODE) { exit 1 }
+          nvim -l lua/custom/devcheck.lua --list
+
+      - name: DevCheck instala de verdade (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          nvim -l lua/custom/devcheck.lua --so esp,cqlsh --yes --no-plugins
+          command -v esp && command -v cqlsh
+          nvim -l lua/custom/devcheck.lua --list

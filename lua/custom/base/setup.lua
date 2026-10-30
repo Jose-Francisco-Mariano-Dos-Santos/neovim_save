@@ -9,10 +9,25 @@
 local api = vim.api
 
 ---------------------------------------------------------------
+-- PATH: programas instalados em ~/.local/bin, /usr/sbin, nvim-tools (Windows)...
+-- mesmo quando o terminal/atalho que abriu o Neovim não tem essas pastas
+-- (lua/custom/base/os.lua, extend_path)
+---------------------------------------------------------------
+require("custom.base.os").extend_path()
+
+---------------------------------------------------------------
 -- Busca: contador [atual/total] flutuando em cima do resultado
 -- (lua/custom/interface/searchcount.lua)
 ---------------------------------------------------------------
 require("custom.interface.searchcount").setup()
+
+---------------------------------------------------------------
+-- Tabelas markdown em comentários de código, desenhadas com bordas;
+-- links markdown ([x](#secao), [x](outra.md#secao)) seguidos com <CR>/gf/gx
+-- (lua/custom/interface/{tabelas,links}.lua)
+---------------------------------------------------------------
+require("custom.interface.tabelas").setup()
+require("custom.interface.links").setup()
 
 ---------------------------------------------------------------
 -- Tree-sitter: queries de injeção enxutas (ts/*.scm)

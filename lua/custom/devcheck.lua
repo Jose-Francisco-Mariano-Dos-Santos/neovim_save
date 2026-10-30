@@ -3,16 +3,26 @@
 --
 -- Verifica programas, pacotes do sistema, fonte e clipboard; lista o que
 -- falta e instala pelo gerenciador do sistema:
---   Linux   apt, dnf, pacman, zypper (+ instaladores sem sudo em ~/.local/bin)
---   macOS   Homebrew (https://brew.sh)
---   Windows winget (já vem no Windows 10/11)
--- x86_64 e arm64. O que não tiver pacote aparece com a instrução manual.
+--   Linux   apt, dnf, pacman, zypper, apk, xbps (+ instaladores sem sudo em ~/.local/bin)
+--   macOS   Homebrew (https://brew.sh) (+ instaladores na pasta bin do Homebrew)
+--   Windows winget (já vem no Windows 10/11) (+ instaladores em %LOCALAPPDATA%\nvim-tools)
+-- x86_64 e arm64. O que não tiver pacote nem instalador aparece com a instrução manual.
+--
+-- Tolerante a diferenças entre sistemas e a falhas:
+--   * nome de pacote com alternativas: "openjdk-21-jdk|default-jdk" (a primeira
+--     que existir neste sistema); no Linux confere antes e, se nenhuma existir,
+--     mostra os nomes parecidos;
+--   * um pacote que falha não derruba os outros (lote → um por vez) e no fim
+--     sai a lista do que falhou;
+--   * programa instalado fora do PATH (~/.local/bin, /usr/sbin...) é achado e
+--     avisado (lua/custom/base/os.lua põe essas pastas no PATH do Neovim).
 --
 -- Sistema novo (antes mesmo dos plugins existirem):
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua          interativo
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   só lista
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    instala tudo
 --     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais   pergunta também os opcionais (○)
+--     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --so cfr,jadx   só estas (mesmo opcionais)
 --   No fim, oferece restaurar os plugins nas versões do lazy-lock.json.
 --
 -- Dentro do Neovim:  :DevCheck
@@ -20,7 +30,7 @@
 --     Y = copiar comando que instala tudo   q = fechar
 --
 -- Para acrescentar uma ferramenta: adicione em M.groups (bin, why e
--- pkg e/ou script). Não depende de nenhum plugin nem de outro módulo.
+-- pkg/brew/winget e/ou script/sh_mac/ps). Não depende de nenhum plugin nem de outro módulo.
 ------------------------------------------------------------------
 local M = {}
 
@@ -41,7 +51,14 @@ local OS_NAME = { windows = "Windows", mac = "macOS", linux = "Linux" }
 
 ---@type DevManager[]
 M.managers = {
-  { name = "apt", os = "linux", bin = "apt-get", update = "sudo apt-get update", install = "sudo apt-get install -y" },
+  {
+    name = "apt",
+    os = "linux",
+    bin = "apt-get",
+    -- espera o apt do sistema (atualização automática) em vez de falhar na hora
+    update = "sudo apt-get -o DPkg::Lock::Timeout=120 update",
+    install = "sudo apt-get -o DPkg::Lock::Timeout=120 install -y",
+  },
   { name = "dnf", os = "linux", bin = "dnf", install = "sudo dnf install -y" },
   {
     name = "pacman",
@@ -51,6 +68,8 @@ M.managers = {
     install = "sudo pacman -S --needed --noconfirm",
   },
   { name = "zypper", os = "linux", bin = "zypper", update = "sudo zypper refresh", install = "sudo zypper install -y" },
+  { name = "apk", os = "linux", bin = "apk", update = "sudo apk update", install = "sudo apk add" },
+  { name = "xbps", os = "linux", bin = "xbps-install", update = "sudo xbps-install -S", install = "sudo xbps-install -y" },
   { name = "brew", os = "mac", bin = "brew", update = "brew update", install = "brew install" },
   {
     name = "winget",
@@ -89,8 +108,90 @@ case "$(uname -m)" in
   aarch64|arm64) A=arm64; X=arm64 ;;
   *) echo "arquitetura $(uname -m) não suportada"; exit 1 ;;
 esac
-latest() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4; }
+# última tag; sem a API do GitHub (limite de 60 pedidos/hora), pelo redirecionamento da página
+latest() {
+  local t
+  t=$(curl -fsSL "https://api.github.com/repos/$1/releases/latest" 2>/dev/null | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4) || true
+  [ -n "$t" ] || t=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" | sed 's#.*/tag/##')
+  case "$t" in ""|http*) echo "!! não achei a última versão de $1" >&2; return 1 ;; esac
+  echo "$t"
+}
+# root (container, VPS nova) ou sistema sem sudo: roda direto
+if [ "$(id -u)" = 0 ] || ! command -v sudo >/dev/null 2>&1; then sudo() { "$@"; }; fi
+# algum destes comandos existe? (também nas pastas que costumam ficar fora do PATH)
+have() {
+  for b in "$@"; do
+    command -v "$b" >/dev/null 2>&1 && return 0
+    for d in "$B" /usr/sbin /sbin /usr/local/bin /opt/homebrew/bin; do [ -x "$d/$b" ] && return 0; done
+  done
+  return 1
+}
 ]]
+
+--- Funções do gerenciador para o script (Linux): o pacote existe? já está instalado?
+--- nomes parecidos (quando o pedido não existe nesta distro/versão)
+M.pm_shell = {
+  apt = {
+    avail = [[apt-cache show "$1" >/dev/null 2>&1]],
+    installed = [[dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed']],
+    similar = [[apt-cache search --names-only "^${1%%[-.0-9]*}" 2>/dev/null | cut -d' ' -f1]],
+  },
+  dnf = {
+    avail = [[dnf -q info "$1" >/dev/null 2>&1]],
+    installed = [[rpm -q "$1" >/dev/null 2>&1]],
+    similar = [[dnf -q repoquery --qf '%{name}\n' "${1%%[-.0-9]*}*" 2>/dev/null]],
+  },
+  pacman = {
+    avail = [[pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1]],
+    installed = [[pacman -Q "$1" >/dev/null 2>&1]],
+    similar = [[pacman -Ssq "^${1%%[-.0-9]*}" 2>/dev/null]],
+  },
+  zypper = {
+    avail = [[zypper -q info "$1" 2>/dev/null | grep -q '^Name']],
+    installed = [[rpm -q "$1" >/dev/null 2>&1]],
+    similar = [[zypper -q se "${1%%[-.0-9]*}" 2>/dev/null | awk -F'|' 'NR>2{gsub(/ /,"",$2); print $2}']],
+  },
+  apk = {
+    avail = [[apk search -e "$1" 2>/dev/null | grep -q .]],
+    installed = [[apk info -e "$1" >/dev/null 2>&1]],
+    similar = [[apk search "${1%%[-.0-9]*}" 2>/dev/null | sed 's/-[0-9].*//']],
+  },
+  xbps = {
+    avail = [[xbps-query -R "$1" >/dev/null 2>&1]],
+    installed = [[xbps-query "$1" >/dev/null 2>&1]],
+    similar = [[xbps-query -Rs "${1%%[-.0-9]*}" 2>/dev/null | awk '{print $2}' | sed 's/-[0-9].*//']],
+  },
+}
+
+--- Parte do script que escolhe, entre as alternativas, o pacote que existe (Linux)
+---@param pm DevManager
+function M.pm_functions(pm)
+  local f = M.pm_shell[pm.name]
+  return table.concat({
+    ("avail() { %s; }"):format(f.avail),
+    ("installed() { %s; }"):format(f.installed),
+    ("similar() { { %s; } | sort -u | head -6 | tr '\\n' ' '; }"):format(f.similar),
+    [[PKGS=""; FALHAS=""
+# want <ferramenta> <pacote[,alternativa...]>... — guarda em PKGS o 1º nome que existe neste sistema
+want() {
+  local t=$1 spec p got s alt; shift
+  for spec in "$@"; do
+    got=""
+    for p in ${spec//,/ }; do
+      if installed "$p" || avail "$p"; then got=$p; break; fi
+    done
+    if [ -n "$got" ]; then
+      PKGS="$PKGS $got"
+    else
+      s=$(similar "${spec%%,*}")
+      alt=${spec//,/ / }
+      echo "!! $t: não existe o pacote $alt neste sistema${s:+ — parecidos: $s}"
+      FALHAS="$FALHAS $t"
+    fi
+  done
+}]],
+  }, "\n")
+end
 
 -- pasta desta config (este arquivo é lua/custom/devcheck.lua)
 M.config_dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))))
@@ -169,7 +270,11 @@ install -m755 tofu "$B/"]],
 curl -fsSL "https://github.com/jesseduffield/lazydocker/releases/download/$v/lazydocker_${v#v}_Linux_$X.tar.gz" | tar xz lazydocker
 install -m755 lazydocker "$B/"]],
   -- engenharia reversa (<leader>B)
-  -- CFR: um .jar só; o comando `cfr` é um atalho para `java -jar`
+  -- radare2: o Debian 13 tirou o pacote do apt; o .deb oficial do GitHub serve em Debian e Ubuntu
+  radare2 = [[v=$(latest radareorg/radare2)
+curl -fsSLo "radare2_${v}_$A.deb" "https://github.com/radareorg/radare2/releases/download/$v/radare2_${v}_$A.deb"
+sudo apt-get install -y "./radare2_${v}_$A.deb"]],
+  -- CFR:um .jar só; o comando `cfr` é um atalho para `java -jar`
   cfr = [[v=$(latest leibnitz27/cfr)
 D="$HOME/.local/share/cfr"; mkdir -p "$D"
 curl -fsSLo "$D/cfr.jar" "https://github.com/leibnitz27/cfr/releases/download/$v/cfr-$v.jar"
@@ -203,6 +308,194 @@ unzip -q aws.zip
 curl -fsSL "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-linux-$G.tar.gz" | tar xz -C "$HOME/.local"
 "$HOME/.local/google-cloud-sdk/install.sh" --quiet --usage-reporting=false --path-update=false --command-completion=false
 for b in gcloud gsutil bq; do ln -sf "$HOME/.local/google-cloud-sdk/bin/$b" "$B/$b"; done]],
+  -- Oracle Instant Client (zip público, sem login); o sqlplus precisa achar as .so
+  -- da pasta dele, por isso o atalho é um script que liga o LD_LIBRARY_PATH
+  sqlplus = [[S=$([ "$A" = amd64 ] && echo linuxx64 || echo linux-arm64)
+D="$HOME/.local/oracle"; rm -rf "$D"; mkdir -p "$D"
+for p in basiclite sqlplus; do
+  curl -fsSLo "$p.zip" "https://download.oracle.com/otn_software/linux/instantclient/instantclient-$p-$S.zip"
+  unzip -oq "$p.zip" -d "$D"
+done
+IC=$(ls -d "$D"/instantclient_* | head -1)
+# Debian 13 / Ubuntu 24.04 renomearam a libaio.so.1 para libaio.so.1t64: um link na pasta do sqlplus resolve
+if ! ldconfig -p 2>/dev/null | grep -q 'libaio\.so\.1 '; then
+  t64=$(ldconfig -p 2>/dev/null | grep -o '/[^ ]*libaio\.so\.1t64[^ ]*' | head -1)
+  [ -n "$t64" ] && ln -sf "$t64" "$IC/libaio.so.1"
+fi
+printf '#!/bin/sh\nLD_LIBRARY_PATH="%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "%s/sqlplus" "$@"\n' "$IC" "$IC" > "$B/sqlplus"
+chmod +x "$B/sqlplus"]],
+}
+
+---------------------------------------------------------------
+-- Instaladores do macOS (bash; vão para a pasta bin do Homebrew, que já está no PATH)
+---------------------------------------------------------------
+M.prelude_mac = [[
+set -e
+B="$(brew --prefix 2>/dev/null)/bin"; [ -d "$B" ] || { B="$HOME/.local/bin"; mkdir -p "$B"; }
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; cd "$W"
+]]
+
+-- Xcode Command Line Tools: clang, clang++, make, lldb, git (abre a janela da Apple)
+local xcode = [[if xcode-select -p >/dev/null 2>&1; then echo "já instaladas"; else
+xcode-select --install || true
+echo ">> Conclua a instalação na janela da Apple e rode o DevCheck de novo"; fi]]
+
+local mac_scripts = {
+  xcode = xcode,
+  esp = ('ln -sf "%s/bin/esp" "$B/esp"'):format(M.config_dir),
+  cqlsh = scripts.cqlsh,
+  frida = scripts.frida,
+  sqlplus = [[brew tap InstantClientTap/instantclient
+brew install instantclient-basiclite instantclient-sqlplus]],
+}
+
+---------------------------------------------------------------
+-- Instaladores do Windows (PowerShell 5.1, sem administrador): cada ferramenta
+-- fica em %LOCALAPPDATA%\nvim-tools\<nome>, com um atalho .cmd em ...\nvim-tools\bin,
+-- pasta que entra no PATH do usuário uma vez só.
+-- Cuidado: o PowerShell não diferencia maiúsculas nos nomes de variável: um
+-- `$b` num laço apaga o `$B` (pasta dos atalhos). Laços usam `$n`.
+---------------------------------------------------------------
+M.prelude_win = [[
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$T = Join-Path $env:LOCALAPPDATA 'nvim-tools'
+$B = Join-Path $T 'bin'
+New-Item -ItemType Directory -Force -Path $B | Out-Null
+$Falhas = @()
+function Update-Path {
+  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+function Add-UserPath($d) {
+  $u = [Environment]::GetEnvironmentVariable('Path', 'User'); if (-not $u) { $u = '' }
+  if (($u -split ';') -notcontains $d) { [Environment]::SetEnvironmentVariable('Path', ($u.TrimEnd(';') + ';' + $d).TrimStart(';'), 'User') }
+  if (($env:Path -split ';') -notcontains $d) { $env:Path = $env:Path + ';' + $d }
+}
+Add-UserPath $B
+function Get-File($url, $out) { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out }
+# última tag; sem a API (limite de 60/hora) vai pelo redirecionamento da página
+function Get-Latest($repo) {
+  try { return (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases/latest").tag_name } catch {}
+  $loc = (curl.exe -sI "https://github.com/$repo/releases/latest" | Select-String -Pattern '^location:\s*(\S+)').Matches.Groups[1].Value
+  if (-not $loc) { throw "não achei a última versão de $repo" }
+  return ($loc -split '/tag/')[-1]
+}
+function Get-Asset($repo, $pattern) {
+  $rel = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases/latest"
+  $a = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+  if (-not $a) { throw "nenhum arquivo '$pattern' na última versão de $repo" }
+  return $a.browser_download_url
+}
+function Expand-Fresh($file, $dir) {
+  if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  if ($file -match '\.zip$') { Expand-Archive -Path $file -DestinationPath $dir -Force } else { tar -xzf $file -C $dir; if ($LASTEXITCODE) { throw 'tar falhou' } }
+}
+function Find-One($dir, $name) {
+  $f = Get-ChildItem -Path $dir -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+  if (-not $f) { throw "não achei $name em $dir" }
+  return $f
+}
+function New-Shim($name, $cmdline) { Set-Content -Encoding ASCII -Path (Join-Path $B "$name.cmd") -Value "@echo off`r`n$cmdline %*" }
+function Get-Python {
+  foreach ($p in 'py', 'python', 'python3') {
+    $c = Get-Command $p -ErrorAction SilentlyContinue
+    if ($c -and $c.Source -notmatch 'WindowsApps') { return $c.Source }
+  }
+  throw 'Python não encontrado: instale o python3 pelo DevCheck antes'
+}
+# ambiente Python próprio (não mexe no Python do sistema) e atalhos para os comandos dele
+function New-Venv($name, $pkgs, $bins) {
+  $py = Get-Python; $d = Join-Path $T $name
+  if ((Split-Path $py -Leaf) -eq 'py.exe') { & $py -3 -m venv $d } else { & $py -m venv $d }
+  if ($LASTEXITCODE) { throw 'python -m venv falhou' }
+  $vpy = Join-Path $d 'Scripts\python.exe'
+  & $vpy -m pip install -q -U @pkgs; if ($LASTEXITCODE) { throw 'pip install falhou' }
+  foreach ($n in $bins) {
+    $exe = Join-Path $d "Scripts\$n.exe"
+    if (Test-Path $exe) { New-Shim $n ('"' + $exe + '"') } else { New-Shim $n ('"' + $vpy + '" "' + (Join-Path $d "Scripts\$n") + '"') }
+  }
+}
+# atalho para um programa que vem com o Git for Windows (usr\bin), fora do PATH
+function New-GitShim($name) {
+  $git = (Get-Command git -ErrorAction SilentlyContinue).Source
+  if (-not $git) { throw 'Git não encontrado: instale o git pelo DevCheck antes' }
+  $root = Split-Path (Split-Path $git)
+  $exe = @("$root\usr\bin\$name.exe", "$(Split-Path $root)\usr\bin\$name.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $exe) { throw "o Git deste PC não tem usr\bin\$name.exe" }
+  New-Shim $name ('"' + $exe + '"')
+}
+# um passo isolado: se falhar, avisa e segue para o próximo
+function Step($label, [scriptblock]$sb) {
+  Write-Host ''; Write-Host "==> $label"
+  $W = Join-Path $env:TEMP ('devcheck-' + [guid]::NewGuid()); New-Item -ItemType Directory -Force -Path $W | Out-Null
+  Push-Location $W; $old = $ErrorActionPreference; $ErrorActionPreference = 'Stop'
+  try { & $sb } catch { Write-Host "!! falhou: $label - $($_.Exception.Message)" -ForegroundColor Red; $script:Falhas += $label }
+  finally { $ErrorActionPreference = $old; Pop-Location; Remove-Item -Recurse -Force $W -ErrorAction SilentlyContinue }
+}
+# 0 = instalou · 0x8A15002B = nada para atualizar · 0x8A150061 = já instalado
+$WingetOk = @(0, -1978335189, -1978335135)
+# tenta os IDs na ordem (nome muda entre versões: PHP.PHP.8.3 / PHP.PHP.8.4)
+function Install-Winget($label, $ids) {
+  foreach ($id in $ids) {
+    Write-Host ''; Write-Host "==> $label ($id)"
+    winget install -e --accept-source-agreements --accept-package-agreements --id $id
+    if ($WingetOk -contains $LASTEXITCODE) { return }
+    Write-Host "!! winget não instalou $id (código $LASTEXITCODE)" -ForegroundColor Yellow
+  }
+  $script:Falhas += $label
+}
+]]
+
+local ps_scripts = {
+  mvn = [[$meta = [xml](Invoke-WebRequest -UseBasicParsing 'https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/maven-metadata.xml').Content
+$v = $meta.metadata.versioning.versions.version | Where-Object { $_ -match '^3\.\d+\.\d+$' } | Sort-Object { [version]$_ } | Select-Object -Last 1
+Get-File "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$v/apache-maven-$v-bin.zip" mvn.zip
+Expand-Fresh mvn.zip (Join-Path $T 'maven')
+New-Shim mvn ('call "' + (Find-One (Join-Path $T 'maven') 'mvn.cmd') + '"')]],
+  gradle = [[Get-File (Invoke-RestMethod -UseBasicParsing 'https://services.gradle.org/versions/current').downloadUrl gradle.zip
+Expand-Fresh gradle.zip (Join-Path $T 'gradle')
+New-Shim gradle ('call "' + (Find-One (Join-Path $T 'gradle') 'gradle.bat') + '"')]],
+  composer = [[$d = Join-Path $T 'composer'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+Get-File 'https://getcomposer.org/download/latest-stable/composer.phar' (Join-Path $d 'composer.phar')
+New-Shim composer ('php "' + (Join-Path $d 'composer.phar') + '"')]],
+  -- só o cliente: o zip do port para Windows (o servidor fica no container do projeto)
+  redis = [[Get-File (Get-Asset 'tporadowski/redis' '^Redis-x64-.*\.zip$') redis.zip
+Expand-Fresh redis.zip (Join-Path $T 'redis')
+New-Shim redis-cli ('"' + (Find-One (Join-Path $T 'redis') 'redis-cli.exe') + '"')]],
+  cfr = [[$v = Get-Latest 'leibnitz27/cfr'; $d = Join-Path $T 'cfr'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+Get-File "https://github.com/leibnitz27/cfr/releases/download/$v/cfr-$v.jar" (Join-Path $d 'cfr.jar')
+New-Shim cfr ('java -jar "' + (Join-Path $d 'cfr.jar') + '"')]],
+  jadx = [[$v = Get-Latest 'skylot/jadx'
+Get-File "https://github.com/skylot/jadx/releases/download/$v/jadx-$($v.TrimStart('v')).zip" jadx.zip
+Expand-Fresh jadx.zip (Join-Path $T 'jadx')
+foreach ($n in 'jadx', 'jadx-gui') { New-Shim $n ('call "' + (Join-Path $T "jadx\bin\$n.bat") + '"') }]],
+  ghidra = [[Get-File (Get-Asset 'NationalSecurityAgency/ghidra' '\.zip$') ghidra.zip
+Expand-Fresh ghidra.zip (Join-Path $T 'ghidra')
+$g = Split-Path (Find-One (Join-Path $T 'ghidra') 'ghidraRun.bat')
+[Environment]::SetEnvironmentVariable('GHIDRA_INSTALL_DIR', $g, 'User'); $env:GHIDRA_INSTALL_DIR = $g
+New-Shim analyzeHeadless ('call "' + (Join-Path $g 'support\analyzeHeadless.bat') + '"')
+New-Shim ghidra ('call "' + (Join-Path $g 'ghidraRun.bat') + '"')]],
+  wabt = [[Get-File (Get-Asset 'WebAssembly/wabt' 'windows.*\.tar\.gz$') wabt.tar.gz
+Expand-Fresh wabt.tar.gz (Join-Path $T 'wabt')
+# a versão do Windows às vezes não traz o wasm-decompile: atalho para o que vier
+$feitos = 0
+foreach ($n in 'wasm-decompile', 'wasm2wat') {
+  $exe = Get-ChildItem -Path (Join-Path $T 'wabt') -Recurse -Filter "$n.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+  if ($exe) { New-Shim $n ('"' + $exe + '"'); $feitos++ }
+}
+if (-not $feitos) { throw 'o pacote do wabt veio sem wasm-decompile e sem wasm2wat' }]],
+  platformio = [[New-Venv 'platformio' @('platformio') @('pio', 'platformio')]],
+  cqlsh = [[New-Venv 'cqlsh' @('cqlsh') @('cqlsh')]],
+  frida = [[New-Venv 'frida' @('frida-tools') @('frida', 'frida-ps', 'frida-trace')]],
+  sqlplus = [[$d = Join-Path $T 'oracle'; if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+foreach ($p in 'basiclite', 'sqlplus') {
+  Get-File "https://download.oracle.com/otn_software/nt/instantclient/instantclient-$p-windows.zip" "$p.zip"
+  Expand-Archive -Path "$p.zip" -DestinationPath $d -Force
+}
+New-Shim sqlplus ('"' + (Find-One $d 'sqlplus.exe') + '"')]],
+  xxd = [[New-GitShim 'xxd']],
+  file = [[New-GitShim 'file']],
 }
 
 ---------------------------------------------------------------
@@ -293,15 +586,36 @@ end
 
 --- cabeçalhos de biblioteca C/C++ instalados (todos os pedidos)? Os templates
 --- gráficos compilam com eles; o nome do pacote muda em cada distribuição
+--- nome no pkg-config de cada cabeçalho: acha a biblioteca mesmo quando a
+--- distribuição põe os arquivos em outra pasta (/usr/include/<arquitetura>, Nix, Linuxbrew)
+local pc_name = {
+  ["GLFW/glfw3.h"] = "glfw3",
+  ["GL/gl.h"] = "gl",
+  ["X11/Xlib.h"] = "x11",
+  ["X11/extensions/Xrandr.h"] = "xrandr",
+  ["vulkan/vulkan.h"] = "vulkan",
+}
+
 local function has_headers(...)
-  local dirs = { "/usr/include", "/usr/local/include", "/opt/homebrew/include" }
+  local dirs = {
+    "/usr/include",
+    "/usr/local/include",
+    "/opt/homebrew/include",
+    "/home/linuxbrew/.linuxbrew/include",
+    "/usr/X11R6/include",
+  }
   if vim.env.VULKAN_SDK then
     dirs[#dirs + 1] = vim.fs.normalize(vim.env.VULKAN_SDK) .. "/include"
   end
+  local pkgconfig = vim.fn.executable("pkg-config") == 1
   for _, rel in ipairs({ ... }) do
     local here = false
     for _, d in ipairs(dirs) do
       here = here or vim.uv.fs_stat(d .. "/" .. rel) ~= nil
+    end
+    if not here and pkgconfig and pc_name[rel] then
+      vim.fn.system({ "pkg-config", "--exists", pc_name[rel] })
+      here = vim.v.shell_error == 0
     end
     if not here then
       return nil
@@ -360,6 +674,16 @@ local function serial_group()
   for _, g in ipairs({ "dialout", "uucp" }) do
     if groups:find(" " .. g .. " ", 1, true) then
       return g
+    end
+  end
+end
+
+--- já entrou no grupo (usermod), mas esta sessão ainda não vê: falta sair e entrar
+local function serial_pending()
+  local groups = " " .. vim.trim(vim.fn.system({ "id", "-nG", vim.uv.os_get_passwd().username })) .. " "
+  for _, g in ipairs({ "dialout", "uucp" }) do
+    if groups:find(" " .. g .. " ", 1, true) then
+      return ("já está no grupo %s: saia da sessão e entre de novo"):format(g)
     end
   end
 end
@@ -442,9 +766,14 @@ end
 ---@field why string
 ---@field pkg? string|table<string,string>|fun(pm:string):string  pacote(s); tabela por gerenciador
 ---@field script? string              instalador sem sudo (usa M.prelude) — só Linux
+---@field needs? string|table<string,string> pacotes do sistema que o `script` precisa (Linux)
+---@field sh_mac? string              instalador bash do macOS (usa M.prelude_mac)
+---@field ps? string                  instalador PowerShell do Windows (usa M.prelude_win)
 ---@field post? string                comando depois de instalar o pacote — só Linux
----@field brew? string                fórmula do Homebrew ("cask:nome" para apps)
+---@field brew? string|false          fórmula do Homebrew ("cask:nome" para apps); false = não tem
 ---@field winget? string              ID do winget
+---@field lab? boolean                só existe no Linux: no macOS/Windows roda no laboratório (container)
+--- Em pkg, brew e winget, "a|b" = alternativas (a primeira que existir neste sistema).
 ---@field manual? table<string,string> instrução por sistema quando não há pacote
 ---@field only? string[]              só aparece nestes sistemas ("linux","mac","windows")
 ---@field optional? boolean           pesado ou de uso raro: não conta como faltando; instala só com --opcionais
@@ -473,7 +802,7 @@ M.groups = {
         why = "compilar parsers do tree-sitter",
         pkg = build,
         winget = "BrechtSanders.WinLibs.POSIX.UCRT",
-        manual = { mac = "xcode-select --install" },
+        sh_mac = xcode,
       },
       {
         bin = "node",
@@ -488,16 +817,16 @@ M.groups = {
         label = "python3",
         why = "Mason (pacotes pip)",
         pkg = { apt = "python3", dnf = "python3", pacman = "python", zypper = "python3" },
-        brew = "python@3.12",
-        winget = "Python.Python.3.12",
+        brew = "python@3.13|python@3.12|python",
+        winget = "Python.Python.3.13|Python.Python.3.12",
       },
       {
         check = has_venv,
         label = "python3-venv",
         why = "Mason cria ambientes para pacotes pip (sqlfluff...)",
         pkg = { apt = "python3-venv", dnf = "python3", pacman = "python", zypper = "python3" },
-        brew = "python@3.12",
-        winget = "Python.Python.3.12",
+        brew = "python@3.13|python@3.12|python",
+        winget = "Python.Python.3.13|Python.Python.3.12",
       },
       {
         bin = { "xclip", "xsel", "wl-copy", "pbcopy", "win32yank" },
@@ -549,7 +878,7 @@ M.groups = {
         why = "compilar (<leader>rf, <leader>rx, <leader>rd)",
         pkg = build,
         winget = "BrechtSanders.WinLibs.POSIX.UCRT",
-        manual = { mac = "xcode-select --install (traz o clang++)" },
+        sh_mac = xcode, -- traz o clang++
       },
       { bin = "cmake", why = "projetos CMake (<leader>m)", pkg = "cmake", brew = "cmake", winget = "Kitware.CMake" },
       {
@@ -564,12 +893,12 @@ M.groups = {
         label = "gdb",
         why = "debugger alternativo",
         pkg = "gdb",
-        manual = {
-          mac = "o lldb já vem com o Xcode Command Line Tools",
-          windows = "o gdb vem junto com o WinLibs (gcc/make)",
-        },
+        brew = false, -- o gdb do Homebrew não roda no Apple Silicon
+        sh_mac = xcode, -- o lldb vem com o Xcode Command Line Tools
+        winget = "BrechtSanders.WinLibs.POSIX.UCRT", -- o gdb vem junto com o WinLibs
       },
-      { bin = "valgrind", why = "vazamentos de memória (além dos sanitizers)", pkg = "valgrind", only = { "linux" } },
+      -- lab: no macOS/Windows roda no laboratório Linux (container, <leader>B)
+      { bin = "valgrind", why = "vazamentos de memória (além dos sanitizers)", pkg = "valgrind", only = { "linux" }, lab = true },
     },
   },
   {
@@ -582,7 +911,7 @@ M.groups = {
         why = "compilar e gravar na placa (precisa do python3-venv)",
         script = scripts.platformio,
         brew = "platformio",
-        manual = { windows = "python -m pip install --user platformio (e a pasta Scripts do Python no PATH)" },
+        ps = ps_scripts.platformio, -- ambiente Python próprio em %LOCALAPPDATA%\nvim-tools
       },
       {
         -- nome curto na lista (o caminho inteiro desalinha as colunas)
@@ -596,6 +925,7 @@ M.groups = {
       },
       {
         check = serial_group,
+        pending = serial_pending,
         label = "grupo dialout",
         why = "permissão para abrir a porta serial da placa",
         script = scripts.serial,
@@ -606,7 +936,7 @@ M.groups = {
         why = "usar o esp também no terminal (o Neovim já acha o bin/esp)",
         script = scripts.esp,
         -- pasta do Homebrew: já está no PATH e não pede sudo (Intel e Apple Silicon)
-        manual = { mac = 'ln -sf "' .. M.config_dir .. '/bin/esp" "$(brew --prefix)/bin/esp"' },
+        sh_mac = mac_scripts.esp,
         only = { "linux", "mac" },
       },
     },
@@ -624,7 +954,7 @@ M.groups = {
         label = "glfw (dev)",
         why = "janela e OpenGL dos templates raylib, opengl-glfw e vulkan",
         pkg = {
-          apt = "libglfw3-dev libgl1-mesa-dev",
+          apt = "libglfw3-dev libgl1-mesa-dev|libgl-dev",
           dnf = "glfw-devel mesa-libGL-devel",
           pacman = "glfw mesa",
           zypper = "libglfw-devel Mesa-libGL-devel",
@@ -676,7 +1006,7 @@ M.groups = {
       {
         bin = "glslc",
         why = "compilar shaders do Vulkan (template vulkan-triangulo)",
-        pkg = { apt = "glslc", dnf = "glslc", pacman = "shaderc", zypper = "shaderc" },
+        pkg = { apt = "glslc|shaderc", dnf = "glslc|shaderc", pacman = "shaderc", zypper = "shaderc" },
         brew = "shaderc",
         winget = "KhronosGroup.VulkanSDK",
       },
@@ -685,7 +1015,7 @@ M.groups = {
         why = "ver se a GPU tem Vulkan 1.3 (vulkaninfo --summary)",
         pkg = "vulkan-tools",
         brew = "vulkan-tools",
-        manual = { windows = "vem com o Vulkan SDK (winget KhronosGroup.VulkanSDK)" },
+        winget = "KhronosGroup.VulkanSDK",
       },
     },
   },
@@ -696,10 +1026,11 @@ M.groups = {
         bin = "java",
         why = "liga jdtls, debug, testes e Spring Boot tools",
         pkg = {
-          apt = "openjdk-21-jdk",
-          dnf = "java-21-openjdk-devel",
-          pacman = "jdk21-openjdk",
-          zypper = "java-21-openjdk-devel",
+          -- o 21 é o pedido (LTS); distros mais novas/antigas trazem outro
+          apt = "openjdk-21-jdk|openjdk-25-jdk|openjdk-17-jdk|default-jdk",
+          dnf = "java-21-openjdk-devel|java-25-openjdk-devel|java-latest-openjdk-devel",
+          pacman = "jdk21-openjdk|jdk-openjdk",
+          zypper = "java-21-openjdk-devel|java-25-openjdk-devel|java-17-openjdk-devel",
         },
         brew = "openjdk@21",
         winget = "EclipseAdoptium.Temurin.21.JDK",
@@ -709,14 +1040,14 @@ M.groups = {
         why = "projetos Maven",
         pkg = "maven",
         brew = "maven",
-        manual = { windows = "use o mvnw.cmd do projeto, ou: scoop install maven" },
+        ps = ps_scripts.mvn,
       },
       {
         bin = "gradle",
         why = "projetos Gradle (ou o gradlew do projeto)",
         script = scripts.gradle,
         brew = "gradle",
-        manual = { windows = "use o gradlew.bat do projeto, ou: scoop install gradle" },
+        ps = ps_scripts.gradle,
       },
     },
   },
@@ -754,19 +1085,19 @@ M.groups = {
           zypper = "php8 php8-mbstring php8-sqlite",
         },
         brew = "php",
-        winget = "PHP.PHP.8.3",
+        winget = "PHP.PHP.8.4|PHP.PHP.8.3",
       },
       {
         bin = "composer",
         why = "pacotes PHP / criar projeto Laravel",
         pkg = "composer",
         brew = "composer",
-        manual = { windows = "instalador oficial: https://getcomposer.org/Composer-Setup.exe" },
+        ps = ps_scripts.composer, -- precisa do php (vem antes, pelo winget)
       },
       {
         bin = "go",
         why = "liga Go (gopls, delve, testes)",
-        pkg = { apt = "golang-go", dnf = "golang", pacman = "go", zypper = "go" },
+        pkg = { apt = "golang-go|golang", dnf = "golang", pacman = "go", zypper = "go" },
         brew = "go",
         winget = "GoLang.Go",
       },
@@ -775,13 +1106,18 @@ M.groups = {
         why = "cliente PostgreSQL (<leader>D)",
         pkg = { apt = "postgresql-client", dnf = "postgresql", pacman = "postgresql", zypper = "postgresql" },
         brew = "libpq",
-        winget = "PostgreSQL.PostgreSQL.16",
+        winget = "PostgreSQL.PostgreSQL.17|PostgreSQL.PostgreSQL.16",
       },
       {
         bin = { "mysql", "mariadb" },
         label = "mysql",
         why = "cliente MySQL/MariaDB (<leader>D)",
-        pkg = { apt = "mariadb-client", dnf = "mariadb", pacman = "mariadb-clients", zypper = "mariadb-client" },
+        pkg = {
+          apt = "mariadb-client|default-mysql-client",
+          dnf = "mariadb|mysql",
+          pacman = "mariadb-clients",
+          zypper = "mariadb-client",
+        },
         brew = "mysql-client",
         winget = "Oracle.MySQL",
       },
@@ -796,9 +1132,9 @@ M.groups = {
         bin = { "redis-cli", "valkey-cli" },
         label = "redis-cli",
         why = "cliente Redis (<leader>D)",
-        pkg = { apt = "redis-tools", dnf = "valkey", pacman = "valkey", zypper = "redis" },
+        pkg = { apt = "redis-tools|valkey-tools", dnf = "valkey|redis", pacman = "valkey|redis", zypper = "redis|valkey" },
         brew = "redis",
-        manual = { windows = "use o do container: docker compose exec cache redis-cli" },
+        ps = ps_scripts.redis,
       },
       {
         bin = "mongosh",
@@ -818,17 +1154,18 @@ M.groups = {
         bin = "cqlsh",
         why = "cliente Cassandra (stack: abrir no editor)",
         script = scripts.cqlsh,
-        manual = { mac = "pipx install cqlsh", windows = "pipx install cqlsh" },
+        sh_mac = mac_scripts.cqlsh,
+        ps = ps_scripts.cqlsh,
       },
       {
         bin = { "sqlplus", "sql" },
         label = "sqlplus",
         why = "cliente Oracle (<leader>D)",
-        manual = {
-          linux = "Oracle Instant Client (Basic + SQL*Plus): oracle.com/database/technologies/instant-client",
-          mac = "brew tap InstantClientTap/instantclient && brew install instantclient-sqlplus",
-          windows = "Oracle Instant Client (Basic + SQL*Plus): oracle.com/database/technologies/instant-client",
-        },
+        -- Oracle Instant Client (Basic Light + SQL*Plus), zip público
+        script = scripts.sqlplus,
+        needs = { apt = "unzip libaio1t64|libaio1", dnf = "unzip libaio", pacman = "unzip libaio", zypper = "unzip libaio1" },
+        sh_mac = mac_scripts.sqlplus,
+        ps = ps_scripts.sqlplus,
       },
     },
   },
@@ -841,7 +1178,7 @@ M.groups = {
         why = "templates ia/, dados/ e simulacao/ (make run)",
         pkg = build,
         winget = "ezwinports.make",
-        manual = { mac = "xcode-select --install" },
+        sh_mac = xcode,
       },
       {
         check = has_cairo,
@@ -904,22 +1241,26 @@ M.groups = {
         why = "desmontar, símbolos e proteções (objdump, readelf, nm, strings)",
         pkg = "binutils",
         brew = "binutils",
-        manual = { windows = "vem junto com o WinLibs (gcc/make)" },
+        winget = "BrechtSanders.WinLibs.POSIX.UCRT", -- objdump, nm, strings vêm com o WinLibs
       },
-      { bin = "file", why = "identificar o tipo do arquivo", pkg = "file", only = { "linux", "mac" } },
+      -- no Windows, o file e o xxd vêm com o Git (usr\bin, fora do PATH): o instalador cria o atalho
+      { bin = "file", why = "identificar o tipo do arquivo", pkg = "file", brew = "file-formula", winget = "Git.Git", ps = ps_scripts.file },
       {
         bin = "xxd",
         why = "editor hexadecimal (tecla x do painel)",
-        pkg = { apt = "xxd", dnf = "vim-common", pacman = "tinyxxd", zypper = "xxd" },
-        manual = { mac = "já vem com o macOS (vim)", windows = "vem com o Vim e com o Git for Windows (usr/bin/xxd.exe)" },
+        pkg = { apt = "xxd|vim-common", dnf = "vim-common", pacman = "tinyxxd|xxd|vim", zypper = "xxd|vim" },
+        brew = "vim", -- já vem no macOS; se faltar, o do vim do Homebrew
+        winget = "Git.Git",
+        ps = ps_scripts.xxd,
       },
-      { bin = "strace", why = "chamadas ao sistema de um programa rodando", pkg = "strace", only = { "linux" } },
-      { bin = "ltrace", why = "chamadas a bibliotecas de um programa rodando", pkg = "ltrace", only = { "linux" } },
+      { bin = "strace", why = "chamadas ao sistema de um programa rodando", pkg = "strace", only = { "linux" }, lab = true },
+      { bin = "ltrace", why = "chamadas a bibliotecas de um programa rodando", pkg = "ltrace", only = { "linux" }, lab = true },
       {
         bin = { "r2", "radare2" },
         label = "radare2",
         why = "descompilar uma função na hora (leve)",
-        pkg = "radare2",
+        pkg = { dnf = "radare2", pacman = "radare2", zypper = "radare2" },
+        script = scripts.radare2,
         brew = "radare2",
         winget = "radareorg.radare2",
       },
@@ -936,7 +1277,7 @@ M.groups = {
         why = "descompilar Java (.class/.jar); precisa do java",
         script = scripts.cfr,
         brew = "cfr-decompiler",
-        manual = { windows = "baixe o cfr.jar em github.com/leibnitz27/cfr/releases e crie um cfr.cmd: java -jar cfr.jar %*" },
+        ps = ps_scripts.cfr,
       },
       {
         check = has_gef,
@@ -944,6 +1285,7 @@ M.groups = {
         why = "gdb com registradores, pilha e código a cada passo",
         script = scripts.gef,
         only = { "linux" },
+        lab = true,
       },
       {
         check = has_ghidra,
@@ -951,7 +1293,7 @@ M.groups = {
         why = "descompilar o programa inteiro em C (~1 GB, JDK 21, lento)",
         script = scripts.ghidra,
         brew = "cask:ghidra",
-        manual = { windows = "baixe o zip em github.com/NationalSecurityAgency/ghidra/releases e aponte GHIDRA_INSTALL_DIR" },
+        ps = ps_scripts.ghidra,
         optional = true,
       },
       {
@@ -959,7 +1301,7 @@ M.groups = {
         why = "descompilar apps Android (.apk/.dex); precisa do java",
         script = scripts.jadx,
         brew = "jadx",
-        manual = { windows = "baixe o zip em github.com/skylot/jadx/releases" },
+        ps = ps_scripts.jadx,
         optional = true,
       },
       {
@@ -968,13 +1310,15 @@ M.groups = {
         why = "descompilar WebAssembly (.wasm)",
         pkg = "wabt",
         brew = "wabt",
+        ps = ps_scripts.wabt,
         optional = true,
       },
       {
         bin = "frida",
         why = "interceptar funções de um programa rodando (uso no terminal)",
         script = scripts.frida,
-        manual = { mac = "pipx install frida-tools", windows = "pipx install frida-tools" },
+        sh_mac = mac_scripts.frida,
+        ps = ps_scripts.frida,
         optional = true,
       },
     },
@@ -987,8 +1331,8 @@ M.groups = {
         label = "docker",
         why = "liga Docker (Dockerfile/compose, <leader>k)",
         pkg = {
-          apt = "docker.io docker-compose-v2",
-          dnf = "moby-engine docker-compose",
+          apt = "docker.io docker-compose-v2|docker-compose-plugin|docker-compose",
+          dnf = "moby-engine|docker docker-compose|docker-compose-plugin",
           pacman = "docker docker-compose",
           zypper = "docker docker-compose",
         },
@@ -1097,22 +1441,110 @@ local function label(tool)
   return tool.label or (type(tool.bin) == "table" and tool.bin[1] or tool.bin)
 end
 
----@return string? found o que foi encontrado (nil = falta)
+--- Pastas onde os instaladores (deste arquivo, do sistema ou de outros) põem
+--- programas e que muitas vezes NÃO estão no PATH: ~/.local/bin só entra no
+--- PATH no próximo login, /usr/sbin não está no PATH de usuário comum no Debian
+--- (ufw, ss), o winget põe atalhos em WinGet\Links, o Git traz xxd/file em usr\bin.
+--- A mesma lista de lua/custom/base/os.lua (M.extra_bin_dirs), que põe as
+--- pastas que existem no PATH do Neovim.
+function M.extra_dirs()
+  local home = vim.fs.normalize(vim.uv.os_homedir() or "~")
+  if IS_WIN then
+    local la = vim.fs.normalize(vim.env.LOCALAPPDATA or (home .. "/AppData/Local"))
+    local pf = vim.fs.normalize(vim.env.ProgramFiles or "C:/Program Files")
+    return {
+      la .. "/nvim-tools/bin",
+      la .. "/Microsoft/WinGet/Links",
+      home .. "/.cargo/bin",
+      pf .. "/Git/usr/bin",
+      la .. "/Programs/Git/usr/bin",
+    }
+  end
+  return {
+    home .. "/.local/bin",
+    home .. "/.cargo/bin",
+    home .. "/.juliaup/bin",
+    home .. "/go/bin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/sbin",
+    "/sbin",
+    "/opt/homebrew/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/snap/bin",
+  }
+end
+
+local function in_dir(dir, bin)
+  for _, ext in ipairs(IS_WIN and { ".exe", ".cmd", ".bat", "" } or { "" }) do
+    local p = dir .. "/" .. bin .. ext
+    if vim.fn.executable(p) == 1 then
+      return p
+    end
+  end
+end
+
+--- Onde está `bin`: no PATH, ou numa das pastas de M.extra_dirs()
+---@return string? path, boolean? offpath
+function M.where(bin)
+  if vim.fn.executable(bin) == 1 then
+    return vim.fn.exepath(bin), false
+  end
+  for _, d in ipairs(M.extra_dirs()) do
+    local p = in_dir(d, bin)
+    if p then
+      return p, true
+    end
+  end
+end
+
+--- docker ou podman (o laboratório Linux usa qualquer um)
+function M.container_engine()
+  for _, b in ipairs({ "docker", "podman" }) do
+    if M.where(b) then
+      return b
+    end
+  end
+end
+
+---@return string? found o que foi encontrado (nil = falta), string? offpath pasta fora do PATH
 function M.found(tool)
+  if tool.lab and M.os ~= "linux" then
+    local engine = M.container_engine()
+    return engine and ("lab:" .. engine) or nil
+  end
   if tool.check then
     return tool.check()
   end
+  local off
   for _, bin in ipairs(type(tool.bin) == "table" and tool.bin or { tool.bin }) do
-    if vim.fn.executable(bin) == 1 then
+    local p, offpath = M.where(bin)
+    if p and not offpath then
       return bin
     end
+    off = off or (p and { bin, vim.fs.dirname(p) })
   end
+  if off then
+    return off[1], off[2]
+  end
+end
+
+--- "a|b c" → "a c": a primeira alternativa de cada pacote (para mostrar/copiar)
+function M.first(pkg)
+  return (pkg:gsub("([^%s|]+)[^%s]*", "%1"))
 end
 
 ---@param pm? DevManager
 ---@return string?
 function M.pkg_for(tool, pm)
+  -- ferramenta só do Linux: no macOS/Windows roda no laboratório (container)
+  if tool.lab and M.os ~= "linux" then
+    return pm and (pm.name == "brew" and "cask:docker-desktop" or pm.name == "winget" and "Docker.DockerDesktop") or nil
+  end
   if pm and pm.name == "brew" then
+    if tool.brew == false then
+      return nil
+    end
     return tool.brew or (type(tool.pkg) == "string" and not tool.manual and tool.pkg or nil)
   elseif pm and pm.name == "winget" then
     return tool.winget
@@ -1123,22 +1555,40 @@ function M.pkg_for(tool, pm)
   if type(p) == "function" then
     return p(pm and pm.name or "")
   elseif type(p) == "table" then
-    return pm and p[pm.name] or nil
+    -- gerenciador sem nome próprio na tabela (apk, xbps...): tenta o nome do
+    -- Debian; o script confere se existe antes e mostra os parecidos se não
+    return pm and (p[pm.name] or (pm.name ~= "apt" and not M.pm_known[pm.name] and p.apt)) or nil
   end
   return p
 end
 
----@return {name:string, items:{tool:DevTool, found:string?}[], missing:DevTool[], optional:DevTool[]}[]
+-- gerenciadores que as tabelas de pacote cobrem (sem entrada = não tem pacote)
+M.pm_known = { apt = true, dnf = true, pacman = true, zypper = true }
+
+--- instalador próprio deste sistema (script bash no Linux/mac, PowerShell no Windows)
+function M.script_for(tool)
+  if tool.lab and M.os ~= "linux" then
+    return nil
+  end
+  return (M.os == "linux" and tool.script) or (M.os == "mac" and tool.sh_mac) or (M.os == "windows" and tool.ps) or nil
+end
+
+--- a ferramenta aparece neste sistema? (as do laboratório aparecem em todos)
+function M.visible(tool)
+  return not tool.only or vim.tbl_contains(tool.only, M.os) or (tool.lab and true or false)
+end
+
+---@return {name:string, items:{tool:DevTool, found:string?, offpath:string?}[], missing:DevTool[], optional:DevTool[]}[]
 function M.status()
   local result = {}
   for _, group in ipairs(M.groups) do
     local g = { name = group.name, items = {}, missing = {}, optional = {} }
     for _, tool in ipairs(group.tools) do
-      if tool.only and not vim.tbl_contains(tool.only, M.os) then
+      if not M.visible(tool) then
         goto continue
       end
-      local found = M.found(tool)
-      g.items[#g.items + 1] = { tool = tool, found = found }
+      local found, offpath = M.found(tool)
+      g.items[#g.items + 1] = { tool = tool, found = found, offpath = offpath }
       if not found then
         local list = tool.optional and g.optional or g.missing
         list[#list + 1] = tool
@@ -1150,6 +1600,37 @@ function M.status()
   return result
 end
 
+--- passo isolado no bash: se falhar, avisa, anota em FALHAS e o script segue.
+--- `( ... ) || echo` desligaria o `set -e` dentro do subshell (o bash ignora
+--- o -e em qualquer comando à esquerda de ||): um curl que falha seguia
+--- adiante, criava links quebrados em ~/.local/bin e nunca mostrava o erro
+local function sh_step(name, body)
+  return ("echo; echo '==> %s'\nset +e\n(\nset -e\n%s\n)\n[ $? -eq 0 ] || { echo '!! falhou: %s'; FALHAS=\"$FALHAS %s\"; }\nset -e"):format(
+    name,
+    body,
+    name,
+    name
+  )
+end
+
+--- fim de todo script bash: o que falhou (o resto foi instalado mesmo assim)
+local sh_summary = [[echo
+if [ -n "$FALHAS" ]; then
+  echo "==> terminou, mas falhou:$FALHAS"
+  echo "    o resto foi instalado; rode o DevCheck de novo para ver o que ainda falta"
+else
+  echo '==> pronto'
+fi]]
+
+--- "a|b c" → { "a,b", "c" } (alternativas viram vírgula no script)
+local function specs(pkg)
+  local out = {}
+  for token in pkg:gmatch("%S+") do
+    out[#out + 1] = (token:gsub("|", ","))
+  end
+  return out
+end
+
 --- Script bash que instala as ferramentas pedidas
 ---@param tools DevTool[]
 ---@return string script, string[] manual o que não dá para instalar automaticamente
@@ -1158,48 +1639,60 @@ function M.install_script(tools)
   if M.os ~= "linux" then
     return M.install_script_other(tools, pm)
   end
-  local pkgs, seen, posts, manual = {}, {}, {}, {}
-  local parts = { "#!/usr/bin/env bash", M.prelude }
+  local wants, seen, posts, steps, manual = {}, {}, {}, {}, {}
+  local function want(tool, pkg)
+    local list = vim.tbl_filter(function(s)
+      local new = not seen[s]
+      seen[s] = true
+      return new
+    end, specs(pkg))
+    if #list > 0 then
+      wants[#wants + 1] = ("want '%s' %s"):format(label(tool), table.concat(list, " "))
+    end
+  end
   for _, tool in ipairs(tools) do
     local pkg = M.pkg_for(tool, pm)
     if pkg and pm then
-      for name in pkg:gmatch("%S+") do
-        if not seen[name] then
-          seen[name] = true
-          pkgs[#pkgs + 1] = name
-        end
-      end
+      want(tool, pkg)
       if tool.post then
         posts[#posts + 1] = tool.post
       end
     elseif tool.script then
-      parts[#parts + 1] = ("echo; echo '==> %s'\n(\n%s\n) || echo '!! falhou: %s'"):format(
-        label(tool),
-        tool.script,
-        label(tool)
-      )
+      steps[#steps + 1] = sh_step(label(tool), tool.script)
+      -- bibliotecas do sistema que o instalador próprio precisa (ex.: libaio do sqlplus)
+      local needs = tool.needs and pm and M.pkg_for({ pkg = tool.needs }, pm)
+      if needs then
+        want(tool, needs)
+      end
     else
       manual[#manual + 1] = label(tool)
     end
   end
-  if #pkgs > 0 then
-    -- Tudo num comando só é rápido, mas se UM pacote não existir nesta distro
-    -- (nome diferente no Mint/Debian/Ubuntu antigo...) o gerenciador recusa a
-    -- lista inteira e, com o `set -e` do prelúdio, o script morria ali sem
-    -- instalar nada. Agora: tenta em lote; se falhar, um por vez, e segue.
-    local list = table.concat(pkgs, " ")
-    local block = { "echo '==> pacotes do sistema (" .. pm.name .. ")'" }
+  local parts = { "#!/usr/bin/env bash", M.prelude, 'FALHAS=""' }
+  if #wants > 0 then
+    -- Cada nome é conferido antes (want): o que não existe nesta distro/versão
+    -- é avisado com os nomes parecidos e fica de fora, sem derrubar o resto.
+    -- Depois tenta tudo num comando só (rápido); se o gerenciador recusar o
+    -- lote, um pacote por vez, e segue.
+    local block = { M.pm_functions(pm), "echo '==> pacotes do sistema (" .. pm.name .. ")'" }
     if pm.update then
       block[#block + 1] = pm.update .. " || echo '!! não atualizou a lista de pacotes (continuando)'"
     end
-    block[#block + 1] = ("if ! %s %s; then"):format(pm.install, list)
+    vim.list_extend(block, wants)
+    block[#block + 1] = 'if [ -n "$PKGS" ] && ! ' .. pm.install .. " $PKGS; then"
     block[#block + 1] = "  echo; echo '!! a instalação em lote falhou: tentando um pacote por vez'"
-    block[#block + 1] = ("  for p in %s; do %s \"$p\" || echo \"!! falhou: pacote $p\"; done"):format(list, pm.install)
+    if pm.name == "apt" then
+      block[#block + 1] = "  echo '   (se o apt falar de dpkg interrompido: sudo dpkg --configure -a)'"
+    end
+    block[#block + 1] = ('  for p in $PKGS; do %s "$p" || { echo "!! falhou: pacote $p"; FALHAS="$FALHAS $p"; }; done'):format(
+      pm.install
+    )
     block[#block + 1] = "fi"
-    table.insert(parts, 3, table.concat(block, "\n"))
+    parts[#parts + 1] = table.concat(block, "\n")
   end
+  vim.list_extend(parts, steps)
   vim.list_extend(parts, posts)
-  parts[#parts + 1] = "echo; echo '==> pronto'"
+  parts[#parts + 1] = sh_summary
   return table.concat(parts, "\n\n") .. "\n", manual
 end
 
@@ -1211,47 +1704,160 @@ function M.manual_for(tool)
   return tool.manual and tool.manual[M.os] or nil
 end
 
---- macOS (Homebrew, script bash) e Windows (winget, script PowerShell)
+--- já instalado, mas ainda não vale (ex.: grupo novo antes de sair e entrar na sessão)
+function M.pending_for(tool)
+  return tool.pending and M.os == "linux" and tool.pending() or nil
+end
+
+--- macOS (Homebrew + instaladores bash) e Windows (winget + instaladores PowerShell).
+--- Cada ferramenta é um passo isolado: o que falha é avisado no fim e não para o resto.
 function M.install_script_other(tools, pm)
-  local manual, formulas, casks, ids, seen = {}, {}, {}, {}, {}
+  local manual, formulas, casks, ids, steps, seen = {}, {}, {}, {}, {}, {}
   for _, tool in ipairs(tools) do
     local pkg = M.pkg_for(tool, pm)
-    if pkg and not seen[pkg] then
+    local script = M.script_for(tool)
+    if pkg and pm and not seen[pkg] then
       seen[pkg] = true
       if pm.name == "winget" then
-        ids[#ids + 1] = pkg
+        ids[#ids + 1] = { label(tool), pkg }
       elseif pkg:match("^cask:") then
-        casks[#casks + 1] = pkg:sub(6)
+        casks[#casks + 1] = { label(tool), pkg:sub(6) }
       else
-        formulas[#formulas + 1] = pkg
+        formulas[#formulas + 1] = { label(tool), pkg }
       end
-    elseif not pkg then
+    end
+    if script and not seen[script] then
+      seen[script] = true
+      steps[#steps + 1] = { label(tool), script }
+    end
+    if not (pkg and pm) and not script then
       manual[#manual + 1] = label(tool) .. (M.manual_for(tool) and (" — " .. M.manual_for(tool)) or "")
     end
   end
-  if not pm then
+  if not pm and #steps == 0 then
     return "", vim.list_extend({ "gerenciador de pacotes: " .. M.manager_hint[M.os] }, manual)
+  elseif not pm then
+    table.insert(manual, 1, "gerenciador de pacotes: " .. M.manager_hint[M.os])
   end
-  if pm.name == "winget" then
-    local lines = { "# DevCheck — instalação pelo winget" }
-    for _, id in ipairs(ids) do
-      lines[#lines + 1] = ("Write-Host '==> %s'; winget install -e --accept-source-agreements --accept-package-agreements --id %s"):format(
-        id,
-        id
-      )
+
+  if M.os == "windows" then
+    local lines = { "# DevCheck — instalação no Windows", M.prelude_win }
+    for _, it in ipairs(ids) do
+      local alts = vim.tbl_map(function(id)
+        return "'" .. id .. "'"
+      end, vim.split(it[2], "|", { plain = true }))
+      lines[#lines + 1] = ("Install-Winget '%s' @(%s)"):format(it[1], table.concat(alts, ", "))
     end
-    lines[#lines + 1] = "Write-Host ''; Write-Host '==> pronto (abra um terminal novo para o PATH atualizar)'"
-    return table.concat(lines, "\r\n") .. "\r\n", manual
+    -- o que o winget acabou de instalar (python, git, java, php) já vale nos instaladores
+    lines[#lines + 1] = "Update-Path; Add-UserPath $B"
+    for _, it in ipairs(steps) do
+      lines[#lines + 1] = ("Step '%s' {\n%s\n}"):format(it[1], it[2])
+    end
+    lines[#lines + 1] = [[Write-Host ''
+if ($Falhas.Count) { Write-Host "==> terminou, mas falhou: $($Falhas -join ', ')" -ForegroundColor Yellow; Write-Host '    o resto foi instalado; rode o DevCheck de novo para ver o que ainda falta' }
+else { Write-Host '==> pronto' }
+Write-Host '    (terminais abertos antes não veem o PATH novo: abra outro)']]
+    return (table.concat(lines, "\n"):gsub("\r?\n", "\r\n")) .. "\r\n", manual
   end
-  local lines = { "#!/usr/bin/env bash", "set -e", "brew update" }
-  if #formulas > 0 then
-    lines[#lines + 1] = "brew install " .. table.concat(formulas, " ")
+
+  local function specs_of(list)
+    return table.concat(
+      vim.tbl_map(function(it)
+        return (it[2]:gsub("|", ","))
+      end, list),
+      " "
+    )
   end
-  if #casks > 0 then
-    lines[#lines + 1] = "brew install --cask " .. table.concat(casks, " ")
+  local lines = {
+    "#!/usr/bin/env bash",
+    M.prelude_mac,
+    [[FALHAS=""; FORM=""; CASK=""; FSPECS=""; CSPECS=""
+formula() { for s in "$@"; do FORM="$FORM ${s%%,*}"; FSPECS="$FSPECS $s"; done; }
+cask() { for s in "$@"; do CASK="$CASK ${s%%,*}"; CSPECS="$CSPECS $s"; done; }
+# um por vez, tentando os nomes alternativos (python@3.12,python@3.13...): um ruim não derruba os outros
+one_by_one() {
+  local kind=$1 s p ok; shift
+  for s in "$@"; do
+    ok=""
+    for p in ${s//,/ }; do if brew install "$kind" "$p"; then ok=1; break; fi; done
+    [ -n "$ok" ] || { echo "!! falhou: ${s//,/ / }"; FALHAS="$FALHAS ${s%%,*}"; }
+  done
+}]],
+  }
+  if pm then
+    lines[#lines + 1] = "brew update || echo '!! brew update falhou (continuando)'"
+    for _, it in ipairs(formulas) do
+      lines[#lines + 1] = ("formula %s  # %s"):format(specs_of({ it }), it[1])
+    end
+    for _, it in ipairs(casks) do
+      lines[#lines + 1] = ("cask %s  # %s"):format(specs_of({ it }), it[1])
+    end
+    lines[#lines + 1] = [[if [ -n "$FORM" ] && ! brew install --formula $FORM; then
+  echo; echo '!! a instalação em lote falhou: um por vez (com os nomes alternativos)'
+  one_by_one --formula $FSPECS
+fi
+if [ -n "$CASK" ] && ! brew install --cask $CASK; then
+  echo; echo '!! a instalação em lote falhou: um por vez'
+  one_by_one --cask $CSPECS
+fi]]
   end
-  lines[#lines + 1] = "echo; echo '==> pronto'"
+  for _, it in ipairs(steps) do
+    lines[#lines + 1] = sh_step(it[1], it[2])
+  end
+  lines[#lines + 1] = sh_summary
   return table.concat(lines, "\n") .. "\n", manual
+end
+
+--- Como conseguir a ferramenta que falta (texto curto, igual na janela e no terminal)
+---@param pm? DevManager
+---@param short? boolean terminal: "pacote: x" em vez do comando inteiro
+function M.how(tool, pm, short)
+  local pkg = M.pkg_for(tool, pm)
+  if M.pending_for(tool) then
+    return M.pending_for(tool)
+  elseif tool.lab and M.os ~= "linux" then
+    return "só existe no Linux: roda no laboratório Linux (<leader>B), que precisa do Docker"
+  elseif pkg and pm then
+    return short and ("pacote: " .. pkg:gsub("^cask:", ""))
+      or (pm.install .. " " .. M.first(pkg):gsub("^cask:", "--cask "))
+  elseif M.script_for(tool) then
+    local where = M.os == "windows" and "%LOCALAPPDATA%\\nvim-tools" or (M.os == "mac" and "pasta do Homebrew" or "~/.local/bin")
+    return tool.optional and M.optional_hint or ("instalador em " .. where .. (short and "" or " (tecla i)"))
+  end
+  return M.manual_for(tool) or (not pm and M.manager_hint[M.os]) or "instale manualmente"
+end
+
+--- aviso para o que foi achado numa pasta fora do PATH
+function M.offpath_hint(dir)
+  return ("achado em %s, que não está no PATH do terminal: acrescente-a ao PATH (o Neovim já acrescenta)"):format(
+    vim.fn.fnamemodify(dir, ":~")
+  )
+end
+
+--- Depois de instalar: o PATH desta sessão passa a ver o que acabou de entrar
+--- (Windows: o PATH novo do registro; todos: as pastas de M.extra_dirs())
+function M.refresh_path()
+  local sep = IS_WIN and ";" or ":"
+  if IS_WIN then
+    local out = vim.fn.system({
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+    })
+    if vim.v.shell_error == 0 and vim.trim(out) ~= "" then
+      vim.env.PATH = vim.trim(out)
+    end
+  end
+  local have = {}
+  for d in (vim.env.PATH or ""):gmatch("[^" .. sep .. "]+") do
+    have[vim.fs.normalize(d)] = true
+  end
+  for _, d in ipairs(M.extra_dirs()) do
+    if not have[d] and vim.uv.fs_stat(d) then
+      vim.env.PATH = (vim.env.PATH or "") .. sep .. d
+    end
+  end
 end
 
 ---------------------------------------------------------------
@@ -1268,17 +1874,16 @@ function M.open()
       total = total + (optional and 0 or 1)
       if it.found then
         ok_count = ok_count + 1
-        lines[#lines + 1] = ("  ✓ %-12s %s"):format(it.found, it.tool.why)
+        lines[#lines + 1] = ("  %s %-12s %s"):format(it.offpath and "!" or "✓", it.found, it.tool.why)
+        if it.offpath then
+          lines[#lines + 1] = "      " .. M.offpath_hint(it.offpath)
+        end
       else
         if not optional then
           all_missing[#all_missing + 1] = it.tool
         end
         local pkg = M.pkg_for(it.tool, pm)
-        local how = pkg and pm and (pm.install .. " " .. pkg:gsub("^cask:", "--cask "))
-          or M.manual_for(it.tool)
-          or (it.tool.script and M.os == "linux" and (optional and M.optional_hint or "instalador em ~/.local/bin (tecla i)"))
-          or (not pm and M.manager_hint[M.os])
-          or "instale manualmente"
+        local how = M.how(it.tool, pm)
         lines[#lines + 1] = ("  %s %-12s %s"):format(optional and "○" or "✗", label(it.tool), it.tool.why)
         lines[#lines + 1] = "      $ " .. how
         cmds[#lines] = pkg and pm and how or nil
@@ -1294,7 +1899,7 @@ function M.open()
       pm and pm.name or ("sem gerenciador: " .. M.manager_hint[M.os])
     ),
     "  i = instalar o que falta · y = copiar comando da linha · Y = copiar tudo · q = fechar",
-    "  ○ = opcional (pesado ou de uso raro): não entra no “instalar o que falta”",
+    "  ○ = opcional (pesado ou de uso raro): não entra no “instalar o que falta” · ! = instalado fora do PATH",
     "",
   }
   local offset = #header
@@ -1378,17 +1983,14 @@ local function print_status(status, pm)
       total = total + (optional and 0 or 1)
       if it.found then
         ok_count = ok_count + 1
-        print(("  %s %-13s %s"):format(c("32", "✓"), it.found, c("2", it.tool.why)))
+        print(("  %s %-13s %s"):format(it.offpath and c("33", "!") or c("32", "✓"), it.found, c("2", it.tool.why)))
+        if it.offpath then
+          print("      " .. c("33", M.offpath_hint(it.offpath)))
+        end
       elseif optional then
         print(("  %s %-13s %s %s"):format(c("2", "○"), label(it.tool), it.tool.why, c("2", "(opcional)")))
       else
-        local pkg = M.pkg_for(it.tool, pm)
-        local how = pkg and ("pacote: " .. pkg:gsub("^cask:", ""))
-          or M.manual_for(it.tool)
-          or (it.tool.script and M.os == "linux" and "instalador em ~/.local/bin")
-          or (not pm and M.manager_hint[M.os])
-          or "manual"
-        print(("  %s %-13s %s %s"):format(c("31", "✗"), label(it.tool), it.tool.why, c("33", "(" .. how .. ")")))
+        print(("  %s %-13s %s %s"):format(c("31", "✗"), label(it.tool), it.tool.why, c("33", "(" .. M.how(it.tool, pm, true) .. ")")))
       end
     end
   end
@@ -1407,10 +2009,48 @@ local function run_script(script)
   return ok == 0 or ok == true
 end
 
+--- mostra o script, pergunta e roda; depois confere de novo
+function M.run_install(chosen, pm, flags)
+  if #chosen == 0 then
+    return
+  end
+  local script, manual = M.install_script(chosen)
+  if #manual > 0 then
+    print(c("33", "\nSem instalador automático (instale manualmente): " .. table.concat(manual, ", ")))
+  end
+  if script == "" then
+    return
+  end
+  print(
+    c(
+      "2",
+      IS_WIN and "\nVai executar (o winget pode pedir confirmação do administrador):"
+        or (IS_MAC and "\nVai executar (Homebrew):" or "\nVai executar (pacotes pedem a senha do sudo):")
+    )
+  )
+  local shown = script
+  for _, p in ipairs({ M.prelude, M.prelude_mac, (M.prelude_win:gsub("\r?\n", "\r\n")) }) do
+    shown = shown:gsub(vim.pesc(p), "[prelúdio]\n")
+  end
+  print(c("2", shown))
+  if flags["--yes"] or ask("Executar? [S/n]", "s") == "s" then
+    run_script(script)
+    M.refresh_path()
+    print(c("1", "\nDepois da instalação:"))
+    print_status(M.status(), pm)
+  end
+end
+
 function M.cli(args)
-  local flags = {}
-  for _, a in ipairs(args or {}) do
+  local flags, only = {}, nil
+  for i, a in ipairs(args or {}) do
     flags[a] = true
+    if a == "--so" and args[i + 1] then
+      only = {}
+      for name in args[i + 1]:gmatch("[^,%s]+") do
+        only[name] = true
+      end
+    end
   end
   local pm = M.manager()
   print(c("1", "DevCheck — dependências da config do Neovim"))
@@ -1418,6 +2058,25 @@ function M.cli(args)
   print_status(status, pm)
   if flags["--list"] then
     return
+  end
+
+  -- --so a,b: só estas (pelo nome da lista), faltando ou não estando opcionais de fora
+  if only then
+    local chosen, unknown = {}, vim.deepcopy(only)
+    for _, g in ipairs(status) do
+      for _, it in ipairs(g.items) do
+        if only[label(it.tool)] then
+          unknown[label(it.tool)] = nil
+          if not it.found then
+            chosen[#chosen + 1] = it.tool
+          end
+        end
+      end
+    end
+    if next(unknown) then
+      print(c("33", "\nNão estão na lista deste sistema: " .. table.concat(vim.tbl_keys(unknown), ", ")))
+    end
+    return M.run_install(chosen, pm, flags)
   end
 
   -- escolher o que instalar
@@ -1458,25 +2117,7 @@ function M.cli(args)
     end
   end
 
-  if #chosen > 0 then
-    local script, manual = M.install_script(chosen)
-    if #manual > 0 then
-      print(c("33", "\nSem instalador automático (instale manualmente): " .. table.concat(manual, ", ")))
-    end
-    print(
-      c(
-        "2",
-        IS_WIN and "\nVai executar (o winget pode pedir confirmação do administrador):"
-          or (IS_MAC and "\nVai executar (Homebrew):" or "\nVai executar (pacotes pedem a senha do sudo):")
-      )
-    )
-    print(c("2", (script:gsub(vim.pesc(M.prelude), "[prelúdio]\n"))))
-    if flags["--yes"] or ask("Executar? [S/n]", "s") == "s" then
-      run_script(script)
-      print(c("1", "\nDepois da instalação:"))
-      print_status(M.status(), pm)
-    end
-  end
+  M.run_install(chosen, pm, flags)
 
   -- plugins nas versões do lazy-lock.json
   local config = vim.fn.stdpath("config")

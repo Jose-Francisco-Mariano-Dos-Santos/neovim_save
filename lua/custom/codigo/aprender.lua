@@ -166,6 +166,29 @@ Estrutura:
 8. **Referências primárias:** padrão/especificação, documentação oficial, livros clássicos.
 9. **Ligações:** o que desta aula será usado nas próximas.
 
+Comparações (tipos × tamanhos, comando × efeito, versão × recurso) vão em **tabela**
+markdown, não em lista. Escreva a tabela com cabeçalho, linha `|---|` com o alinhamento
+(`---:` para números, `:---:` para valores curtos) e as colunas alinhadas no próprio texto.
+Células curtas: explicação longa vai no parágrafo abaixo da tabela.
+
+### Formatação que o editor do aluno desenha
+O Neovim do aluno renderiza o markdown (tabelas com bordas, títulos, código, checkboxes) e
+segue links com `<CR>`/`gx`. Aproveite:
+- **Tabelas também nos comentários do código** de `exercicios/` (ex.: tamanhos de tipos,
+  estados de uma variável a cada linha, custo de cada operação). Formato igual ao da aula,
+  uma linha por comentário de linha, sempre com a linha `|---|`:
+  `// | Tipo | Bytes |` / `// |------|------:|` / `// | int  |     4 |`
+  (em blocos `/* */`, use ` * ` no começo de cada linha; em Python/shell, `# `).
+- **Links em vez de "veja a aula X"**, sempre com caminho relativo ao arquivo onde estão:
+  - mesma aula: `[o que é a pilha](#o-que-é-a-pilha)`;
+  - outra aula: `[ponteiros](05-ponteiros.md#aritmética-de-ponteiros)`;
+  - código: `[o exemplo](../exercicios/03-tipos/main.cpp#L12)`; pasta: `[exercícios](../exercicios/03-tipos/)`.
+  A âncora é o título como o GitHub gera: minúsculas, acentos mantidos, pontuação removida,
+  espaço vira `-` (`## Por que isso existe?` → `#por-que-isso-existe`). Use títulos únicos
+  para a âncora ficar estável. No fim de cada aula, a seção **Ligações** e um sumário no topo
+  (aulas longas) usam esses links; `PLANO.md` e `PROGRESSO.md` linkam as aulas.
+- Comentários no código podem apontar para a aula: `// teoria: [aula 03](../../aulas/03-tipos.md#overflow)`.
+
 ## Rigor
 - Não invente. Na dúvida, verifique: compile e rode o exemplo antes de colocá-lo na aula.
 - Diga a versão quando importar (ex: C++20 × C++23, Java 17 × 21) e o que é específico de

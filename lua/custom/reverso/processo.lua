@@ -197,7 +197,15 @@ end
 
 --- comando (lista) que inicia `path` já sob `tool`
 function M.start_cmd(tool, path, args, log)
-  local cmd = tool == "gdb" and vim.list_extend(vim.deepcopy(GDB), { "--args" }) or { tool, "-f", "-o", log, "--" }
+  local cmd = tool == "gdb" and vim.list_extend(vim.deepcopy(GDB), { "--args" })
+    or tool == "valgrind" and {
+      "valgrind",
+      "--leak-check=full",
+      "--show-leak-kinds=all",
+      "--track-origins=yes",
+      "--log-file=" .. log,
+    }
+    or { tool, "-f", "-o", log, "--" }
   cmd[#cmd + 1] = path
   return vim.list_extend(cmd, args or {})
 end
@@ -248,8 +256,28 @@ function M.confirm_exec(path, cb)
   )
 end
 
---- Inicia `path` sob gdb, strace ou ltrace (pergunta os argumentos)
+--- Inicia `path` sob gdb, strace, ltrace ou valgrind (pergunta os argumentos).
+--- Sem a ferramenta neste sistema (macOS/Windows, ou Linux sem ela), vai para o
+--- laboratório Linux (container, reverso/lab.lua).
 function M.start(tool, path)
+  local Lab = require("custom.reverso.lab")
+  if Lab.wanted(tool) then
+    local kind = Alvo.kind(path)
+    return M.confirm_exec(path, function()
+      ui.input("Argumentos do programa (vazio = nenhum)", "", function(text)
+        local log = log_path(tool, vim.fs.basename(path))
+        Lab.run(
+          tool,
+          path,
+          kind,
+          require("custom.codigo.cmake").split_args(text),
+          vim.fs.dirname(log),
+          vim.fs.basename(log),
+          tool ~= "gdb" and open_log(tool, log) or nil
+        )
+      end)
+    end)
+  end
   if tool ~= "gdb" and not M.supported() then
     return
   elseif not Alvo.bin(tool) then

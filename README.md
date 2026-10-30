@@ -192,7 +192,7 @@ Teste com `ssh -T git@github.com` ("Hi <usuário>! You've successfully authentic
 | Servidores remotos, túneis, executar comando | ✔ | ✔ | ✔ (OpenSSH do Windows) |
 | Deploy (`<leader>kw`) | ✔ rsync | ✔ rsync | ✔ `tar` + `ssh` (sem rsync) |
 | Preparar servidor, stack, VPS Oracle | ✔ | ✔ | ✔ |
-| DevCheck | ✔ apt/dnf/pacman/zypper | ✔ Homebrew | ✔ winget |
+| DevCheck | ✔ apt/dnf/pacman/zypper/apk/xbps | ✔ Homebrew + instaladores | ✔ winget + instaladores (`nvim-tools`) |
 
 **O servidor** (VPS) que recebe o deploy precisa ser **Linux**, qualquer que seja o sistema do seu PC.
 
@@ -301,6 +301,10 @@ Além do padrão do LazyVim (modo, branch, diagnósticos, caminho, git, posiçã
 
 ### 3.5 Contador de busca flutuante
 Ao buscar (`/`, `?`, `n`, `N`, `*`, `#`), aparece uma etiqueta `3/10` **em cima do resultado**, no lugar do canto da tela (`lua/custom/interface/searchcount.lua`).
+
+**Tabelas markdown em comentários** de qualquer linguagem (`//`, `#`, `--`, ` * `, docstrings) aparecem desenhadas com bordas e colunas alinhadas (`lua/custom/interface/tabelas.lua`). Precisa da linha separadora (`|---|`; `---:` alinha à direita, `:---:` centraliza). Só a tela muda; com o cursor dentro, a tabela volta ao texto cru para editar.
+
+**Links markdown** (`lua/custom/interface/links.lua`): com o cursor em cima, `<CR>` ou `gf` (nos `.md`) e `gx` (em qualquer arquivo, inclusive em comentários) seguem `[x](#secao)` (título do próprio arquivo, âncora no padrão do GitHub), `[x](outra.md#secao)`, `[x](main.cpp#L42)` ou `main.cpp:42`, pastas e URLs. `<C-o>` volta.
 - Some ao mover o cursor, entrar no modo inserção ou limpar a busca (`<Esc>`).
 - Tem limite de 100ms, para não travar em arquivos gigantes.
 
@@ -437,7 +441,7 @@ Arquivos: `lua/custom/reverso/` (um por funcionalidade; o índice está no `init
 
 | Letra | Programa **rodando** (Linux) |
 |---|---|
-| `g` `t` `l` | Iniciar o programa no `gdb` (sintaxe Intel; com o GEF, se instalado) · com `strace` · com `ltrace`. O registro do strace/ltrace abre ao lado quando o programa termina |
+| `g` `t` `l` `v` | Iniciar o programa no `gdb` (sintaxe Intel; com o GEF, se instalado) · com `strace` · com `ltrace` · com `valgrind` (vazamentos). O registro abre ao lado quando o programa termina. **Sem a ferramenta neste sistema** (macOS/Windows, ou Linux sem ela), o rótulo ganha "(lab Linux)" e roda no laboratório, abaixo |
 | `P` | Escolher um processo seu e: anexar o `gdb`, anexar o debugger do Neovim (breakpoints no fonte), `strace`, `ltrace`, ver memória/bibliotecas/arquivos abertos (`/proc`), copiar uma região da memória para o editor hex, core dump (`gcore`), variáveis de ambiente |
 
 **Descompiladores** (o painel oferece os que servem para o tipo do arquivo e estão instalados):
@@ -455,12 +459,19 @@ Arquivos: `lua/custom/reverso/` (um por funcionalidade; o índice está no `init
 - Anexar a um processo que o Neovim não iniciou é barrado pelo kernel no Ubuntu/Mint (`ptrace_scope=1`). O painel explica e deixa escolher: `sudo` só naquele comando, ou liberar até reiniciar (o comando aparece numa prévia antes de rodar). Nada no sistema muda sozinho.
 - O `ltrace` só enxerga programa com ligação tardia: compile com `-no-pie -Wl,-z,lazy`.
 
+**Laboratório Linux** (`lua/custom/reverso/lab.lua`): valgrind, strace, ltrace e gdb+GEF leem o kernel e o formato do Linux e não existem no macOS nem no Windows. Lá, `g`/`t`/`l`/`v` rodam o programa num container Debian que já traz essas ferramentas:
+- **fonte `.c`/`.cpp`:** compilado dentro do container, no perfil Análise (`-O0`, sem PIE nem canário, `-z lazy`);
+- **ELF:** roda direto;
+- **Mach-O/PE** (o binário do próprio sistema): o laboratório procura o fonte com o mesmo nome (o que o runner compilou) nos buffers abertos e na pasta atual. Se não achar, pergunta.
+
+A pasta do arquivo é montada no container, e o registro volta para o mesmo lugar do Linux. Precisa do Docker ou do Podman (o `:DevCheck` instala). A imagem é construída na primeira vez (alguns minutos, num terminal); a etiqueta acompanha a receita, então mudar o Dockerfile reconstrói. Anexar a um processo que já está rodando (`P`) continua só no Linux: o processo está fora do container.
+
 **Dependências:** grupo "Engenharia reversa" do `:DevCheck`. Ghidra (~1 GB, precisa do JDK 21), jadx, wabt e Frida são **opcionais** (○): não entram no "instalar o que falta"; veja a [seção 21](#21-devcheck-dependências-fora-do-neovim).
 
 ### 7.1 Placas: ESP32, Arduino… (PlatformIO) — `<leader>E`
 Arquivos: `lua/custom/codigo/esp.lua` (só pergunta e abre o terminal) e o script `bin/esp` desta config (a lógica; `~/.local/bin/esp` é um link para ele, então também funciona direto no terminal: `esp ajuda`). Também: `:Esp <subcomando>`.
 
-**Dependências** (o `:DevCheck` confere e instala, grupo "Placas"): PlatformIO CLI (Linux: ambiente próprio em `~/.local/platformio`, sem sudo; macOS: `brew install platformio`; Windows: `python -m pip install --user platformio`), Python, e por sistema: no Linux o grupo `dialout` (`uucp` no Arch) para abrir a porta serial; no Windows o Git (traz o bash).
+**Dependências** (o `:DevCheck` confere e instala, grupo "Placas"): PlatformIO CLI (Linux: ambiente próprio em `~/.local/platformio`, sem sudo; macOS: `brew install platformio`; Windows: ambiente próprio em `%LOCALAPPDATA%\nvim-tools\platformio`, com atalhos `pio`/`platformio`), Python, e por sistema: no Linux o grupo `dialout` (`uucp` no Arch) para abrir a porta serial; no Windows o Git (traz o bash).
 
 **Placas:** ao criar o projeto a placa é escolhida numa lista — ESP32 (DevKit, S3, C3, CAM), ESP8266 (NodeMCU, D1 mini, ESP-01), Arduino (Uno, Nano, Mega, Leonardo, Micro, Pro Mini, Due), Raspberry Pi Pico / Pico W, STM32 (Blue Pill, Nucleo) e Teensy 4.x. "Outra…" aceita qualquer placa do PlatformIO que tenha o framework Arduino (`:Esp placas stm32` procura o nome). O `platformio.ini`, o `main.cpp` e o `.clangd` saem certos para cada família; na primeira vez o PlatformIO baixa o compilador da placa.
 
@@ -689,6 +700,8 @@ Cada assunto fica em `<Área de trabalho>/aprender/<assunto>/` (no macOS, `~/Des
 | `.claude/settings.json` | deixa o professor escrever aulas **só nesta pasta** sem pedir licença; comandos (compilar, rodar) continuam pedindo |
 
 Na conversa você pode digitar: `próxima aula`, `corrigir N`, `explica de novo X`, `mais exercícios`, `prova do módulo`, `onde parei?`, `refazer o plano`. Só existe uma conversa com o Claude aberta por vez; se houver outra, ele pergunta antes de fechá-la (responder não também não cria a pasta do assunto novo). Pedir um curso que já está aberto volta para a aba dele em vez de abrir outra.
+
+As aulas (e qualquer `.md`) abrem **renderizadas** (`lua/plugins/markdown.lua`, render-markdown.nvim): tabelas com bordas e colunas alinhadas, títulos com fundo, código emoldurado e checkboxes desenhados. O arquivo não muda; a linha do cursor e o modo de inserção mostram o texto cru. `<leader>um` liga/desliga. Links entre aulas e para seções (`[x](02-tipos.md#ponteiros)`) abrem com `<CR>`.
 
 O curso é achado pelo título, pelo nome da pasta ou pelo nome original (`:Aprender cpp` e `:Aprender C++` abrem o mesmo), então editar o título no `CLAUDE.md` não cria um curso duplicado. Um nome sem letra nem número (`...`) é recusado com um aviso.
 
@@ -1417,11 +1430,20 @@ Mostra, por grupo, cada ferramenta que a config usa: se está instalada, para qu
 
 | Sistema | Instala com | O que não tem pacote |
 |---|---|---|
-| Linux | apt, dnf, pacman, zypper (com sudo) | instaladores sem sudo em `~/.local/bin` |
-| macOS | Homebrew (fórmulas e casks) | instrução manual (ex: compiladores via `xcode-select --install`) |
-| Windows | winget (script PowerShell) | instrução manual (ex: Maven/Gradle usam o `mvnw.cmd`/`gradlew.bat` do projeto, Composer pelo instalador oficial) |
+| Linux | apt, dnf, pacman, zypper, apk, xbps (com sudo; direto quando é root) | instaladores sem sudo em `~/.local/bin` (ex.: sqlplus pelo Oracle Instant Client) |
+| macOS | Homebrew (fórmulas e casks) | instaladores na pasta `bin` do Homebrew (esp, cqlsh, frida, sqlplus) e o `xcode-select --install` (compiladores) |
+| Windows | winget (script PowerShell) | instaladores sem administrador em `%LOCALAPPDATA%\nvim-tools` (Maven, Gradle, Composer, redis-cli, CFR, jadx, Ghidra, wabt, PlatformIO, cqlsh, Frida, sqlplus; xxd e file do Git), com atalhos `.cmd` em `nvim-tools\bin`, que entra no PATH do usuário |
 
-Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos outros sistemas: lá, a config usa o equivalente nativo.
+Nenhuma ferramenta obrigatória fica com "instale manualmente" em nenhum dos três (um teste confere). `ss`, `ip`, `ufw` e o grupo `dialout` são do Linux; macOS e Windows usam o equivalente deles. **valgrind, strace, ltrace e GEF** só existem no Linux: no macOS e no Windows aparecem como `lab:docker` e rodam no **laboratório Linux** do `<leader>B` (container; o DevCheck instala o Docker).
+
+**Tolerante a diferenças e a falhas:**
+- **Nomes que mudam entre distros e versões:** um pacote pode ter alternativas (`openjdk-21-jdk|openjdk-25-jdk|default-jdk`, `libaio1t64|libaio1`, `PHP.PHP.8.4|PHP.PHP.8.3`). No Linux o script confere se o nome existe antes de instalar. Se nenhum existir, avisa e mostra os **nomes parecidos** daquela distro (`!! java: não existe o pacote … — parecidos: …`).
+- **Um pacote que falha não derruba o grupo:** tenta tudo de uma vez; se o gerenciador recusar, instala um por vez. Cada instalador próprio roda isolado. No fim sai a lista do que falhou; o resto fica instalado.
+- **Programa fora do PATH:** procura também em `~/.local/bin`, `/usr/sbin` (onde ficam `ufw` e `ss` no Debian), `~/.cargo/bin`, Homebrew, `WinGet\Links`, `Git\usr\bin`, `nvim-tools\bin`. O achado aparece com `!` e a pasta que falta no PATH do terminal. O Neovim acrescenta essas pastas ao próprio PATH ao abrir (`lua/custom/base/os.lua`, `extend_path`), então os atalhos da config acham o programa mesmo assim.
+- **Cabeçalhos de biblioteca** também pelo `pkg-config` (quando a distro guarda em outra pasta).
+- **Últimas versões no GitHub** sem depender da API (limite de 60 pedidos por hora): se ela recusar, usa o redirecionamento da página de releases.
+- **Depois de instalar**, o DevCheck recarrega o PATH (no Windows, o do registro) e mostra a lista de novo.
+- `--so cfr,jadx` instala só essas (mesmo opcionais); útil para testar ou para refazer uma que falhou.
 
 **Teclas na tela:**
 
@@ -1450,11 +1472,11 @@ Itens que só existem no Linux (`ss`, `ip`, `ufw`, `valgrind`) não aparecem nos
 | **Servidores e rede** | ss, ip, ufw (só Linux), ssh, rsync (Linux/macOS), oci, cloudflared (links temporários), **GitHub SSH** (avisa se a porta 22 está bloqueada; veja 1.6) |
 
 **Para acrescentar uma ferramenta**, adicione em `M.groups`:
-- `bin` e `why`;
-- `pkg` (Linux), `brew` (macOS; `"cask:nome"` para apps) e `winget` (ID do winget);
-- `script` (instalador sem sudo, Linux);
-- `manual` (instrução por sistema), quando não houver pacote;
-- `only` (sistemas em que aparece);
+- `bin` e `why` (`bin` pode ser lista: qualquer um serve, ex. `{ "redis-cli", "valkey-cli" }`);
+- `pkg` (Linux; tabela por gerenciador quando o nome muda), `brew` (macOS; `"cask:nome"` para apps; `false` = não tem) e `winget` (ID do winget). Em todos, `"a|b"` = alternativas;
+- `script` (instalador sem sudo, Linux), `needs` (pacotes do sistema que o `script` precisa), `sh_mac` (bash, macOS) e `ps` (PowerShell, Windows; laço com `$n`, nunca `$b`: o PowerShell não diferencia `$b` de `$B`);
+- `manual` (instrução por sistema), só quando nada disso existir;
+- `only` (sistemas em que aparece), `lab = true` (só Linux: nos outros, pelo laboratório);
 - `optional = true` (pesada ou de uso raro: só com `--opcionais`).
 
 ### 21.1 Espaço em disco (`:Espaco`)
@@ -1587,7 +1609,7 @@ O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções 
 │   │   └── projetos.lua         templates, snippets, úteis
 │   └── custom/                  a LÓGICA (carregada só quando usada)
 │       ├── base/                os (Linux/macOS/Windows), ui (perguntas/avisos), lista (telas), setup, cores
-│       ├── interface/           dashboard, wk_labels, searchcount
+│       ├── interface/           dashboard, wk_labels, searchcount, tabelas, links
 │       ├── codigo/              painel (tela do <leader>r), runner, cmake, esp, cpp, ai
 │       ├── projetos/            templates, snippets, uteis
 │       ├── web/                 liveserver, browser, requests

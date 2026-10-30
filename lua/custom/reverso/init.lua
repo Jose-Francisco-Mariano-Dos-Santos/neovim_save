@@ -7,7 +7,8 @@
 --   estatico.lua     programa PARADO: resumo, proteções, seções, símbolos, strings, desmontagem
 --   descompilar.lua  radare2, Ghidra, CFR/javap, pycdc/dis, jadx, wasm
 --   hex.lua          editor hexadecimal (xxd) e patchelf
---   processo.lua     programa RODANDO: gdb, strace, ltrace, /proc, memória
+--   processo.lua     programa RODANDO: gdb, strace, ltrace, valgrind, /proc, memória
+--   lab.lua          laboratório Linux (container) para o que não existe neste sistema
 --
 -- As ações de "Parado" nunca executam o arquivo; as de "Rodando" que iniciam
 -- o programa perguntam antes (processo.lua, confirm_exec).
@@ -20,6 +21,7 @@ local Estatico = require("custom.reverso.estatico")
 local Descompilar = require("custom.reverso.descompilar")
 local Hex = require("custom.reverso.hex")
 local Processo = require("custom.reverso.processo")
+local Lab = require("custom.reverso.lab")
 
 M.width = 68
 
@@ -55,10 +57,15 @@ function M.sections(ctx)
   end
   local rodando = { { "P", "Processos rodando…", function() Processo.pick() end } }
   if native then
+    -- sem a ferramenta aqui (macOS/Windows), roda no laboratório Linux (container)
+    local function lbl(text, tool)
+      return text .. (Lab.wanted(tool) and " (lab Linux)" or "")
+    end
     vim.list_extend(rodando, {
-      { "g", "Iniciar no gdb", function(c) Processo.start("gdb", c.path) end },
-      { "t", "Iniciar com strace", function(c) Processo.start("strace", c.path) end },
-      { "l", "Iniciar com ltrace", function(c) Processo.start("ltrace", c.path) end },
+      { "g", lbl("Iniciar no gdb", "gdb"), function(c) Processo.start("gdb", c.path) end },
+      { "t", lbl("Iniciar com strace", "strace"), function(c) Processo.start("strace", c.path) end },
+      { "l", lbl("Iniciar com ltrace", "ltrace"), function(c) Processo.start("ltrace", c.path) end },
+      { "v", lbl("Iniciar com valgrind", "valgrind"), function(c) Processo.start("valgrind", c.path) end },
     })
   end
   return {

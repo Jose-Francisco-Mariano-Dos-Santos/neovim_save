@@ -469,3 +469,66 @@ if O.is_linux then
   child:kill(9)
 end
 vim.notify = saved_notify
+
+---------------------------------------------------------------
+section("Laboratório Linux (strace, ltrace, valgrind, gdb+GEF num container)")
+local Lab = require("custom.reverso.lab")
+local inner = Lab.inner("strace", "vaza.c", { "it's ok" }, "s.log")
+ok(inner:find("^gcc %-std=c17 %-g %-O0") and inner:find("-no-pie", 1, true) and inner:find([['it'\''s ok']], 1, true), "fonte C: compila no perfil Análise e passa o argumento com aspas", inner)
+ok(Lab.inner("valgrind", "prog", {}, "v.log") == "valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --log-file='/log/v.log' './prog'", "ELF: roda direto, sem compilar", Lab.inner("valgrind", "prog", {}, "v.log"))
+ok(Lab.inner("gdb", "a.cpp", {}, "x"):find("^g%+%+ %-std=c%+%+20") ~= nil, "fonte C++ compila com g++")
+local cmd = table.concat(Lab.cmd("docker", "ltrace", "/tmp/x", "a.c", {}, "/tmp/log", "l.log"), " ")
+ok(cmd:find("--cap-add=SYS_PTRACE", 1, true) and cmd:find("nofile=1024:1024", 1, true) and cmd:find("/tmp/x:/w", 1, true) and cmd:find(Lab.image, 1, true), "container com ptrace, limite de arquivos (valgrind) e a pasta montada", cmd)
+ok(Lab.image:match("^nvim%-lab%-linux:%x+$") ~= nil, "a etiqueta da imagem acompanha o Dockerfile", Lab.image)
+if O.is_linux then
+  ok(Lab.wanted("strace") == (vim.fn.executable("strace") == 0), "Linux: lab só quando falta a ferramenta")
+else
+  ok(Lab.wanted("strace") and Lab.wanted("ltrace") and Lab.wanted("valgrind"), O.name .. ": strace, ltrace e valgrind vão para o lab")
+end
+ok(not Lab.wanted("objdump"), "ferramenta que não é do lab nunca vai para ele")
+
+-- De verdade: precisa do Docker rodando. Constrói a imagem só com NVIM_TESTE_LAB=1
+-- (no CI do Linux) ou se ela já existir.
+local engine = Lab.engine()
+local running = engine and vim.system({ engine, "info" }, { text = true }):wait().code == 0
+local has_img = running and vim.system({ engine, "image", "inspect", Lab.image }, { text = true }):wait().code == 0
+if running and not has_img and vim.env.NVIM_TESTE_LAB == "1" then
+  local dir = tmp .. "/lab-img"
+  vim.fn.mkdir(dir, "p")
+  vim.fn.writefile(vim.split(Lab.dockerfile, "\n"), dir .. "/Dockerfile")
+  local b = vim.system({ engine, "build", "-q", "-t", Lab.image, dir }, { text = true }):wait()
+  ok(b.code == 0, "constrói a imagem do laboratório", b.stderr)
+  has_img = b.code == 0
+end
+if not has_img then
+  io.stdout:write("  (laboratório de verdade pulado: sem " .. (engine or "docker") .. " rodando ou sem a imagem; NVIM_TESTE_LAB=1 constrói)\n")
+else
+  local w, log = tmp .. "/lab-w", tmp .. "/lab-log"
+  vim.fn.mkdir(w, "p")
+  vim.fn.mkdir(log, "p")
+  vim.fn.writefile({
+    "#include <stdio.h>",
+    "#include <stdlib.h>",
+    "#include <string.h>",
+    "int main(int c, char **v) { char *p = malloc(32); strcpy(p, c > 1 ? v[1] : \"oi\"); puts(p); return 0; }",
+  }, w .. "/vaza.c")
+  local function run(tool)
+    local c = Lab.cmd(engine, tool, w, "vaza.c", { "it's ok" }, log, tool .. ".log")
+    table.remove(c, vim.fn.index(c, "-it") + 1) -- sem terminal no teste
+    return vim.system(c, { text = true }):wait()
+  end
+  local function read_log(name)
+    local f = io.open(log .. "/" .. name, "r")
+    local s = f and f:read("*a") or ""
+    if f then
+      f:close()
+    end
+    return s
+  end
+  local r = run("strace")
+  ok(r.code == 0 and read_log("strace.log"):find([[write(1, "it's ok\n"]], 1, true), "strace: vê a escrita do programa", r.stderr)
+  r = run("ltrace")
+  ok(r.code == 0 and read_log("ltrace.log"):find("malloc(32)", 1, true), "ltrace: vê o malloc", r.stderr)
+  r = run("valgrind")
+  ok(r.code == 0 and read_log("valgrind.log"):find("definitely lost: 32 bytes", 1, true), "valgrind: acha o vazamento de 32 bytes", r.stderr .. read_log("valgrind.log"))
+end

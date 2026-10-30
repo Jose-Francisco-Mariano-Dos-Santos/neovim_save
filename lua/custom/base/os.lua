@@ -28,6 +28,59 @@ function M.has(bin)
   return vim.fn.executable(bin) == 1
 end
 
+--- Pastas onde os instaladores (DevCheck, rustup, juliaup, winget, Git) põem
+--- programas e que muitas vezes não estão no PATH de quem abriu o Neovim
+--- (~/.local/bin só entra no próximo login; /usr/sbin, onde ficam ufw e ss no
+--- Debian, não está no PATH de usuário comum; o Git traz xxd/file em usr\bin).
+--- A mesma lista do DevCheck (M.extra_dirs, que roda sem os módulos da config).
+function M.extra_bin_dirs()
+  local home = vim.fs.normalize(uv.os_homedir() or "~")
+  if M.is_win then
+    local la = vim.fs.normalize(vim.env.LOCALAPPDATA or (home .. "/AppData/Local"))
+    local pf = vim.fs.normalize(vim.env.ProgramFiles or "C:/Program Files")
+    return {
+      la .. "/nvim-tools/bin",
+      la .. "/Microsoft/WinGet/Links",
+      home .. "/.cargo/bin",
+      pf .. "/Git/usr/bin",
+      la .. "/Programs/Git/usr/bin",
+    }
+  end
+  return {
+    home .. "/.local/bin",
+    home .. "/.cargo/bin",
+    home .. "/.juliaup/bin",
+    home .. "/go/bin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/sbin",
+    "/sbin",
+    "/opt/homebrew/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/snap/bin",
+  }
+end
+
+--- Acrescenta ao FIM do PATH do Neovim (e de tudo que ele abre) as pastas acima
+--- que existem e faltam: o que já está no PATH continua tendo prioridade.
+--- Devolve as pastas acrescentadas.
+function M.extend_path()
+  local have, added = {}, {}
+  for d in (vim.env.PATH or ""):gmatch("[^" .. M.list_sep .. "]+") do
+    have[vim.fs.normalize(d)] = true
+  end
+  for _, d in ipairs(M.extra_bin_dirs()) do
+    if not have[d] and uv.fs_stat(d) then
+      added[#added + 1] = d
+      have[d] = true
+    end
+  end
+  if #added > 0 then
+    vim.env.PATH = (vim.env.PATH or "") .. M.list_sep .. table.concat(added, M.list_sep)
+  end
+  return added
+end
+
 --- Python 3 do sistema (python3 · python · py)
 function M.python()
   for _, p in ipairs({ "python3", "python", "py" }) do
