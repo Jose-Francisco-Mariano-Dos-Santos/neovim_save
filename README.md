@@ -10,6 +10,8 @@ Tudo foi escrito para ser **descoberto pela tela de atalhos**: aperte `Espaço` 
 
 > **Tecla líder (`<leader>`) = Espaço.** Em todo lugar deste documento, `<leader>rr` significa: aperte `Espaço`, depois `r`, depois `r`.
 
+> **Guias por objetivo** (pasta [`guias/`](guias/00-indice.md)): "quero publicar um site", "quero entender um binário", do zero ao resultado e com ideias de como mostrar o que foi feito. Abra com `:Guias`, `<leader>Ug` ou `h` na tela inicial. Este README é o manual de referência; os guias são o caminho.
+
 ---
 
 ## Índice
@@ -902,6 +904,7 @@ No corpo, use:
 | `<leader>Ucz` / `<leader>Ucg` | Compactar o arquivo/pasta atual em `.zip` / `.tar.gz` (sem o programa `zip`, como no Windows, usa o `tar`) |
 | `<leader>Ud` | Descompactar |
 | `<leader>Ue` | Enviar para outro lugar: `usuario@host:/caminho/` usa `scp`; caminho local usa `cp` |
+| `<leader>Ug` | **Guias** "como fazer" por objetivo (`guias/`, também `:Guias` e `h` na tela inicial) |
 
 ---
 
@@ -1599,6 +1602,7 @@ O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções 
 ├── init.lua                     só chama lua/config/lazy.lua
 ├── lazyvim.json / lazy-lock.json  extras do LazyVim / versões exatas dos plugins
 ├── ARQUITETURA.md               onde fica cada coisa + convenções
+├── guias/                      guias "como fazer" por objetivo (:Guias, <leader>Ug)
 ├── lua/
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
 │   ├── plugins/                 QUAIS plugins e QUAIS atalhos (um arquivo por área)
@@ -1609,7 +1613,7 @@ O mapa completo, no formato "quero mexer em X → arquivo Y", e as convenções 
 │   │   └── projetos.lua         templates, snippets, úteis
 │   └── custom/                  a LÓGICA (carregada só quando usada)
 │       ├── base/                os (Linux/macOS/Windows), ui (perguntas/avisos), lista (telas), setup, cores
-│       ├── interface/           dashboard, wk_labels, searchcount, tabelas, links
+│       ├── interface/           dashboard, wk_labels, searchcount, tabelas, links, guias
 │       ├── codigo/              painel (tela do <leader>r), runner, cmake, esp, cpp, ai
 │       ├── projetos/            templates, snippets, uteis
 │       ├── web/                 liveserver, browser, requests

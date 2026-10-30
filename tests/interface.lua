@@ -60,3 +60,57 @@ vim.cmd.edit(dir .. "/a.md")
 vim.api.nvim_win_set_cursor(0, { 1, 2 })
 ok(L.under_cursor() and vim.fn.expand("%:t") == "b.md" and vim.fn.line(".") == 3, "segue para outro arquivo e título")
 vim.cmd("%bwipeout!")
+
+---------------------------------------------------------------
+section("Guias (guias/*.md): links, índice e atalhos citados")
+local G = require("custom.interface.guias")
+local names = G.list()
+ok(#names >= 10 and names[1] == G.index, "guias encontrados, o índice primeiro", table.concat(names, " "))
+local function read_lines(f)
+  return vim.fn.filereadable(f) == 1 and vim.fn.readfile(f) or nil
+end
+-- tudo o que o README e o código definem: um atalho citado num guia precisa estar em um deles
+local known = table.concat(vim.fn.readfile(H.root .. "/README.md"), "\n")
+for _, f in ipairs(vim.fn.glob(H.root .. "/lua/**/*.lua", false, true)) do
+  known = known .. table.concat(vim.fn.readfile(f), "\n")
+end
+-- atalhos padrão do LazyVim (não estão no README desta config)
+local LAZYVIM = { ["<leader>,"] = true }
+local index = table.concat(read_lines(G.dir .. "/" .. G.index), "\n")
+local broken, unknown, missing = {}, {}, {}
+for _, name in ipairs(names) do
+  local lines = read_lines(G.dir .. "/" .. name)
+  local fence = false
+  for _, l in ipairs(lines) do
+    if l:match("^%s*```") then
+      fence = not fence
+    elseif not fence then
+      for target in l:gmatch("%]%(([^%)%s]+)%)") do
+        if not target:match("^%a+://") then
+          local path, anchor = target:match("^([^#]*)#?(.*)$")
+          local file = path == "" and (G.dir .. "/" .. name) or vim.fs.normalize(G.dir .. "/" .. path)
+          local tl = read_lines(file)
+          if not tl or (anchor ~= "" and not L.heading(tl, anchor)) then
+            broken[#broken + 1] = name .. " → " .. target
+          end
+        end
+      end
+      for key in l:gmatch("`(<leader>[%w,/]+)") do
+        -- o README lista em sequência: `<leader>rr` `rb` `rt` `rT` (o resto vem sem o <leader>)
+        local tail = key:gsub("^<leader>", "")
+        if not known:find(key, 1, true) and not known:find("`" .. tail .. "`", 1, true) and not LAZYVIM[key] then
+          unknown[#unknown + 1] = name .. ": " .. key
+        end
+      end
+    end
+  end
+  if name ~= G.index and not index:find("(" .. name .. ")", 1, true) then
+    missing[#missing + 1] = name
+  end
+end
+ok(#broken == 0, "todo link dos guias aponta para arquivo e seção que existem", table.concat(broken, " | "))
+ok(#unknown == 0, "todo atalho citado nos guias existe no README ou no código", table.concat(unknown, " | "))
+ok(#missing == 0, "todo guia está no índice", table.concat(missing, " "))
+G.open()
+ok(vim.fs.basename(vim.api.nvim_buf_get_name(0)) == G.index, ":Guias sem nome abre o índice")
+vim.cmd("tabclose")

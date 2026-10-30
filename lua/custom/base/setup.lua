@@ -170,6 +170,15 @@ end, { range = true, desc = "Novo snippet (com range = seleção)" })
 cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snippets personalizados" })
 
 cmd("DevCheck", call("custom.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
+cmd("Guias", function(o)
+  require("custom.interface.guias").open(o.args)
+end, {
+  nargs = "?",
+  complete = function()
+    return require("custom.interface.guias").list()
+  end,
+  desc = "Guias: como fazer as coisas nesta config (<leader>Ug)",
+})
 cmd("Espaco", call("custom.espaco", "open"), { desc = "Espaço em disco: Mason, caches e Docker (remover/atualizar)" })
 cmd("Projeto", call("custom.codigo.painel", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
 cmd("Reverso", function(o)

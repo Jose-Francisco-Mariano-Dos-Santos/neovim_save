@@ -40,6 +40,7 @@ return {
       { "<leader>Ucg", call("custom.projetos.uteis", "compress_targz"), desc = "Compactar (.tar.gz)" },
       { "<leader>Ud", call("custom.projetos.uteis", "decompress"), desc = "Descompactar" },
       { "<leader>Ue", call("custom.projetos.uteis", "send_file"), desc = "Enviar (scp/cp)" },
+      { "<leader>Ug", call("custom.interface.guias", "open"), desc = "Guias (como fazer)" },
     },
     opts = {
       picker = {

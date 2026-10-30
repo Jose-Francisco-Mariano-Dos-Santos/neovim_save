@@ -698,6 +698,7 @@ function M.keys()
     },
     { icon = "󰒍 ", key = "s", desc = "Servidores e rede", action = ":Servers" },
     { icon = "󰗠 ", key = "d", desc = "DevCheck (dependências)", action = ":DevCheck" },
+    { icon = "󰋗 ", key = "h", desc = "Guias (como fazer)", action = ":Guias" },
     { icon = "󰒓 ", key = "c", desc = "Configuração", action = pick("files", { cwd = vim.fn.stdpath("config") }) },
     { icon = "󰏗 ", key = "x", desc = "Extras do LazyVim", action = ":LazyExtras" },
     { icon = "󰒲 ", key = "l", desc = "Lazy (plugins)", action = ":Lazy" },

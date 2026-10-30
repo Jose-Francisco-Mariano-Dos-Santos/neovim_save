@@ -44,6 +44,10 @@ function M.slug(text)
   text = text:gsub("[%p]", function(c)
     return (c == "-" or c == "_") and c or ""
   end)
+  -- pontuação fora do ASCII também sai ("13. IA — `<leader>a`" → "13-ia--leadera")
+  for _, c in ipairs({ "—", "–", "“", "”", "‘", "’", "«", "»", "…", "·", "¿", "¡", "→", "←", "•" }) do
+    text = text:gsub(vim.pesc(c), "")
+  end
   return (text:gsub(" ", "-"))
 end
 
