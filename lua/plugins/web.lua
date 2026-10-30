@@ -141,6 +141,23 @@ return {
       end
     end,
   },
+  -- eslint/css/json/html-lsp trazem cada um a mesma cópia do pacote npm (~95 MB):
+  -- depois que o Mason instala ou atualiza um deles, os arquivos iguais viram
+  -- hardlink (lua/custom/base/repetidos.lua). `init` não mescla entre specs; por
+  -- isso o registro vai no `opts` (roda quando o Mason carrega) e espera o setup.
+  {
+    "mason-org/mason.nvim",
+    opts = function()
+      vim.schedule(function()
+        local ok, registry = pcall(require, "mason-registry")
+        if ok then
+          registry:on("package:install:success", function(pkg)
+            require("custom.base.repetidos").mason(pkg.name)
+          end)
+        end
+      end)
+    end,
+  },
   {
     "mfussenegger/nvim-dap",
     optional = true,

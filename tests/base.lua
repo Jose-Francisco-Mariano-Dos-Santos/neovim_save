@@ -168,3 +168,46 @@ ok(ssh_state and type(ssh_state.on) == "boolean", "status do SSH deste PC", vim.
 local en = Sistema.ssh_enable_script("ssh-ed25519 AAAA teste@x", "ana", "192.168.0.10")
 local fw = O.firewall_allow_lan(5173)
 ok(type(en) == "string" and #en > 50 and (fw == nil or type(fw) == "string"), "scripts de SSH/firewall deste sistema")
+
+---------------------------------------------------------------
+section("Arquivos repetidos viram hardlink (Mason: eslint/css/json/html-lsp)")
+do
+  local R = require("custom.base.repetidos")
+  local d = tmp .. "/repetidos"
+  local ref, outra = d .. "/ref", d .. "/outra"
+  for _, p in ipairs({ ref .. "/sub", outra .. "/sub" }) do
+    vim.fn.mkdir(p, "p")
+  end
+  local grande = ("x"):rep(3 * 1024 * 1024 + 7) -- maior que um pedaço da comparação
+  local function put(path, text)
+    local f = assert(io.open(path, "wb"))
+    f:write(text)
+    f:close()
+  end
+  for _, base in ipairs({ ref, outra }) do
+    put(base .. "/igual.js", "module.exports = 1\n")
+    put(base .. "/sub/grande.bin", grande)
+  end
+  put(ref .. "/diferente.js", "a")
+  put(outra .. "/diferente.js", "b")
+  put(ref .. "/so-na-ref.js", "x")
+  put(outra .. "/so-aqui.js", "y")
+  put(ref .. "/fim-diferente.bin", grande .. "1")
+  put(outra .. "/fim-diferente.bin", grande .. "2")
+  local files, bytes = R.run({ ref, outra, d .. "/nao-existe" })
+  local function ino(p)
+    return vim.uv.fs_stat(p).ino
+  end
+  ok(files == 2 and bytes == #grande + 19, "junta só os iguais (2 arquivos)", files .. " / " .. bytes)
+  ok(ino(ref .. "/igual.js") == ino(outra .. "/igual.js") and ino(ref .. "/sub/grande.bin") == ino(outra .. "/sub/grande.bin"), "os iguais viram o mesmo arquivo no disco")
+  ok(ino(ref .. "/diferente.js") ~= ino(outra .. "/diferente.js") and ino(ref .. "/fim-diferente.bin") ~= ino(outra .. "/fim-diferente.bin"), "conteúdo diferente (mesmo tamanho) fica separado")
+  ok(io.open(outra .. "/sub/grande.bin", "rb"):read("*a") == grande and io.open(outra .. "/so-aqui.js", "rb"):read("*a") == "y", "nenhum conteúdo muda")
+  ok(#vim.fn.glob(d .. "/**/*.repetido-tmp", false, true) == 0, "não sobra arquivo temporário")
+  ok(select(1, R.run({ ref, outra })) == 0, "rodar de novo não faz nada")
+  -- o mesmo pelo processo separado que o Mason dispara
+  put(outra .. "/novo.js", "z")
+  put(ref .. "/novo.js", "z")
+  local res = vim.system({ vim.v.progpath, "-l", root .. "/lua/custom/base/repetidos.lua", ref, outra }, { text = true }):wait()
+  ok(res.code == 0 and res.stdout:find("arquivos=1 bytes=1", 1, true), "nvim -l repetidos.lua ref pasta (o que roda depois do Mason)", res.stdout .. res.stderr)
+  ok(vim.tbl_contains(R.mason_groups[1], "css-lsp") and #R.mason_groups[1] == 4, "grupo do Mason: eslint, css, json e html-lsp")
+end

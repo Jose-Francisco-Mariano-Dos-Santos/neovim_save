@@ -1495,6 +1495,7 @@ Mostra quanto cada parte do ambiente ocupa, do maior para o menor, e deixa remov
 
 - **`↻` ao lado de um pacote do Mason:** um extra do LazyVim pede aquele pacote, então ele volta sozinho ao abrir o Neovim. Para não voltar, desligue o extra em `:LazyExtras` e remova depois.
 - **`m`** abre o `:Mason` (instalar) e **`D`** o `:DevCheck`. O que o DevCheck instala pelo gerenciador do sistema (apt, brew, winget) sai pelo próprio gerenciador.
+- **Cópias repetidas no Mason:** `eslint-lsp`, `css-lsp`, `json-lsp` e `html-lsp` trazem cada um a mesma cópia do pacote npm `vscode-langservers-extracted` (~95 MB). Depois que o Mason instala ou atualiza um deles, os arquivos iguais viram **hardlink** em segundo plano (`lua/custom/base/repetidos.lua`): continuam em cada pasta, mas ocupam o disco uma vez só (~280 MB a menos). Funciona igual no Linux, macOS e Windows; avisa quando junta. Aqui, o primeiro dos quatro mostra os ~95 MB e os outros, só o que é deles (no Windows, que soma arquivo por arquivo, os quatro aparecem com o tamanho cheio). À mão: `nvim -l ~/.config/nvim/lua/custom/base/repetidos.lua <pasta-referência> <pasta>…`.
 - **As imagens dos bancos de dados não precisam ficar neste PC.** A stack do servidor (`<leader>kx`) baixa as dela no servidor. Aqui elas só servem para o `docker compose up` de um projeto que use aquele banco, e o Docker baixa de novo na hora.
 
 ---
