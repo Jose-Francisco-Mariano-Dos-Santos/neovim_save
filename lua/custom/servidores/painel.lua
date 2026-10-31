@@ -100,7 +100,7 @@ $D ps -a --format 'ALL {{.Names}}'
 local function new_state()
   local data = Dados.load()
   return {
-    servers = Dados.servers(),
+    servers = Dados.servers(data),
     deploys = data.deploys,
     tunnels = data.tunnels,
     checks = data.checks,
