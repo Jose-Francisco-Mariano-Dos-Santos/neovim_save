@@ -259,16 +259,26 @@ function M.open()
   })
 end
 
---- texto curto da lualine: "" / "VPN wg0" / "proxy" / "Tor"
+--- texto curto da lualine: "" / "󰖂 wg0" / "󰖟 proxy".
+-- A lualine chama isto a CADA redraw (e duas vezes: no cond e no valor), e cada
+-- cálculo faz um syscall (uv.interface_addresses) + laços. Como a saída não muda
+-- de um instante para o outro, guarda o resultado por 1 s (uv.now é barato, sem
+-- syscall): no máximo um cálculo por segundo, por mais que redesenhe.
+local status_cache = { t = -1e9, v = "" }
 function M.status()
+  local now = uv.now()
+  if now - status_cache.t < 1000 then
+    return status_cache.v
+  end
+  local v = ""
   local vpns = M.vpn_interfaces()
   if #vpns > 0 then
-    return "󰖂 " .. vpns[1].name
+    v = "󰖂 " .. vpns[1].name
+  elseif M.env_proxy() then
+    v = "󰖟 proxy"
   end
-  if M.env_proxy() then
-    return "󰖟 proxy"
-  end
-  return ""
+  status_cache.t, status_cache.v = now, v
+  return v
 end
 
 return M
