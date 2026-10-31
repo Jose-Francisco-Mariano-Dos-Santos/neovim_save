@@ -193,10 +193,29 @@ Daqui, o próximo passo natural é [publicar](06-publicar.md#receita-vps-do-zero
 
 ## Receita: programa de console com casos de teste
 
-1. Crie `contador.py` que lê linhas e conta palavras.
-2. Crie a pasta `casos/` com `vazio.in`, `uma-linha.in`, `grande.in`.
-3. `<leader>rI` → `casos/grande.in` → `<leader>rr`. Troque o arquivo com `<leader>rI` e repita.
-4. Para comparar a saída esperada: `<leader>rc` → `python contador.py < casos/grande.in | diff - casos/grande.out`.
+1. Crie `contador.py` que lê da entrada e conta linhas e palavras:
+
+   ```python
+   # contador.py — lê tudo da entrada padrão e conta
+   import sys
+   texto = sys.stdin.read()
+   linhas = texto.count("\n") + (1 if texto and not texto.endswith("\n") else 0)
+   palavras = len(texto.split())
+   print(f"{linhas} linhas, {palavras} palavras")
+   ```
+
+2. Crie a pasta `casos/` com entradas e as saídas esperadas:
+
+   ```
+   casos/vazio.in        (arquivo vazio)        casos/vazio.out      → "0 linhas, 0 palavras"
+   casos/uma-linha.in    "ola mundo"            casos/uma-linha.out  → "1 linhas, 2 palavras"
+   ```
+
+3. `<leader>rI` → `casos/uma-linha.in` → `<leader>rr`: sai `1 linhas, 2 palavras`.
+   Troque o arquivo com `<leader>rI` e repita, sem redigitar nada.
+4. Para conferir de uma vez contra a saída esperada: `<leader>rc` →
+   `python contador.py < casos/uma-linha.in | diff - casos/uma-linha.out` (sem
+   diferença = passou; o `diff` não imprime nada).
 
 ## Problemas comuns
 

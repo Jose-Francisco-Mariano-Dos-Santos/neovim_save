@@ -57,6 +57,11 @@ aparecem como "Ligar …" / "Desligar …" (ex.: `<leader>uw` = Ligar Quebra de 
 Alguns grupos só aparecem quando fazem sentido: `<leader>m` com `cmake` instalado,
 `<leader>j` em arquivos `.java` com `java` instalado.
 
+O `<leader>k` tem **subgrupos**: `<leader>ki` (internet livre: proxy, VPN, Tor,
+hotspot — [Independência de rede](18-independencia-de-rede.md)), `<leader>kk`
+(Kubernetes) e `<leader>kd` (Docker). Como sempre, aperte o prefixo e espere para
+ver o que há dentro.
+
 ## Tela inicial
 
 Aparece ao abrir o Neovim sem arquivo (`nvim`). Mostra a situação do projeto e da

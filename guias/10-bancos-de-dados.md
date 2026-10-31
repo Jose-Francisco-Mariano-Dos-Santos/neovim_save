@@ -192,7 +192,7 @@ inteiro no Neovim · `Ctrl-D` apaga · `?` ajuda.
 | Sintoma | O que fazer |
 |---|---|
 | O banco não aparece no `<leader>Dd` | o `.env` usa um nome de variável que ele entende (`DATABASE_URL`, `*_URL`, `DB_*`, `SPRING_DATASOURCE_*`)? o serviço do `compose.yaml` usa uma imagem de banco conhecida? |
-| "connection refused" | o container está de pé? `<leader>rs` → `docker compose up -d`, ou veja em `<leader>kD` |
+| "connection refused" | o container está de pé? `<leader>rs` → `docker compose up -d`, ou veja em `<leader>kdl` |
 | A app no PC não acha o banco do Docker | publique a porta só para este PC: `ports: ["127.0.0.1:5432:5432"]` e use `127.0.0.1` no `DATABASE_URL` |
 | Mudanças no lazysql não aparecem no banco | faltou o `Ctrl-S` (grava as mudanças pendentes) |
 | MongoDB cai com "Illegal instruction" | a CPU não tem AVX: use a imagem `mongo:4.4` neste PC |

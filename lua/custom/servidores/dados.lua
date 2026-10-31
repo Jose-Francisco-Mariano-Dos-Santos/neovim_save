@@ -165,8 +165,10 @@ function M.is_this_pc(host)
   return false
 end
 
-function M.servers()
-  local data = M.load()
+--- lista de servidores (servers.json + hosts do ~/.ssh/config). Aceita um
+--- `data` já carregado (ex.: do painel) para não reler o arquivo à toa.
+function M.servers(data)
+  data = data or M.load()
   local list = vim.deepcopy(data.servers)
   local names, hidden = {}, {}
   for _, n in ipairs(data.hidden) do

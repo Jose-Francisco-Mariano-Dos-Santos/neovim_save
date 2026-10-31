@@ -103,7 +103,18 @@ Também serve no Linux para rodar algo **de origem duvidosa** isolado do seu sis
 
 O jeito mais rápido de aprender a ler assembly é ler o do **seu** código.
 
-1. Escreva um `.c` pequeno com duas funções e um `if`.
+1. Escreva um `.c` pequeno com duas funções e um `if`:
+
+   ```c
+   #include <stdio.h>
+   int dobro(int x) { return x * 2; }
+   int main(void) {
+     int n = 7;
+     if (n > 5) printf("%d e grande\n", dobro(n));
+     else printf("%d e pequeno\n", n);
+   }
+   ```
+
 2. `<leader>rP` → **Análise** (sem otimização, sem PIE: endereços fixos e fáceis de seguir).
 3. `<leader>rf` para compilar e rodar.
 4. `<leader>B`:

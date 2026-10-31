@@ -13,19 +13,45 @@ Containers **num servidor** (deploy, stack) estão em [Publicar](06-publicar.md)
 
 ## Os atalhos
 
+Containers deste PC ficam em dois subgrupos irmãos dentro de `<leader>k`:
+**`<leader>kd` = Docker** e **`<leader>kk` = Kubernetes**. Aperte o prefixo e
+**espere**: o painel mostra o resto.
+
+**Docker (`<leader>kd*`)**
+
 | Atalho | Precisa de | Faz |
 |---|---|---|
-| `<leader>kD` | lazydocker | painel do Docker: containers, imagens, volumes, logs |
-| `<leader>kk` | k9s | painel do cluster Kubernetes em tela cheia |
-| `<leader>kK` | kubectl | **kubectl.nvim**: pods, logs, describe e edit dentro do Neovim |
-| `<leader>ka` / `<leader>kd` | kubectl | `kubectl apply -f` / `delete -f` do arquivo atual |
-| `<leader>kc` | kubectl | trocar de contexto (cluster) |
+| `<leader>kdd` | docker | **painel de containers** (nosso): logs, shell dentro do container, iniciar/parar/reiniciar/remover, CPU/memória — **sem depender do lazydocker** |
+| `<leader>kdl` | lazydocker | painel completo (containers, imagens, volumes, redes) numa TUI |
+| `<leader>kdc` | docker | **Compose**: `up -d`, `up --build`, `down`, `logs`, `ps`, `restart`, `build` do `compose.yaml` acima do arquivo |
+| `<leader>kdb` | docker | **build** de um `Dockerfile` (pergunta o `nome:tag`) |
+| `<leader>kdi` | docker | **imagens**: listar, copiar o ID, remover (`rmi`) |
+| `<leader>kdx` | docker | **limpar** (`prune`) em 3 níveis; mostra antes quanto dá para recuperar |
+
+**Kubernetes (`<leader>kk*`)**
+
+| Atalho | Precisa de | Faz |
+|---|---|---|
+| `<leader>kk9` | k9s | painel do cluster em tela cheia |
+| `<leader>kkp` | kubectl.nvim | pods, logs, describe e **edit** dentro do Neovim |
+| `<leader>kka` / `<leader>kkd` | kubectl | `kubectl apply -f` / `delete -f` do arquivo atual |
+| `<leader>kkx` / `<leader>kkn` | kubectl | trocar de **contexto** (cluster) / de **namespace** |
 
 Também: `:Kubectl`, `:Kubectx`, `:Kubens`. Nos YAML dentro de `k8s/`, `kube/`,
 `manifests/` e `deploy/`, o editor valida com o schema do Kubernetes (erro de campo
 aparece sublinhado, e `K` mostra a documentação do campo).
 
-## O painel do Docker (`<leader>kD`)
+> Ligar containers numa rede que bloqueia tudo? Veja
+> [Independência de rede](18-independencia-de-rede.md) (túnel, proxy, chisel).
+
+## O painel de containers
+
+Dois caminhos para o mesmo fim. Sem instalar nada além do Docker, **`<leader>kdd`**
+abre o nosso painel (uma lista de containers; `Enter` abre as ações: logs ao vivo,
+shell dentro, iniciar/parar/reiniciar/remover, uso de CPU/memória). Com o
+lazydocker instalado, **`<leader>kdl`** dá a TUI completa:
+
+### lazydocker (`<leader>kdl`)
 
 | Tecla (lazydocker) | Faz |
 |---|---|
@@ -67,7 +93,7 @@ aparece sublinhado, e `K` mostra a documentação do campo).
 2. `<leader>Tn` → `docker/dockerignore` (salve como `.dockerignore`).
 3. Num `compose.yaml` novo, `dcapp` e `dcpg`: a app e o Postgres, com a app esperando o banco ficar saudável.
 4. `<leader>rs` → `docker compose up --build`.
-5. `<leader>kD`: veja o healthcheck virar `healthy` e os logs.
+5. `<leader>kdl`: veja o healthcheck virar `healthy` e os logs.
 
 **Por que esses detalhes importam:**
 
@@ -83,12 +109,12 @@ aparece sublinhado, e `K` mostra a documentação do campo).
 1. Instale um cluster local: `kind` ou `minikube` (o `kubectl` e o `k9s` vêm do `:DevCheck`).
 2. Construa a imagem e carregue no cluster (`kind load docker-image minha-api:1`).
 3. `<leader>Tn` → `k8s/app.yaml` em `k8s/`; troque o nome e a imagem.
-4. Com o arquivo aberto, `<leader>ka` aplica.
-5. `<leader>kK`: veja os pods subindo; `Enter` num pod mostra os logs.
-6. Mude `replicas: 3`, `<leader>ka` de novo. No `<leader>kk`, mate um pod (`Ctrl-D`) e veja outro nascer.
-7. Terminou: `<leader>kd` remove o que o arquivo criou.
+4. Com o arquivo aberto, `<leader>kka` aplica.
+5. `<leader>kkp`: veja os pods subindo; `Enter` num pod mostra os logs.
+6. Mude `replicas: 3`, `<leader>kka` de novo. No `<leader>kk9`, mate um pod (`Ctrl-D`) e veja outro nascer.
+7. Terminou: `<leader>kkd` remove o que o arquivo criou.
 
-`<leader>kc` troca entre clusters (o local e um da nuvem, por exemplo): confira
+`<leader>kkx` troca entre clusters (o local e um da nuvem, por exemplo): confira
 sempre o contexto antes de um `apply`.
 
 ## Liberar espaço em disco: `:Espaco`
@@ -118,9 +144,9 @@ item a item. **Nada é apagado sem confirmar.**
 
 | Sintoma | O que fazer |
 |---|---|
-| `<leader>kD`/`<leader>kk` não aparecem | falta lazydocker/k9s: `:DevCheck` → Cloud native |
+| `<leader>kdl`/`<leader>kk9` não aparecem | falta lazydocker/k9s: `:DevCheck` → Cloud native |
 | "permission denied … docker.sock" (Linux) | seu usuário fora do grupo `docker`: `sudo usermod -aG docker $USER` e entre na sessão de novo |
-| Container reinicia sem parar | `<leader>kD` → logs; em geral a app não acha o banco ou a porta está errada |
+| Container reinicia sem parar | `<leader>kdl` → logs; em geral a app não acha o banco ou a porta está errada |
 | `ImagePullBackOff` no Kubernetes | o cluster não acha a imagem: carregue com `kind load docker-image` ou publique num registro |
 | Disco cheio | `:Espaco` → imagens e cache de build primeiro (volumes por último: são dados) |
 

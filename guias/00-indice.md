@@ -30,6 +30,7 @@ anterior e o próximo.
 |---|---|
 | acabou de instalar | [Instalação](15-instalacao-e-manutencao.md) → [Primeiros passos](01-primeiros-passos.md) → [Projetos](02-projetos.md) |
 | quer fazer back-end e pôr no ar | [Projetos](02-projetos.md) → [Bancos de dados](10-bancos-de-dados.md) → [Web e APIs](05-web-e-apis.md) → [Publicar](06-publicar.md) → [Gerenciar](07-gerenciar.md) |
+| precisa publicar numa rede que bloqueia tudo | [Publicar](06-publicar.md) → [Independência de rede](18-independencia-de-rede.md) |
 | quer entender a máquina por baixo | [C e C++](03-cpp.md) → [Analisar programas](04-analisar-programas.md) → [IA e estudo](08-ia-e-estudo.md) (curso de assembly ou C++) |
 | quer front-end | [Web e APIs](05-web-e-apis.md) → [Templates](14-templates-e-snippets.md) → [Publicar](06-publicar.md) |
 | gosta de hardware | [Placas](11-placas.md) → [Web e APIs](05-web-e-apis.md) → [Ideias de projetos](09-ideias-de-projetos.md#estação-de-sensores-com-painel) |
@@ -47,6 +48,7 @@ anterior e o próximo.
 | Fazer um site ou uma API e ver no navegador/celular | [Web e APIs](05-web-e-apis.md) |
 | Colocar algo na internet (link temporário ou servidor fixo) | [Publicar](06-publicar.md) |
 | Cuidar do que já está no ar: logs, banco, monitor, segurança | [Gerenciar servidores e apps](07-gerenciar.md) |
+| Pôr algo no ar de **qualquer** rede, trocar o IP (proxy, VPN, Tor, hotspot) | [Independência de rede](18-independencia-de-rede.md) |
 | Usar o Claude no código e estudar um assunto do zero | [IA e estudo](08-ia-e-estudo.md) |
 | Ideias de projetos para portfólio que juntam tudo isso | [Ideias de projetos](09-ideias-de-projetos.md) |
 | Criar um banco, ligar ao projeto, criar as tabelas e rodar SQL | [Bancos de dados](10-bancos-de-dados.md) |
@@ -69,6 +71,7 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | `<leader>ks` | Servidores | o que existe, o que está no ar, o que este PC mostra na rede |
 | `<leader>kw` | Publicar | deploy do projeto atual num servidor |
 | `<leader>kz` | Segurança | tudo que este PC está expondo, com prazo |
+| `<leader>kis` | Saída | por onde esta máquina sai (IP, VPN/Tor/proxy) e teste de vazamento |
 | `<leader>Dd` | Bancos do projeto | abrir um banco na tela dele, rodar SQL |
 | `:DevCheck` | Dependências | o que falta instalar e como (instala sozinho) |
 | `:Espaco` | Espaço em disco | o que ocupa mais, e remover com segurança |
@@ -83,6 +86,8 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | `<leader>B` | engenharia reversa | [Analisar programas](04-analisar-programas.md) |
 | `<leader>W` · `<leader>R` | web (Live Server) · requisições HTTP | [Web e APIs](05-web-e-apis.md) |
 | `<leader>k` | servidores, rede, publicar, cloud | [Publicar](06-publicar.md), [Gerenciar](07-gerenciar.md), [Docker](13-docker-e-kubernetes.md) |
+| `<leader>ki` | internet livre e anonimato (proxy, VPN, Tor, hotspot, chisel) | [Independência de rede](18-independencia-de-rede.md) |
+| `<leader>kk` · `<leader>kd` | Kubernetes · Docker | [Docker e Kubernetes](13-docker-e-kubernetes.md) |
 | `<leader>a` | IA (Claude) | [IA e estudo](08-ia-e-estudo.md) |
 | `<leader>D` | bancos de dados | [Bancos de dados](10-bancos-de-dados.md) |
 | `<leader>E` | placas (ESP32, Arduino) | [Placas](11-placas.md) |
@@ -109,4 +114,5 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | `:LiveServer`, `:LiveServerOpen`, `:LiveServerRede` | Live Server | [Web e APIs](05-web-e-apis.md) |
 | `:Requests`, `:RequestsFromRoutes` | coleções `.http` | [Web e APIs](05-web-e-apis.md#apis-testar-sem-sair-do-editor) |
 | `:Servers [seção]` | servidores e rede | [Gerenciar](07-gerenciar.md) |
+| `:Rede [seção]` | internet livre: proxy, VPN, Tor, hotspot, chisel, publicar | [Independência de rede](18-independencia-de-rede.md) |
 | `:Kubectl`, `:Kubectx`, `:Kubens` | Kubernetes | [Docker e Kubernetes](13-docker-e-kubernetes.md) |
