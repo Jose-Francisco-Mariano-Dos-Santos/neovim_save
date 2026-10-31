@@ -181,9 +181,13 @@ end, {
 })
 cmd("Espaco", call("custom.espaco", "open"), { desc = "Espaço em disco: Mason, caches e Docker (remover/atualizar)" })
 cmd("Projeto", call("custom.codigo.painel", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
-cmd("Reverso", function(o)
-  require("custom.reverso").open(o.args)
-end, { nargs = "?", complete = "file", desc = "Engenharia reversa: desmontar, descompilar, hex, processos (<leader>B)" })
+cmd(
+  "Reverso",
+  function(o)
+    require("custom.reverso").open(o.args)
+  end,
+  { nargs = "?", complete = "file", desc = "Engenharia reversa: desmontar, descompilar, hex, processos (<leader>B)" }
+)
 cmd("Aprender", function(o)
   require("custom.codigo.aprender").open(o.args)
 end, {
@@ -264,4 +268,18 @@ end, {
     }
   end,
   desc = "Portas, rede, servidores SSH, checagens, túneis, serviços",
+})
+
+-- Rede / independência de conexão (lua/custom/rede/): proxy, VPN, Tor,
+-- hotspot, chisel, túneis, compartilhar e publicar de qualquer rede.
+cmd("Rede", function(o)
+  require("custom.rede").open(o.args ~= "" and o.args or nil)
+end, {
+  nargs = "?",
+  complete = function()
+    return vim.tbl_map(function(s)
+      return s[1]
+    end, require("custom.rede").sections)
+  end,
+  desc = "Saída, proxy, VPN, Tor, hotspot, chisel, publicar de qualquer rede",
 })

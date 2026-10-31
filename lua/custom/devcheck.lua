@@ -69,7 +69,13 @@ M.managers = {
   },
   { name = "zypper", os = "linux", bin = "zypper", update = "sudo zypper refresh", install = "sudo zypper install -y" },
   { name = "apk", os = "linux", bin = "apk", update = "sudo apk update", install = "sudo apk add" },
-  { name = "xbps", os = "linux", bin = "xbps-install", update = "sudo xbps-install -S", install = "sudo xbps-install -y" },
+  {
+    name = "xbps",
+    os = "linux",
+    bin = "xbps-install",
+    update = "sudo xbps-install -S",
+    install = "sudo xbps-install -y",
+  },
   { name = "brew", os = "mac", bin = "brew", update = "brew update", install = "brew install" },
   {
     name = "winget",
@@ -922,7 +928,13 @@ M.groups = {
         winget = "BrechtSanders.WinLibs.POSIX.UCRT", -- o gdb vem junto com o WinLibs
       },
       -- lab: no macOS/Windows roda no laboratório Linux (container, <leader>B)
-      { bin = "valgrind", why = "vazamentos de memória (além dos sanitizers)", pkg = "valgrind", only = { "linux" }, lab = true },
+      {
+        bin = "valgrind",
+        why = "vazamentos de memória (além dos sanitizers)",
+        pkg = "valgrind",
+        only = { "linux" },
+        lab = true,
+      },
     },
   },
   {
@@ -1156,7 +1168,12 @@ M.groups = {
         bin = { "redis-cli", "valkey-cli" },
         label = "redis-cli",
         why = "cliente Redis (<leader>D)",
-        pkg = { apt = "redis-tools|valkey-tools", dnf = "valkey|redis", pacman = "valkey|redis", zypper = "redis|valkey" },
+        pkg = {
+          apt = "redis-tools|valkey-tools",
+          dnf = "valkey|redis",
+          pacman = "valkey|redis",
+          zypper = "redis|valkey",
+        },
         brew = "redis",
         ps = ps_scripts.redis,
       },
@@ -1187,7 +1204,12 @@ M.groups = {
         why = "cliente Oracle (<leader>D)",
         -- Oracle Instant Client (Basic Light + SQL*Plus), zip público
         script = scripts.sqlplus,
-        needs = { apt = "unzip libaio1t64|libaio1", dnf = "unzip libaio", pacman = "unzip libaio", zypper = "unzip libaio1" },
+        needs = {
+          apt = "unzip libaio1t64|libaio1",
+          dnf = "unzip libaio",
+          pacman = "unzip libaio",
+          zypper = "unzip libaio1",
+        },
         sh_mac = mac_scripts.sqlplus,
         ps = ps_scripts.sqlplus,
       },
@@ -1296,7 +1318,14 @@ M.groups = {
         winget = "BrechtSanders.WinLibs.POSIX.UCRT", -- objdump, nm, strings vêm com o WinLibs
       },
       -- no Windows, o file e o xxd vêm com o Git (usr\bin, fora do PATH): o instalador cria o atalho
-      { bin = "file", why = "identificar o tipo do arquivo", pkg = "file", brew = "file-formula", winget = "Git.Git", ps = ps_scripts.file },
+      {
+        bin = "file",
+        why = "identificar o tipo do arquivo",
+        pkg = "file",
+        brew = "file-formula",
+        winget = "Git.Git",
+        ps = ps_scripts.file,
+      },
       {
         bin = "xxd",
         why = "editor hexadecimal (tecla x do painel)",
@@ -1305,8 +1334,20 @@ M.groups = {
         winget = "Git.Git",
         ps = ps_scripts.xxd,
       },
-      { bin = "strace", why = "chamadas ao sistema de um programa rodando", pkg = "strace", only = { "linux" }, lab = true },
-      { bin = "ltrace", why = "chamadas a bibliotecas de um programa rodando", pkg = "ltrace", only = { "linux" }, lab = true },
+      {
+        bin = "strace",
+        why = "chamadas ao sistema de um programa rodando",
+        pkg = "strace",
+        only = { "linux" },
+        lab = true,
+      },
+      {
+        bin = "ltrace",
+        why = "chamadas a bibliotecas de um programa rodando",
+        pkg = "ltrace",
+        only = { "linux" },
+        lab = true,
+      },
       {
         bin = { "r2", "radare2" },
         label = "radare2",
@@ -1394,14 +1435,14 @@ M.groups = {
       },
       {
         bin = "kubectl",
-        why = "Kubernetes (<leader>ka/kd/kc)",
+        why = "Kubernetes (<leader>kka/kkd/kkx)",
         script = scripts.kubectl,
         brew = "kubernetes-cli",
         winget = "Kubernetes.kubectl",
       },
       {
         bin = "k9s",
-        why = "painel do cluster (<leader>kk)",
+        why = "painel do cluster (<leader>kk9)",
         script = scripts.k9s,
         brew = "k9s",
         winget = "Derailed.k9s",
@@ -1417,7 +1458,7 @@ M.groups = {
       },
       {
         bin = "lazydocker",
-        why = "painel do Docker (<leader>kD)",
+        why = "painel do Docker (<leader>kdl)",
         script = scripts.lazydocker,
         brew = "lazydocker",
         winget = "JesseDuffield.Lazydocker",
@@ -1450,12 +1491,12 @@ M.groups = {
       },
       {
         bin = "ssh",
-        why = "servidores remotos e túneis (<leader>kr/kt)",
+        why = "servidores remotos e túneis (<leader>kr, <leader>kit)",
         pkg = { apt = "openssh-client", dnf = "openssh-clients", pacman = "openssh", zypper = "openssh-clients" },
         brew = "openssh",
         winget = "Microsoft.OpenSSH.Preview",
       },
-      { bin = "ufw", why = "firewall local (<leader>kf)", pkg = "ufw", only = { "linux" } },
+      { bin = "ufw", why = "firewall local (<leader>kif)", pkg = "ufw", only = { "linux" } },
       {
         bin = "rsync",
         why = "deploy mais rápido (sem ele o deploy usa tar | ssh)",
@@ -1472,10 +1513,79 @@ M.groups = {
       },
       {
         bin = "cloudflared",
-        why = "link temporário na internet para pasta/app (<leader>ke)",
+        why = "link temporário na internet para pasta/app (<leader>kie)",
         script = scripts.cloudflared,
         brew = "cloudflared",
         winget = "Cloudflare.cloudflared",
+      },
+      -- Independência de rede (<leader>ki*): tudo opcional, instala só quem vai usar
+      {
+        bin = { "wg-quick", "wg" },
+        label = "wireguard-tools",
+        why = "VPN WireGuard (<leader>kiv)",
+        pkg = {
+          apt = "wireguard-tools",
+          dnf = "wireguard-tools",
+          pacman = "wireguard-tools",
+          zypper = "wireguard-tools",
+        },
+        brew = "wireguard-tools",
+        only = { "linux", "mac" },
+        optional = true,
+      },
+      {
+        bin = "openvpn",
+        why = "VPN OpenVPN (<leader>kiv)",
+        pkg = "openvpn",
+        brew = "openvpn",
+        winget = "OpenVPNTechnologies.OpenVPN",
+        optional = true,
+      },
+      {
+        bin = "tailscale",
+        why = "VPN de malha Tailscale (<leader>kiv)",
+        brew = "tailscale",
+        winget = "tailscale.tailscale",
+        optional = true,
+      },
+      {
+        bin = "tor",
+        why = "Tor: saída anônima por SOCKS 9050 (<leader>kio)",
+        pkg = "tor",
+        brew = "tor",
+        only = { "linux", "mac" },
+        optional = true,
+      },
+      {
+        bin = "torsocks",
+        why = "embrulhar comandos pelo Tor (<leader>kio → w)",
+        pkg = "torsocks",
+        brew = "torsocks",
+        only = { "linux", "mac" },
+        optional = true,
+      },
+      {
+        bin = { "proxychains4", "proxychains" },
+        label = "proxychains-ng",
+        why = "forçar um comando por um proxy (<leader>kip → p)",
+        pkg = { apt = "proxychains4", dnf = "proxychains-ng", pacman = "proxychains-ng", zypper = "proxychains-ng" },
+        brew = "proxychains-ng",
+        only = { "linux", "mac" },
+        optional = true,
+      },
+      {
+        bin = "chisel",
+        why = "túnel TCP sobre HTTP/S quando SSH é bloqueado (<leader>kic instala sozinho)",
+        brew = "chisel",
+        optional = true,
+      },
+      {
+        bin = "nmcli",
+        label = "NetworkManager",
+        why = "hotspot / internet do celular / MAC aleatório (<leader>kih, <leader>kis)",
+        pkg = { apt = "network-manager", dnf = "NetworkManager", pacman = "networkmanager", zypper = "NetworkManager" },
+        only = { "linux" },
+        optional = true,
       },
       {
         check = github_ssh,
@@ -1875,7 +1985,8 @@ function M.how(tool, pm, short)
     return short and ("pacote: " .. pkg:gsub("^cask:", ""))
       or (pm.install .. " " .. M.first(pkg):gsub("^cask:", "--cask "))
   elseif M.script_for(tool) then
-    local where = M.os == "windows" and "%LOCALAPPDATA%\\nvim-tools" or (M.os == "mac" and "pasta do Homebrew" or "~/.local/bin")
+    local where = M.os == "windows" and "%LOCALAPPDATA%\\nvim-tools"
+      or (M.os == "mac" and "pasta do Homebrew" or "~/.local/bin")
     return tool.optional and M.optional_hint or ("instalador em " .. where .. (short and "" or " (tecla i)"))
   end
   return M.manual_for(tool) or (not pm and M.manager_hint[M.os]) or "instale manualmente"
@@ -2060,7 +2171,14 @@ local function print_status(status, pm)
       elseif optional then
         print(("  %s %-13s %s %s"):format(c("2", "○"), label(it.tool), it.tool.why, c("2", "(opcional)")))
       else
-        print(("  %s %-13s %s %s"):format(c("31", "✗"), label(it.tool), it.tool.why, c("33", "(" .. M.how(it.tool, pm, true) .. ")")))
+        print(
+          ("  %s %-13s %s %s"):format(
+            c("31", "✗"),
+            label(it.tool),
+            it.tool.why,
+            c("33", "(" .. M.how(it.tool, pm, true) .. ")")
+          )
+        )
       end
     end
   end

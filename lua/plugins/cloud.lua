@@ -22,10 +22,10 @@ local function cloud_keys()
       require("custom.codigo.runner").exec(cmd .. " " .. vim.fn.shellescape(vim.fn.expand("%:p")))
     end
   end
-  add("k9s", { "<leader>kk", term("k9s"), desc = "K8s: k9s (cluster)" })
-  add("kubectl", { "<leader>ka", runner("kubectl apply -f"), desc = "K8s: apply (arquivo)" })
+  add("k9s", { "<leader>kk9", term("k9s"), desc = "K8s: k9s (cluster)" })
+  add("kubectl", { "<leader>kka", runner("kubectl apply -f"), desc = "K8s: apply (arquivo)" })
   add("kubectl", {
-    "<leader>kd",
+    "<leader>kkd",
     function()
       -- apaga recursos do cluster: confirma antes, mostrando o contexto atual
       local file = vim.fn.expand("%:t")
@@ -37,7 +37,7 @@ local function cloud_keys()
     desc = "K8s: delete (arquivo)",
   })
   add("kubectl", {
-    "<leader>kc",
+    "<leader>kkx",
     function()
       local ctxs = vim.fn.systemlist({ "kubectl", "config", "get-contexts", "-o", "name" })
       vim.ui.select(ctxs, { prompt = "Contexto Kubernetes" }, function(ctx)
@@ -52,7 +52,65 @@ local function cloud_keys()
     end,
     desc = "K8s: Trocar Contexto",
   })
-  add("lazydocker", { "<leader>kD", term("lazydocker"), desc = "Docker: lazydocker (este PC)" })
+  -- Docker (<leader>kd*): gestão de containers deste PC, fora do Kubernetes.
+  add("kubectl", {
+    "<leader>kkn",
+    function()
+      -- trocar namespace (distinto do contexto): o :Kubens existe mas sem atalho;
+      -- aqui funciona mesmo sem o kubectl.nvim
+      local nss = vim.fn.systemlist({ "kubectl", "get", "ns", "-o", "name" })
+      local items = vim.tbl_map(function(n)
+        return (n:gsub("^namespace/", ""))
+      end, nss)
+      vim.ui.select(items, { prompt = "Namespace Kubernetes" }, function(ns)
+        if ns then
+          vim.notify(
+            vim.fn.system({ "kubectl", "config", "set-context", "--current", "--namespace", ns }),
+            vim.log.levels.INFO,
+            { title = "kubectl" }
+          )
+        end
+      end)
+    end,
+    desc = "K8s: Trocar Namespace",
+  })
+  add("lazydocker", { "<leader>kdl", term("lazydocker"), desc = "Docker: lazydocker (painel completo)" })
+  add("docker", {
+    "<leader>kdd",
+    function()
+      -- painel de containers (logs, start/stop/restart/remover) — já existe
+      require("custom.servidores.servicos").docker(nil)
+    end,
+    desc = "Docker: Containers (este PC)",
+  })
+  add("docker", {
+    "<leader>kdc",
+    function()
+      require("custom.codigo.docker").compose()
+    end,
+    desc = "Docker: Compose (up/down/logs)",
+  })
+  add("docker", {
+    "<leader>kdb",
+    function()
+      require("custom.codigo.docker").build()
+    end,
+    desc = "Docker: Build (Dockerfile)",
+  })
+  add("docker", {
+    "<leader>kdi",
+    function()
+      require("custom.codigo.docker").images()
+    end,
+    desc = "Docker: Imagens (listar/remover)",
+  })
+  add("docker", {
+    "<leader>kdx",
+    function()
+      require("custom.codigo.docker").prune()
+    end,
+    desc = "Docker: Limpar (prune)",
+  })
   return keys
 end
 
@@ -72,7 +130,7 @@ return {
     cmd = { "Kubectl", "Kubectx", "Kubens" },
     keys = {
       {
-        "<leader>kK",
+        "<leader>kkp",
         function()
           require("kubectl").toggle({ tab = true })
         end,

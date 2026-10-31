@@ -19,12 +19,11 @@ local function keys()
     desc = "Painel: servidores e apps",
   }
   servers("portas", "Este PC: Portas abertas", "<leader>kp")
-  servers("rede", "Este PC: IPs, DNS, IP público", "<leader>kn")
   servers("remoto", "Servidor: Lista e SSH", "<leader>kr")
   servers("checks", "Monitor: Checagens", "<leader>km")
-  servers("tuneis", "Servidor: Túneis SSH", "<leader>kt")
   servers("servicos", "Este PC: Serviços systemd", "<leader>kS")
-  servers("firewall", "Este PC: Firewall (ufw)", "<leader>kf")
+  -- rede local (kn), túneis (kt), firewall (kf) e compartilhar (ke) foram para o
+  -- subgrupo <leader>ki* (lua/plugins/rede.lua); o código segue em servidores/.
   -- preparar servidor, containers, publicar e Oracle (lua/custom/servidores/publicar/)
   local function publish(mod, fn, desc, key)
     keys[#keys + 1] = {
@@ -45,13 +44,6 @@ local function keys()
       require("custom.servidores.remotos").pick_server(require("custom.servidores.remotos").run_command)
     end,
     desc = "Servidor: Executar comando",
-  }
-  keys[#keys + 1] = {
-    "<leader>ke",
-    function()
-      require("custom.servidores.compartilhar").open()
-    end,
-    desc = "Compartilhar: pasta/app",
   }
   keys[#keys + 1] = {
     "<leader>kz",

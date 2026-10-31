@@ -165,7 +165,8 @@ function M.open()
           if e.hits then
             when = when .. " · " .. e.hits .. " acesso(s)"
           end
-          row(Registro.icons[e.risk], e.label, e.audience, e.url or "", when, { kind = "mine", e = e }, HL[e.risk])
+          local aud = e.audience .. (e.method and (" · " .. e.method) or "")
+          row(Registro.icons[e.risk], e.label, aud, e.url or "", when, { kind = "mine", e = e }, HL[e.risk])
         end
         for _, l in ipairs(lows) do
           row(LOW, l.label, "só este PC", l.url, "fecha ao sair", nil, "Comment")

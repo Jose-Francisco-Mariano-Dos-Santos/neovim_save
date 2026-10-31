@@ -64,6 +64,20 @@ return {
           return { fg = Snacks.util.color("DiagnosticError") }
         end,
       })
+      -- saída da rede (lua/custom/rede/saida.lua): "󰖂 wg0" / "󰖟 proxy" quando a
+      -- saída NÃO é direta (VPN/proxy/Tor ativos). A detecção é barata (lê as
+      -- interfaces e as variáveis de ambiente), então pode avaliar no redraw.
+      table.insert(opts.sections.lualine_x, 1, {
+        function()
+          return require("custom.rede.saida").status()
+        end,
+        cond = function()
+          return require("custom.rede.saida").status() ~= ""
+        end,
+        color = function()
+          return { fg = Snacks.util.color("DiagnosticWarn") }
+        end,
+      })
     end,
   },
 

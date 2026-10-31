@@ -61,7 +61,7 @@ end
 --- publica (rede local ou internet) um serviço já rodando em 127.0.0.1/0.0.0.0:port
 local function expose(opts)
   -- opts: {label, id, port, audience, ttl, suffix, close, stats, host}
-  local function register(url)
+  local function register(url, method)
     local e = Registro.register({
       id = opts.id,
       label = opts.label,
@@ -70,6 +70,7 @@ local function expose(opts)
       url = url,
       ttl = opts.ttl,
       close = opts.close,
+      method = method, -- qual caminho pôs no ar (cloudflared / pinggy / chisel)
     })
     if opts.stats then
       -- contador de acessos aparece na tela de Segurança
@@ -83,9 +84,10 @@ local function expose(opts)
     end
     vim.fn.setreg("+", url)
     notify(
-      ("%s no ar (%s):\n%s\n\n(copiado · prazo: %s · controle em <leader>kz)%s"):format(
+      ("%s no ar (%s%s):\n%s\n\n(copiado · prazo: %s · controle em <leader>kz)%s"):format(
         opts.label,
         opts.audience,
+        method and (" via " .. method) or "",
         url,
         opts.ttl and Registro.human(opts.ttl) or "sem prazo",
         opts.audience == "internet" and "" or M.LAN_TIP
@@ -100,22 +102,48 @@ local function expose(opts)
         proc:kill(15)
       end)
     end
-    local function on_url(url, err)
+    -- último degrau da cascata: o servidor chisel do usuário (<leader>kic),
+    -- que costuma passar onde cloudflared e pinggy são bloqueados
+    local function try_chisel(prev_err)
+      local Chisel = require("custom.rede.chisel")
+      local server = Chisel.server()
+      if not server then
+        pcall(opts.close) -- derruba o servidor local da pasta/app
+        return notify(
+          ("Não consegui criar o link: %s\n\nA rede bloqueia cloudflared e pinggy."):format(tostring(prev_err))
+            .. " Opções: configure um servidor chisel (<leader>kic) ou use a internet do celular (<leader>kih).",
+          vim.log.levels.ERROR
+        )
+      end
+      local host = server:match("//([^:/]+)")
+      local rport = opts.port < 1024 and opts.port + 20000 or opts.port
+      notify("Cloudflare e pinggy bloqueados: tentando pelo seu servidor chisel...")
+      Chisel.ensure(function()
+        Chisel.client_reverse(server, rport, opts.port, function()
+          local inner = opts.close
+          opts.close = function()
+            Chisel.stop(server, rport, opts.port)
+            pcall(inner)
+          end
+          register(("http://%s:%d%s"):format(host, rport, opts.suffix or ""), "chisel")
+        end)
+      end)
+    end
+    local function on_url(url, err, method)
       if not url then
-        pcall(opts.close)
         kill()
-        return notify("Não consegui criar o link: " .. tostring(err), vim.log.levels.ERROR)
+        return try_chisel(err)
       end
       local inner = opts.close
       opts.close = function()
         kill()
         pcall(inner)
       end
-      register(url .. (opts.suffix or ""))
+      register(url .. (opts.suffix or ""), method)
     end
     proc = Cloudflare.quick_tunnel(opts.port, function(url, err)
       if url or err ~= Cloudflare.BLOCKED then
-        return on_url(url, err)
+        return on_url(url, err, "cloudflared")
       end
       -- porta 7844 fechada nesta rede: tenta o link reserva pela 443 (máx. 1 h)
       kill()
@@ -124,7 +152,7 @@ local function expose(opts)
       end
       notify("A Cloudflare está bloqueada nesta rede: usando o link reserva pela porta 443 (pinggy.io, máx. 1 h)...")
       proc = Pinggy.tunnel(opts.port, "http", function(u, e)
-        on_url(u, e and (e .. "\n\n" .. Cloudflare.BLOCKED))
+        on_url(u, e and (e .. "\n\n" .. Cloudflare.BLOCKED), "pinggy (porta 443)")
       end, opts.host)
     end, opts.host)
   else

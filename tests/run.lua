@@ -23,6 +23,7 @@ local areas = {
   "esp",
   "servidores",
   "seguranca",
+  "rede",
   "web",
   "remoto",
   "bancos",
