@@ -1544,6 +1544,7 @@ M.groups = {
       {
         bin = "tailscale",
         why = "VPN de malha Tailscale (<leader>kiv)",
+        script = "curl -fsSL https://tailscale.com/install.sh | sh",
         brew = "tailscale",
         winget = "tailscale.tailscale",
         optional = true,
@@ -1576,7 +1577,15 @@ M.groups = {
       {
         bin = "chisel",
         why = "túnel TCP sobre HTTP/S quando SSH é bloqueado (<leader>kic instala sozinho)",
+        -- igual ao instalador de <leader>kic (rede/chisel.lua): binário do GitHub
+        script = 'set -e; case "$(uname -m)" in x86_64) A=amd64;; aarch64|arm64) A=arm64;; '
+          .. '*) echo "arquitetura não suportada"; exit 1;; esac; '
+          .. 'V=$(curl -fsSL https://api.github.com/repos/jpillora/chisel/releases/latest | grep -o \'"tag_name": *"[^"]*"\' | head -1 | cut -d\'"\' -f4); V=${V#v}; '
+          .. "mkdir -p ~/.local/bin; "
+          .. 'curl -fL "https://github.com/jpillora/chisel/releases/download/v${V}/chisel_${V}_linux_${A}.gz" | gunzip > ~/.local/bin/chisel; '
+          .. "chmod +x ~/.local/bin/chisel; ~/.local/bin/chisel --version",
         brew = "chisel",
+        only = { "linux", "mac" }, -- o módulo (<leader>kic) só instala em Linux/macOS
         optional = true,
       },
       {
