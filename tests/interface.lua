@@ -69,7 +69,7 @@ ok(#names >= 10 and names[1] == G.index, "guias encontrados, o índice primeiro"
 local function read_lines(f)
   return vim.fn.filereadable(f) == 1 and vim.fn.readfile(f) or nil
 end
--- tudo o que o README e o código definem: um atalho citado num guia precisa estar em um deles
+-- a cola de atalhos do README e o código: um atalho citado num guia precisa estar em um deles
 local known = table.concat(vim.fn.readfile(H.root .. "/README.md"), "\n")
 for _, f in ipairs(vim.fn.glob(H.root .. "/lua/**/*.lua", false, true)) do
   known = known .. table.concat(vim.fn.readfile(f), "\n")
