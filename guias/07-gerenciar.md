@@ -17,13 +17,13 @@ No painel de atalhos, os de `<leader>k` aparecem agrupados por assunto (**Este P
 |---|---|
 | `<leader>ks` | **Painel**: visão geral de tudo |
 | `<leader>kp` | portas deste PC: o que escuta, de qual programa, se só local ou na rede |
-| `<leader>kn` | rede local: interfaces e IPs, gateway, DNS, IP público, nome da máquina |
+| `<leader>kin` | rede local: interfaces e IPs, gateway, DNS, IP público, nome da máquina |
 | `<leader>kr` | servidores SSH: lista, adicionar, menu de cada um |
 | `<leader>km` | checagens e monitor |
-| `<leader>kt` | túneis SSH |
-| `<leader>kS` / `<leader>kf` | serviços / firewall **deste PC** |
+| `<leader>kit` | túneis SSH |
+| `<leader>kS` / `<leader>kif` | serviços / firewall **deste PC** |
 | `<leader>ko` | executar um comando num servidor |
-| `<leader>ke` | compartilhar pasta ou app ([Publicar](06-publicar.md#compartilhar-uma-pasta)) |
+| `<leader>kie` | compartilhar pasta ou app ([Publicar](06-publicar.md#compartilhar-uma-pasta)) |
 | `<leader>kz` | segurança: o que este PC está expondo |
 | `<leader>kh` / `<leader>kA` | SSH **deste PC** / chaves autorizadas |
 | `<leader>kb` `<leader>kx` `<leader>kw` `<leader>kv` | preparar servidor · stack de containers · publicar · VPS Oracle |
@@ -37,6 +37,11 @@ No painel de atalhos, os de `<leader>k` aparecem agrupados por assunto (**Este P
 | Checagens | `A` adiciona, `d` remove, `m` liga/desliga o monitor |
 | Túneis | `<CR>` liga/desliga, `A` novo, `o` abre, `d` remove |
 | Portas de um servidor remoto | `t` cria túnel para a porta, `c` testa daqui, `o` abre |
+
+> **Rede que bloqueia tudo?** Os itens de conexão (rede local `<leader>kin`,
+> túneis `<leader>kit`, firewall `<leader>kif`, compartilhar `<leader>kie`) ficam
+> reunidos no subgrupo `<leader>ki`, junto com proxy, VPN, Tor, hotspot e chisel.
+> Veja [Independência de rede](18-independencia-de-rede.md) (`:Rede`).
 
 ## O painel: `<leader>ks`
 
@@ -190,12 +195,12 @@ Tudo fica em `~/stack` no servidor, num `compose.yaml` gerado pelo Neovim.
    A senha fica só na memória desta sessão. Mais em [Bancos de dados](10-bancos-de-dados.md).
 
 Nenhuma porta de banco fica aberta na internet: tudo passa pelo SSH. À mão:
-`<leader>kt` → novo túnel (a pergunta da porta lista os bancos da stack) e a senha em **Ver senhas**.
+`<leader>kit` → novo túnel (a pergunta da porta lista os bancos da stack) e a senha em **Ver senhas**.
 
 ## Túneis SSH
 
 Um túnel traz uma porta do servidor para o seu PC (`ssh -L`): o Postgres de lá
-aparece em `localhost:15432` aqui. Em `<leader>kt`: `A` cria, `<CR>` liga/desliga,
+aparece em `localhost:15432` aqui. Em `<leader>kit`: `A` cria, `<CR>` liga/desliga,
 `o` abre, `d` remove. Túneis salvos ligam com um `<CR>`; todos são desligados ao sair do Neovim.
 
 ## Saber quando cai
@@ -235,7 +240,7 @@ que foi aberto por fora **nunca** é encerrado sozinho (pode ser seu); só avisa
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | **Serviços** (`<leader>kS`) | systemd: status, logs, reiniciar, parar | launchd: status, logs ao vivo, reiniciar, parar | serviços do Windows: status, eventos da última hora, reiniciar/parar |
-| **Firewall** (`<leader>kf`) | ufw: regras, liberar porta/IP, remover, ativar | firewall por aplicativo: estado, ativar, permitir programa | Firewall do Windows: regras, liberar porta só na rede local, remover as do Neovim |
+| **Firewall** (`<leader>kif`) | ufw: regras, liberar porta/IP, remover, ativar | firewall por aplicativo: estado, ativar, permitir programa | Firewall do Windows: regras, liberar porta só na rede local, remover as do Neovim |
 | **Portas** (`<leader>kp`) | `ss` | `lsof` | `netstat` + `tasklist` |
 
 No Windows, ações de administrador abrem uma janela do PowerShell elevada: aceite o aviso (UAC).

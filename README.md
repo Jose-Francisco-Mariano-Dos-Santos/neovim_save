@@ -108,7 +108,7 @@ o que muda em cada sistema e como levar seus dados para outra máquina:
 | [Índice e trilhas](guias/00-indice.md) | [Projetos](guias/02-projetos.md) | [Publicar](guias/06-publicar.md) | [IA e estudo](guias/08-ia-e-estudo.md) |
 | [Instalação](guias/15-instalacao-e-manutencao.md) | [C e C++](guias/03-cpp.md) | [Gerenciar](guias/07-gerenciar.md) | [Ideias de projetos](guias/09-ideias-de-projetos.md) |
 | [Primeiros passos](guias/01-primeiros-passos.md) | [Web e APIs](guias/05-web-e-apis.md) | [Docker e Kubernetes](guias/13-docker-e-kubernetes.md) | [Personalizar e por dentro](guias/16-personalizar-e-por-dentro.md) |
-| [Quando algo dá errado](guias/17-quando-algo-da-errado.md) | [Bancos de dados](guias/10-bancos-de-dados.md) | | [Analisar programas](guias/04-analisar-programas.md) |
+| [Quando algo dá errado](guias/17-quando-algo-da-errado.md) | [Bancos de dados](guias/10-bancos-de-dados.md) | [Independência de rede](guias/18-independencia-de-rede.md) | [Analisar programas](guias/04-analisar-programas.md) |
 | | [Java e Spring](guias/12-java-spring.md) · [Placas](guias/11-placas.md) | | [Templates e snippets](guias/14-templates-e-snippets.md) |
 
 Onde fica cada coisa no código e as convenções: [ARQUITETURA.md](ARQUITETURA.md).

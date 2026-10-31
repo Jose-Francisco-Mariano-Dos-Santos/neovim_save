@@ -146,7 +146,7 @@ Separe as requisições com `###`. O cursor em qualquer linha de uma delas + `<C
 ## Mostrar para alguém de fora
 
 Alguém em outra cidade quer ver **agora**, sem você ter servidor?
-`<leader>ke` → **App** → a porta → prazo. Sai um link `https://….trycloudflare.com`
+`<leader>kie` → **App** → a porta → prazo. Sai um link `https://….trycloudflare.com`
 que funciona até o prazo. Passo a passo em [Publicar](06-publicar.md#receita-link-temporário-em-2-minutos).
 
 ## Problemas comuns

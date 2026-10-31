@@ -13,7 +13,7 @@
 | Quem precisa ver | Por quanto tempo | Use |
 |---|---|---|
 | Você, no celular, mesma rede | agora | [Mostrar no celular](05-web-e-apis.md#mostrar-no-celular) |
-| Alguém de fora | horas | link temporário: `<leader>ke` ([receita](#receita-link-temporário-em-2-minutos)) |
+| Alguém de fora | horas | link temporário: `<leader>kie` ([receita](#receita-link-temporário-em-2-minutos)) |
 | Qualquer pessoa | sempre | servidor (VPS) + `<leader>kw` ([receita](#receita-vps-do-zero-até-https)) |
 | Só você, de qualquer lugar | sempre | VPS em modo **Privado** + túnel ([receita](#receita-painel-privado)) |
 
@@ -22,7 +22,7 @@
 Sem servidor, sem conta, sem abrir porta no roteador.
 
 1. Rode a app (ex.: `npm run dev` na 5173).
-2. `<leader>ke` → **App (porta)** → escolha 5173 → prazo (ex.: 1 hora).
+2. `<leader>kie` → **App (porta)** → escolha 5173 → prazo (ex.: 1 hora).
 3. Em ~10 s o link `https://….trycloudflare.com` está **copiado**. Mande.
 4. Ao vencer, o Neovim pergunta se fecha (sem resposta em 2 minutos, fecha sozinho).
    Ao sair do Neovim, fecha também.
@@ -31,7 +31,7 @@ Tudo que está aberto fica em `<leader>kz`, com `x` para fechar na hora.
 
 ### Compartilhar uma pasta
 
-`<leader>ke` → **Pasta** serve arquivos (fotos, um executável, um PDF) para quem tiver o link:
+`<leader>kie` → **Pasta** serve arquivos (fotos, um executável, um PDF) para quem tiver o link:
 
 | Opção | Quem acessa | O que fica exposto |
 |---|---|---|
@@ -47,7 +47,7 @@ Tudo que está aberto fica em `<leader>kz`, com `x` para fechar na hora.
 - antes de abrir, avisa se houver arquivo com cara de sensível (`*.pem`, `*.key`, `id_rsa`, "senha").
 
 **Exemplo: mandar as fotos da viagem.**
-1. `<leader>ke` → **Pasta** → `~/Imagens/viagem`.
+1. `<leader>kie` → **Pasta** → `~/Imagens/viagem`.
 2. **Internet** → **1 hora**.
 3. Em ~10 s o link está **copiado**. A pessoa vê a lista e baixa o que quiser; a
    tela de Segurança conta os acessos.
@@ -58,7 +58,9 @@ Tudo que está aberto fica em `<leader>kz`, com `x` para fechar na hora.
 do seu PC, então não precisa abrir porta no roteador (funciona até com CGNAT). O
 endereço muda a cada vez. Em rede que bloqueia a Cloudflare (escolas, empresas), o
 Neovim troca sozinho para o **link reserva** do pinggy.io pela porta 443
-(`https://….free.pinggy.net/<código>/`, no máximo 1 hora).
+(`https://….free.pinggy.net/<código>/`, no máximo 1 hora). Se até isso for
+bloqueado, a cascata ainda tenta o seu servidor **chisel** e, por fim, a internet
+do celular — veja [Independência de rede](18-independencia-de-rede.md) (`<leader>kiP`).
 
 ### Mandar um arquivo direto para um servidor
 
@@ -205,7 +207,7 @@ senhas e cookies trafegam abertos**: use só para testar.
 Para um painel de administração, um banco, um ambiente de testes:
 
 1. `<leader>kw` → forma **Privado**: a app escuta só em `127.0.0.1` do servidor.
-2. `<leader>kt` → novo túnel para a porta da app.
+2. `<leader>kit` → novo túnel para a porta da app.
 3. `http://localhost:<porta>` no seu PC, enquanto o túnel estiver ligado.
 
 ## Oracle Cloud (Free Tier)

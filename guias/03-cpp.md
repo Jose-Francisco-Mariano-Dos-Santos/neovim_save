@@ -218,7 +218,7 @@ Falta biblioteca gráfica? `:DevCheck`, grupo "Gráficos".
   otimização melhor que qualquer texto.
 - Biblioteca com presets e CI: o mesmo `<leader>mt` passando em `debug` e `asan`.
 - Jogo: grave a tela, e publique o executável com um link temporário
-  (`<leader>ke` → Pasta), como em [Publicar](06-publicar.md#receita-link-temporário-em-2-minutos).
+  (`<leader>kie` → Pasta), como em [Publicar](06-publicar.md#receita-link-temporário-em-2-minutos).
 
 ---
 

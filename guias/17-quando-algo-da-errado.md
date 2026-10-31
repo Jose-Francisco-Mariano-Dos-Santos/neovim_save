@@ -31,7 +31,7 @@
 |---|---|---|
 | Ícones viram quadrados | falta a Nerd Font no terminal | instale (`:DevCheck`) **e** escolha nas preferências do terminal |
 | Os atalhos param de responder | o terminal de baixo está com o teclado (o programa ainda roda) | `Esc` `Esc`; ao terminar, o foco volta sozinho |
-| Um grupo de atalhos não aparece | depende de um programa ou tipo de arquivo | `<leader>m` precisa do `cmake`; `<leader>j` só em `.java` com `java` instalado; `<leader>kk` precisa do k9s |
+| Um grupo de atalhos não aparece | depende de um programa ou tipo de arquivo | `<leader>m` precisa do `cmake`; `<leader>j` só em `.java` com `java` instalado; `<leader>kk9` precisa do k9s |
 | Copiar não vai para a área de transferência | falta o programa de clipboard | Linux: `xclip`/`wl-clipboard` · Windows: `win32yank` (`:DevCheck`, Essencial) |
 | Abrir arquivos ficou lento | algum plugin pesado | `:Lazy profile` mostra quem; [Desempenho](16-personalizar-e-por-dentro.md#desempenho) |
 
@@ -92,7 +92,7 @@
 | Windows: instalou e o programa "não existe" | o winget só atualiza o PATH de terminais novos: feche e abra o terminal e o Neovim |
 | Windows: "a execução de scripts foi desabilitada" | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | Windows: ação de firewall/SSH não fez nada | aceite a janela de administrador (UAC) |
-| macOS: firewall não libera a porta | o firewall do macOS é por aplicativo: `<leader>kf` → permitir o programa |
+| macOS: firewall não libera a porta | o firewall do macOS é por aplicativo: `<leader>kif` → permitir o programa |
 
 ## Pedir ajuda bem
 

@@ -76,7 +76,7 @@ achados) e os registros do strace/valgrind como anexo.
 1. `<leader>Tn` → `cpp/jogo-raylib-raygui` ([C e C++](03-cpp.md#receita-um-jogo)).
 2. Rode com `<leader>rx` de vez em quando: jogo sem vazamento é jogo que roda horas.
 3. Compare o assembly do laço principal com `-O0` e `-O2` (`<leader>rA`) e escreva o que mudou.
-4. Compartilhe o executável por link temporário (`<leader>ke` → Pasta).
+4. Compartilhe o executável por link temporário (`<leader>kie` → Pasta).
 
 **Entregável:** vídeo/GIF de 20 s + link do executável + a nota sobre otimização.
 
@@ -133,7 +133,7 @@ achados) e os registros do strace/valgrind como anexo.
 
 1. Uma API qualquer dos templates + `Dockerfile` (`<leader>Tn` → `docker/Dockerfile.go`, por exemplo).
 2. Um cluster local (kind ou minikube) e os manifests `k8s/app.yaml` e `k8s/ingress.yaml` dos templates.
-3. `<leader>ka` aplica, `<leader>kK` mostra pods e logs, `<leader>kk` dá a visão do cluster.
+3. `<leader>kka` aplica, `<leader>kkp` mostra pods e logs, `<leader>kk9` dá a visão do cluster.
 4. Escale para 3 réplicas, mate um pod e mostre que o serviço continua.
 
 Passo a passo em [Docker e Kubernetes](13-docker-e-kubernetes.md#receita-uma-app-num-kubernetes-local).
