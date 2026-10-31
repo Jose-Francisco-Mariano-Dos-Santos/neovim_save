@@ -132,9 +132,10 @@ local function close()
   state.win, state.buf = nil, nil
 end
 
--- largura de exibição de uma célula "ícone tecla → rótulo"
+-- largura de exibição de uma célula "ícone · tecla → rótulo"
+-- (ícone = 2 colunas, 1 espaço, tecla, seta de 3, rótulo)
 local function cell_width(it)
-  return 2 + vim.fn.strdisplaywidth(keylabel(it.key)) + 3 + vim.fn.strdisplaywidth(it.desc)
+  return 2 + 1 + vim.fn.strdisplaywidth(keylabel(it.key)) + 3 + vim.fn.strdisplaywidth(it.desc)
 end
 
 local function render(items, exact, prefix)
@@ -158,19 +159,26 @@ local function render(items, exact, prefix)
       if it then
         local line = lines[r]
         local startb = #line
-        local icon = it.kind == "group" and (((it.icon or "") ~= "" and (it.icon .. " ")) or "+ ") or "  "
+        -- ícone com largura fixa de 2 colunas + 1 espaço antes da tecla (grupos
+        -- e ações alinham na mesma coluna, com respiro entre ícone e letra)
+        local glyph = (it.kind == "group" and (it.icon or "") ~= "") and it.icon or (it.kind == "group" and "+" or "")
+        local icon = glyph .. string.rep(" ", math.max(0, 2 - vim.fn.strdisplaywidth(glyph)))
+        local gap = " "
         local key = keylabel(it.key)
         local arrow = it.kind == "group" and " ▸ " or " → "
-        local cell = icon .. key .. arrow .. it.desc
+        local cell = icon .. gap .. key .. arrow .. it.desc
         if vim.fn.strdisplaywidth(cell) > cellw - 1 then
           cell = vim.fn.strcharpart(cell, 0, cellw - 2) .. "…"
         end
-        local kb, ab, db = startb + #icon, startb + #icon + #key, startb + #icon + #key + #arrow
+        local iconend = startb + #icon
+        local kb = iconend + #gap
+        local ab = kb + #key
+        local db = ab + #arrow
         local endb = startb + #cell
         hls[#hls + 1] = { r - 1, kb, ab, "AtalhosKey" }
         hls[#hls + 1] = { r - 1, ab, db, "AtalhosSep" }
         if it.kind == "group" then
-          hls[#hls + 1] = { r - 1, startb, kb, Grupos.hl(it.color) }
+          hls[#hls + 1] = { r - 1, startb, iconend, Grupos.hl(it.color) }
           hls[#hls + 1] = { r - 1, db, endb, Grupos.hl(it.color) }
         end
         local pad = cellw - vim.fn.strdisplaywidth(cell)
