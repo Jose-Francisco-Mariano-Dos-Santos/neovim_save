@@ -4,45 +4,8 @@
 -- e os rótulos dos atalhos em lua/custom/interface/wk_labels.lua.
 
 -- lhs -> { nome, ícone, cor } (cores: azure blue cyan green grey orange purple red yellow)
-local groups = {
-  -- grupos do LazyVim/extras
-  ["<leader><tab>"] = { "Abas", "󰓩", "blue" },
-  ["<leader>a"] = { "IA/Claude", "󰚩", "orange" },
-  ["<leader>b"] = { "Buffers", "󰈔", "cyan" },
-  ["<leader>c"] = { "Código", "󰅩", "cyan" },
-  ["<leader>d"] = { "Depurar", "󰃤", "red" },
-  ["<leader>dp"] = { "Profiler", "󰾆", "orange" },
-  ["<leader>f"] = { "Arquivos", "󰈞", "green" },
-  ["<leader>g"] = { "Git", "󰊢", "orange" },
-  ["<leader>gh"] = { "Trechos (hunks)", "󰊢", "orange" },
-  ["<leader>q"] = { "Sair/Sessão", "󰗼", "red" },
-  ["<leader>R"] = { "HTTP (Rest)", "󰖟", "blue" },
-  ["<leader>s"] = { "Pesquisar", "󰍉", "green" },
-  ["<leader>sn"] = { "Noice", "󰈸", "orange" },
-  ["<leader>t"] = { "Testes", "󰙨", "green" },
-  ["<leader>u"] = { "Interface", "󰙵", "cyan" },
-  ["<leader>w"] = { "Janelas", "󰖲", "blue" },
-  ["<leader>x"] = { "Diagnósticos", "󱖫", "green" },
-  ["["] = { "Anterior", "󰒮", "grey" },
-  ["]"] = { "Próximo", "󰒭", "grey" },
-  ["g"] = { "Ir para", "󰁔", "grey" },
-  ["gs"] = { "Envolver", "󰅪", "grey" },
-  ["z"] = { "Dobras", "󰘕", "grey" },
-  -- grupos da config própria
-  ["<leader>cx"] = { "Refatorar", "󰁨", "cyan" },
-  ["<leader>D"] = { "Banco de Dados", "󰆼", "azure" },
-  ["<leader>E"] = { "Placas (ESP32/Arduino)", "󰻠", "orange" },
-  ["<leader>j"] = { "Java", "󰬷", "red" },
-  ["<leader>k"] = { "Cloud/Servidores", "󰒍", "purple" },
-  ["<leader>ki"] = { "Rede/Conexão livre", "󰛳", "cyan" },
-  ["<leader>kk"] = { "Kubernetes", "󱃾", "blue" },
-  ["<leader>kd"] = { "Docker", "󰡨", "blue" },
-  ["<leader>m"] = { "CMake", "󱌢", "green", cond = vim.fn.executable("cmake") == 1 },
-  ["<leader>T"] = { "Templates/Snippets", "󰈙", "purple" },
-  ["<leader>U"] = { "Úteis", "󰖷", "yellow" },
-  ["<leader>Uc"] = { "Compactar", "󰗄", "yellow" },
-  ["<leader>W"] = { "Web", "󰖟", "azure" },
-}
+-- grupos: fonte única em lua/custom/interface/atalhos/grupos.lua (não duplicar aqui)
+local groups = require("custom.interface.atalhos.grupos").groups
 
 --- rótulos do which-key: padrões do which-key + tradução (custom/interface/wk_labels.lua)
 local function desc_replacers()

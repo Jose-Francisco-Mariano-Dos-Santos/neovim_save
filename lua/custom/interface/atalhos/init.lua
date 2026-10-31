@@ -64,18 +64,22 @@ end
 local function collect(prefix, mode)
   local direct, subgroups, exact = {}, {}, nil
   for _, m in ipairs(all_maps(mode)) do
-    local lhs = tc(m.lhs)
-    if lhs == prefix then
-      exact = m
-    elseif vim.startswith(lhs, prefix) and #lhs > #prefix then
-      local nextk = lhs:sub(#prefix + 1, #prefix + 1) -- próxima tecla (1 byte)
-      local rest = lhs:sub(#prefix + 2)
-      if rest == "" then
-        if not direct[nextk] then
-          direct[nextk] = { kind = "action", key = nextk, desc = Grupos.label(m.desc or m.rhs or ""), map = m }
+    -- ignora os nossos próprios gatilhos (<leader>, g, z, [, ]): são a porta de
+    -- entrada do painel, não atalhos de verdade — senão apareceriam como "exato"
+    if not (m.desc and m.desc:match("^Atalhos %(")) then
+      local lhs = tc(m.lhs)
+      if lhs == prefix then
+        exact = m
+      elseif vim.startswith(lhs, prefix) and #lhs > #prefix then
+        local nextk = lhs:sub(#prefix + 1, #prefix + 1) -- próxima tecla (1 byte)
+        local rest = lhs:sub(#prefix + 2)
+        if rest == "" then
+          if not direct[nextk] then
+            direct[nextk] = { kind = "action", key = nextk, desc = Grupos.label(m.desc or m.rhs or ""), map = m }
+          end
+        else
+          subgroups[nextk] = true
         end
-      else
-        subgroups[nextk] = true
       end
     end
   end
@@ -128,42 +132,63 @@ local function close()
   state.win, state.buf = nil, nil
 end
 
-local function render(items, exact, typed)
-  local COLS = 3
-  local colw = 30
-  local rows = math.ceil(#items / COLS)
+-- largura de exibição de uma célula "ícone tecla → rótulo"
+local function cell_width(it)
+  return 2 + vim.fn.strdisplaywidth(keylabel(it.key)) + 3 + vim.fn.strdisplaywidth(it.desc)
+end
+
+local function render(items, exact, prefix)
+  local n = #items
+  local cellw = 20
+  for _, it in ipairs(items) do
+    cellw = math.max(cellw, cell_width(it))
+  end
+  cellw = math.min(cellw + 2, 46)
+  local avail = vim.o.columns - 6
+  local cols = math.max(1, math.min(n > 0 and n or 1, math.floor(avail / cellw)))
+  local rows = math.max(1, math.ceil(n / cols))
+
   local lines, hls = {}, {}
   for r = 1, rows do
-    local parts, col = {}, 0
-    for c = 0, COLS - 1 do
-      local it = items[r + c * rows]
+    lines[r] = " " -- margem esquerda; os offsets de destaque já contam com ela
+  end
+  for c = 0, cols - 1 do
+    for r = 1, rows do
+      local it = items[c * rows + r]
       if it then
-        local icon = it.kind == "group" and ((it.icon or "+") .. " ") or "  "
+        local line = lines[r]
+        local startb = #line
+        local icon = it.kind == "group" and (((it.icon or "") ~= "" and (it.icon .. " ")) or "+ ") or "  "
+        local key = keylabel(it.key)
         local arrow = it.kind == "group" and " ▸ " or " → "
-        local text = ("%s%s%s%s"):format(icon, keylabel(it.key), arrow, it.desc)
-        text = vim.fn.strcharpart(text, 0, colw - 1)
-        -- destaque da tecla e, para grupo, da cor
-        local base = #table.concat(parts, "")
-        hls[#hls + 1] = { r - 1, base + #icon, base + #icon + #it.key, "AtalhosKey" }
-        if it.kind == "group" then
-          hls[#hls + 1] = { r - 1, base, base + #icon, Grupos.hl(it.color) }
+        local cell = icon .. key .. arrow .. it.desc
+        if vim.fn.strdisplaywidth(cell) > cellw - 1 then
+          cell = vim.fn.strcharpart(cell, 0, cellw - 2) .. "…"
         end
-        parts[#parts + 1] = text .. string.rep(" ", math.max(1, colw - vim.fn.strdisplaywidth(text)))
-        col = col + 1
+        local kb, ab, db = startb + #icon, startb + #icon + #key, startb + #icon + #key + #arrow
+        local endb = startb + #cell
+        hls[#hls + 1] = { r - 1, kb, ab, "AtalhosKey" }
+        hls[#hls + 1] = { r - 1, ab, db, "AtalhosSep" }
+        if it.kind == "group" then
+          hls[#hls + 1] = { r - 1, startb, kb, Grupos.hl(it.color) }
+          hls[#hls + 1] = { r - 1, db, endb, Grupos.hl(it.color) }
+        end
+        local pad = cellw - vim.fn.strdisplaywidth(cell)
+        lines[r] = line .. cell .. string.rep(" ", math.max(1, pad))
       end
     end
-    lines[r] = " " .. table.concat(parts, "")
   end
-  if #items == 0 then
-    lines = { exact and "  <CR> executa este atalho" or "  (sem atalhos aqui)" }
+  if n == 0 then
+    lines = { exact and "  <CR> executa este atalho · <Esc> fecha" or "  (sem atalhos aqui)" }
   end
-  local title = (" atalhos › %s%s "):format(
-    (typed:gsub(leader(), "␣", 1):gsub("%s", "␣")),
-    exact and " · <CR> executa" or ""
-  )
-  local width = math.min(COLS * colw + 2, vim.o.columns - 4)
-  local height = math.min(#lines, vim.o.lines - 6)
 
+  -- trilha: nome do grupo atual (ou ␣ na raiz do <leader>)
+  local g = groups()[prefix]
+  local crumb = g and g[1] or (prefix:gsub(leader(), "␣", 1):gsub("%s", "␣"))
+  local title = (" %s%s "):format(crumb, exact and "  ·  <CR> executa" or "")
+
+  local width = math.min(cols * cellw + 2, vim.o.columns - 4)
+  local height = math.min(#lines, vim.o.lines - 6)
   if not (state.buf and api.nvim_buf_is_valid(state.buf)) then
     state.buf = api.nvim_create_buf(false, true)
     vim.bo[state.buf].bufhidden = "wipe"
@@ -217,15 +242,28 @@ end
 ---------------------------------------------------------------
 -- Laço principal
 ---------------------------------------------------------------
+--- devolve teclas ao Neovim (para prefixos nativos g/z/[/]): "n" = sem remap,
+--- assim não cai de novo no nosso próprio mapeamento do prefixo
+local function passthrough(keys)
+  api.nvim_feedkeys(keys, "n", false)
+end
+
 function M.open(opts)
   opts = opts or {}
   local mode = opts.mode or "n"
+  if mode == "v" or mode == "V" or mode == "\22" then
+    mode = "x"
+  end
   local prefix = opts.prefix and norm(opts.prefix) or leader()
   local root = #prefix
+  local pass = opts.passthrough
   while true do
     local items, exact = collect(prefix, mode)
     if #items == 0 and not exact then
       close()
+      if pass then
+        passthrough(prefix) -- nada nosso aqui: segue o comportamento nativo
+      end
       return
     end
     render(items, exact, prefix)
@@ -255,8 +293,14 @@ function M.open(opts)
         prefix = np -- ainda há para onde descer
       elseif nexact then
         return exec(nexact, mode) -- casou um atalho exato
+      elseif pass then
+        -- tecla sem atalho nosso num prefixo nativo: devolve tudo ao Neovim
+        -- (gg, gj, ]c, zf... continuam funcionando)
+        close()
+        passthrough(np)
+        return
       end
-      -- tecla sem destino: ignora e mantém o nível
+      -- no <leader>: tecla sem destino é ignorada (mantém o nível)
     end
   end
 end
@@ -268,15 +312,30 @@ M._norm = norm
 ---------------------------------------------------------------
 -- Setup
 ---------------------------------------------------------------
-function M.setup()
+function M.setup(opts)
+  opts = opts or {}
   Grupos.setup_highlights()
-  local function opener(mode)
-    return function()
-      M.open({ mode = mode })
+  -- menu do <leader> em normal e visual
+  vim.keymap.set("n", "<leader>", function()
+    M.open({ mode = "n" })
+  end, { silent = true, desc = "Atalhos (painel)" })
+  vim.keymap.set("x", "<leader>", function()
+    M.open({ mode = "x" })
+  end, { silent = true, desc = "Atalhos (painel)" })
+  -- prefixos nativos (g, z, [, ]) com passthrough: mostram o painel mas os
+  -- movimentos embutidos (gg, gj, ]c, zf...) deveriam continuar intactos. Só
+  -- normal e visual — operator-pending (dgg, cgg) segue 100% nativo.
+  -- OPT-IN (padrão desligado): interceptar g/z/[/] mexe com a navegação básica
+  -- e não deu para validar em headless (o Neovim sem TTY não processa as teclas
+  -- devolvidas). Ligue com setup({ prefixos_nativos = true }) e teste numa
+  -- sessão real; se gg/gj/]c falharem, é só desligar.
+  if opts.prefixos_nativos == true then
+    for _, p in ipairs({ "g", "z", "[", "]" }) do
+      vim.keymap.set({ "n", "x" }, p, function()
+        M.open({ prefix = p, passthrough = true, mode = vim.fn.mode() })
+      end, { silent = true, desc = "Atalhos (" .. p .. ")" })
     end
   end
-  -- só o menu do <leader> em normal (visual segue nativo); g/z/[/] seguem nativos
-  vim.keymap.set("n", "<leader>", opener("n"), { silent = true, desc = "Atalhos (painel)" })
 end
 
 return M
