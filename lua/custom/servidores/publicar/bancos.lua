@@ -26,7 +26,7 @@ local CQL = [[cqlsh -u app -p "$APP_PASSWORD" -e ]]
 ---   padrao_existe  a imagem já cria o banco "app" sozinha
 ---   exige      linhas de shell no servidor: param com "exit 1" se o banco não roda lá
 ---   aviso      requisito curto, no menu · nota: explicação ao ligar
----   editor     endereço para o <leader>D (dadbod), pelo túnel SSH
+---   editor     endereço para o <leader>D (lazysql, dblab, vi-mongo, iredis), pelo túnel SSH
 M.lista = {
   {
     id = "postgres",
@@ -302,7 +302,7 @@ M.lista = {
         )
     end,
     cliente = "cqlsh",
-    -- o dadbod não fala com o Cassandra: abre o cqlsh num terminal
+    -- Cassandra não tem tela no <leader>D: abre o cqlsh num terminal
     terminal = function(n, porta, senha)
       return { "cqlsh", "127.0.0.1", tostring(porta), "-u", "app", "-p", senha, "-k", n }
     end,

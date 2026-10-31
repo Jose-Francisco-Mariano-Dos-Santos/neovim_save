@@ -41,21 +41,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          nvim -l lua/custom/devcheck.lua --so cfr,jadx,redis-cli,xxd,file,wabt --yes --no-plugins
+          nvim -l lua/custom/devcheck.lua --so cfr,jadx,redis-cli,xxd,file,wabt,lazysql,dblab,vi-mongo,iredis --yes --no-plugins
           # o que já existia no runner (xxd e file vêm no PATH com o Git) não é reinstalado:
           # confere o comando, venha do runner ou do atalho em nvim-tools\bin
           $env:Path = "$env:Path;$env:LOCALAPPDATA\nvim-tools\bin"
-          foreach ($t in 'cfr', 'jadx', 'redis-cli', 'xxd', 'file', 'wasm2wat') {
+          foreach ($t in 'cfr', 'jadx', 'redis-cli', 'xxd', 'file', 'wasm2wat', 'lazysql', 'dblab', 'vi-mongo', 'iredis') {
             if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Write-Error "falta $t depois do DevCheck"; exit 1 }
           }
           redis-cli --version; if ($LASTEXITCODE) { exit 1 }
           wasm2wat --version; if ($LASTEXITCODE) { exit 1 }
           'abc' | xxd; if ($LASTEXITCODE) { exit 1 }
+          foreach ($t in 'lazysql', 'dblab', 'vi-mongo', 'iredis') { & $t --version; if ($LASTEXITCODE) { exit 1 } }
           nvim -l lua/custom/devcheck.lua --list
 
       - name: DevCheck instala de verdade (macOS)
         if: runner.os == 'macOS'
         run: |
-          nvim -l lua/custom/devcheck.lua --so esp,cqlsh --yes --no-plugins
+          nvim -l lua/custom/devcheck.lua --so esp,cqlsh,lazysql,dblab,vi-mongo,iredis --yes --no-plugins
           command -v esp && command -v cqlsh
+          for t in lazysql dblab vi-mongo iredis; do "$t" --version; done
           nvim -l lua/custom/devcheck.lua --list

@@ -704,3 +704,264 @@ do
   R.save_settings = saved_file_settings
   vim.cmd("silent! %bwipeout!")
 end
+
+section("Banco de dados (<leader>D): conexões, telas e clientes")
+do
+  local B = require("custom.codigo.banco")
+  local saved_session = B.session
+  B.session = {}
+
+  -- URLs de todo tipo → conexão
+  local c = B.parse_url("jdbc:postgresql://app:s3nh%40%3Ax@localhost:5433/loja?sslmode=require")
+  ok(
+    c and c.kind == "postgres" and c.user == "app" and c.pass == "s3nh@:x" and c.port == 5433 and c.db == "loja",
+    "URL jdbc:postgresql com senha codificada",
+    vim.inspect(c)
+  )
+  ok(
+    B.url(c) == "postgres://app:s3nh%40%3Ax@localhost:5433/loja?sslmode=require",
+    "volta para a URL do lazysql (senha recodificada, sslmode mantido)",
+    B.url(c)
+  )
+  c = B.parse_url("postgres://u:p@127.0.0.1/app")
+  ok(c.port == 5432 and B.url(c):match("sslmode=disable$"), "Postgres local sem TLS: sslmode=disable", B.url(c))
+  c = B.parse_url("redis://:segredo@127.0.0.1:16379")
+  ok(
+    c.kind == "redis" and c.user == nil and c.pass == "segredo" and B.url(c) == "redis://:segredo@127.0.0.1:16379/0",
+    "Redis só com senha",
+    vim.inspect(c)
+  )
+  c = B.parse_url("mongodb://app:x@127.0.0.1:27017/loja?authSource=admin")
+  ok(B.url(c) == "mongodb://app:x@127.0.0.1:27017/loja?authSource=admin", "MongoDB mantém o authSource", B.url(c))
+  c = B.parse_url("oracle://APP:pw@127.0.0.1:11521/FREEPDB1")
+  ok(c.kind == "oracle" and B.url(c) == "oracle://APP:pw@127.0.0.1:11521/FREEPDB1", "Oracle", B.url(c))
+  c = B.parse_url("sqlserver://sa:pw@127.0.0.1:1433/app?trustServerCertificate=true")
+  ok(c.db == "app" and B.url(c):match("database=app"), "SQL Server: banco do caminho vira ?database=", B.url(c))
+  ok(
+    B.parse_url("dados/app.sqlite3").kind == "sqlite" and B.parse_url("ftp://x") == nil,
+    "arquivo .sqlite3 é SQLite; esquema desconhecido → nada"
+  )
+
+  -- a tela certa para cada banco, com a senha fora da linha de comando quando a tela deixa
+  local cmd, env = B.tui_cmd(B.parse_url("mysql://root:pw@127.0.0.1:3306/app"))
+  ok(
+    cmd[1] == "lazysql" and vim.tbl_contains(cmd, "--no-telemetry") and env == nil,
+    "MySQL → lazysql, sem telemetria",
+    vim.inspect(cmd)
+  )
+  cmd = B.tui_cmd(B.parse_url("oracle://APP:pw@127.0.0.1:11521/FREEPDB1"))
+  local s = table.concat(cmd, " ")
+  ok(
+    cmd[1] == "dblab"
+      and s:find("--driver oracle --host 127.0.0.1 --port 11521 --user APP --pass pw --db FREEPDB1", 1, true),
+    "Oracle → dblab campo a campo (a árvore de tabelas aparece)",
+    s
+  )
+  cmd, env = B.tui_cmd(B.parse_url("mongodb://app:segredo@127.0.0.1:27017/loja?authSource=admin"))
+  local yaml = table.concat(vim.fn.readfile(cmd[3]), "\n")
+  ok(
+    cmd[1] == "vi-mongo" and cmd[5] == "nvim" and env.NVIM_BANCO_URL:find("segredo", 1, true),
+    "MongoDB → vi-mongo com a URL por variável",
+    vim.inspect(cmd)
+  )
+  ok(
+    yaml:find("$NVIM_BANCO_URL", 1, true) and not yaml:find("segredo", 1, true),
+    "o config do vi-mongo não guarda a senha",
+    yaml
+  )
+  cmd, env = B.tui_cmd(B.parse_url("redis://:segredo@127.0.0.1:6379"))
+  ok(
+    #cmd == 1 and cmd[1] == "iredis" and env.IREDIS_URL:find("segredo", 1, true),
+    "Redis → iredis com a URL por variável",
+    vim.inspect(env)
+  )
+  ok(B.kinds.cassandra.tui == nil, "Cassandra não tem tela: abre o cqlsh")
+
+  -- falta a tela: avisa (iredis cai no redis-cli)
+  local opened = {}
+  H.with(vim.fn, {
+    executable = function(b)
+      return (b == "lazysql" or b == "iredis") and 0 or 1
+    end,
+    jobstart = function(c2)
+      opened[#opened + 1] = c2
+      return 1
+    end,
+  }, function()
+    local r = H.user({}, function()
+      B.tui(B.parse_url("postgres://u:p@127.0.0.1/app"))
+    end)
+    ok(r.said("Falta o lazysql") and r.said(":DevCheck"), "sem lazysql: avisa e aponta o :DevCheck", r.all())
+    B.tui(B.parse_url("redis://:pw@127.0.0.1:6379"))
+  end)
+  ok(opened[1] and opened[1][1] == "redis-cli", "sem iredis: abre o redis-cli", vim.inspect(opened))
+  pcall(vim.cmd, "silent! tabonly!")
+  pcall(vim.cmd, "silent! %bwipeout!")
+
+  -- .env: DATABASE_URL, Laravel (DB_*), Spring
+  local e = B.read_env({
+    "DB_PASSWORD=abc",
+    'DATABASE_URL="postgresql://app:${DB_PASSWORD}@db:5432/app" # docker',
+    "export REDIS_URL=redis://:x@127.0.0.1:6379",
+  })
+  ok(e.DATABASE_URL == "postgresql://app:abc@db:5432/app", ".env: aspas, comentário e ${VAR}", e.DATABASE_URL)
+  local list = B.from_env(e, "/p")
+  ok(
+    #list == 2 and list[1].name == "DATABASE_URL" and list[2].kind == "redis",
+    ".env vira conexões",
+    vim.inspect(list)
+  )
+  ok(B.is_internal(list[1]) and not B.is_internal(list[2]), "host 'db' só existe no Docker; 127.0.0.1 é daqui")
+  list = B.from_env({
+    DB_CONNECTION = "pgsql",
+    DB_HOST = "127.0.0.1",
+    DB_DATABASE = "loja",
+    DB_USERNAME = "u",
+    DB_PASSWORD = "p",
+  })
+  ok(
+    #list == 1 and list[1].kind == "postgres" and list[1].db == "loja",
+    "Laravel: DB_CONNECTION=pgsql",
+    vim.inspect(list)
+  )
+
+  -- compose.yaml: tipo pela imagem, senha do environment, porta publicada ou não
+  local compose = table.concat({
+    "services:",
+    "  app:",
+    "    image: node:22",
+    "  db:",
+    "    image: postgres:17-alpine",
+    "    environment:",
+    "      POSTGRES_USER: app",
+    "      POSTGRES_PASSWORD: ${DB_PASSWORD}",
+    "  cache:",
+    '    image: "redis:7-alpine"',
+    "    command: redis-server --requirepass ${REDIS_PASSWORD}",
+    "    ports:",
+    '      - "127.0.0.1:6380:6379"',
+    "  oracle:",
+    "    image: gvenzl/oracle-free:slim",
+    "    environment:",
+    "      - APP_USER=loja",
+    "      - APP_USER_PASSWORD=pw",
+  }, "\n")
+  list = B.from_compose(compose, { DB_PASSWORD = "abc", REDIS_PASSWORD = "r" }, "/p")
+  local by = {}
+  for _, x in ipairs(list) do
+    by[x.service] = x
+  end
+  ok(#list == 3 and not by.app, "compose: só os serviços de banco", vim.inspect(vim.tbl_keys(by)))
+  ok(
+    by.db.kind == "postgres" and by.db.pass == "abc" and by.db.db == "app" and not by.db.port_host,
+    "Postgres sem porta para fora: senha do .env, banco = usuário"
+  )
+  ok(
+    by.cache.port == 6380 and by.cache.port_host and by.cache.pass == "r",
+    "Redis com porta publicada e --requirepass",
+    vim.inspect(by.cache)
+  )
+  ok(
+    by.oracle.kind == "oracle" and by.oracle.user == "loja" and by.oracle.db == "FREEPDB1",
+    "Oracle: usuário da app no FREEPDB1",
+    vim.inspect(by.oracle)
+  )
+
+  -- tudo do projeto: .env + compose + .sqlite, sem repetir o "db" do .env
+  local proj = H.tmp .. "/banco-proj"
+  vim.fn.mkdir(proj .. "/dados", "p")
+  vim.fn.writefile(vim.split(compose, "\n"), proj .. "/compose.yaml")
+  vim.fn.writefile({ "DB_PASSWORD=abc", "DATABASE_URL=postgresql://app:${DB_PASSWORD}@db:5432/app" }, proj .. "/.env")
+  vim.fn.writefile({}, proj .. "/dados/app.sqlite3")
+  list = B.collect(proj)
+  local names = vim.tbl_map(function(x)
+    return x.name
+  end, list)
+  ok(
+    #list == 4 and vim.tbl_contains(names, "app.sqlite3") and not vim.tbl_contains(names, "DATABASE_URL"),
+    "projeto: compose (3) + SQLite; o DATABASE_URL de dentro do Docker não repete",
+    vim.inspect(names)
+  )
+
+  -- clientes: daqui (senha por variável) ou dentro do container (docker exec)
+  cmd, env = B.client(B.parse_url("postgres://u:pw@127.0.0.1:5433/app"), true)
+  ok(
+    cmd[1] == "psql"
+      and env.PGPASSWORD == "pw"
+      and vim.tbl_contains(cmd, "ON_ERROR_STOP=1")
+      and not table.concat(cmd, " "):find("pw"),
+    "psql: senha em PGPASSWORD, para no 1º erro",
+    vim.inspect(cmd)
+  )
+  cmd = B.client(B.parse_url("oracle://APP:pw@127.0.0.1:1521/FREEPDB1"), true)
+  ok(
+    cmd[1] == "sqlplus" and cmd[2] == "-S" and cmd[3] == "APP/pw@//127.0.0.1:1521/FREEPDB1",
+    "sqlplus em modo script",
+    vim.inspect(cmd)
+  )
+  ok(
+    B.wrap_script({ kind = "oracle" }, "select 1 from dual;"):match("^WHENEVER SQLERROR EXIT") ~= nil,
+    "Oracle: script para no 1º erro e sai"
+  )
+  H.with(B, {
+    container = function()
+      return "abc123"
+    end,
+  }, function()
+    cmd = B.client(by.db, true)
+    ok(
+      table.concat(cmd, " ") == "docker exec -i abc123 psql -U app -d app -v ON_ERROR_STOP=1",
+      "banco só do Docker: docker exec no container do serviço",
+      table.concat(cmd, " ")
+    )
+    cmd = B.client(by.oracle, false)
+    ok(
+      cmd[3] == "-it" and cmd[5] == "sqlplus" and cmd[6]:match("^loja/pw@//localhost:1521/FREEPDB1$"),
+      "Oracle interno: sqlplus de dentro do container",
+      vim.inspect(cmd)
+    )
+  end)
+  H.with(B, {
+    container = function()
+      return nil
+    end,
+  }, function()
+    local r = H.user({}, function()
+      B.run_text(by.db, "select 1", "teste")
+    end)
+    ok(
+      r.said("não está rodando") and r.said("docker compose up -d db"),
+      "banco do Docker parado: diz como subir",
+      r.all()
+    )
+  end)
+
+  -- menu da conexão: a tela do tipo dela + cliente + rodar + copiar
+  local r = H.user({ H.ESC }, function()
+    B.menu(by.oracle, proj)
+  end)
+  ok(r.prompts[1] and r.prompts[1]:find("Oracle", 1, true), "menu mostra o tipo do banco", vim.inspect(r.prompts))
+
+  -- stack (<leader>kx): túnel aberto → conexão na lista e abre a tela
+  local got
+  H.with(B, {
+    tui = function(x)
+      got = x
+    end,
+  }, function()
+    require("custom.servidores.publicar.stack").registrar_no_editor(
+      "vps · oracle · loja",
+      "oracle://loja:pw@127.0.0.1:11521/FREEPDB1"
+    )
+  end)
+  ok(
+    got and got.kind == "oracle" and got.port == 11521 and got.from == "stack",
+    "stack: abre o Oracle do servidor no dblab",
+    vim.inspect(got)
+  )
+  ok(
+    #B.session == 1 and B.session[1].name == "vps · oracle · loja",
+    "e a conexão fica na lista do <leader>Dd (só nesta sessão)"
+  )
+  B.session = saved_session
+end

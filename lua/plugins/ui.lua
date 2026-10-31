@@ -30,6 +30,7 @@ local groups = {
   ["z"] = { "Dobras", "󰘕", "grey" },
   -- grupos da config própria
   ["<leader>cx"] = { "Refatorar", "󰁨", "cyan" },
+  ["<leader>D"] = { "Banco de Dados", "󰆼", "azure" },
   ["<leader>E"] = { "Placas (ESP32/Arduino)", "󰻠", "orange" },
   ["<leader>j"] = { "Java", "󰬷", "red" },
   ["<leader>k"] = { "Cloud/Servidores", "󰒍", "purple" },

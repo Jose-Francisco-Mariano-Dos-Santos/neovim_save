@@ -517,35 +517,10 @@ function M.bancos_abriveis(st, apps)
   return out
 end
 
---- Registra a conexão no dadbod (<leader>D) e abre a lista. A senha fica só
---- na memória desta sessão do Neovim (vim.g.dbs), nunca em arquivo.
+--- Guarda a conexão na lista do <leader>Dd e abre na tela do banco (lazysql,
+--- dblab, vi-mongo, iredis). A senha fica só na memória desta sessão, nunca em arquivo.
 function M.registrar_no_editor(nome, url)
-  local dbs = {}
-  local atual = vim.g.dbs
-  if type(atual) == "table" then
-    if vim.islist(atual) then
-      dbs = atual
-    else
-      for k, v in pairs(atual) do
-        dbs[#dbs + 1] = { name = k, url = v }
-      end
-    end
-  end
-  dbs = vim.tbl_filter(function(x)
-    return x.name ~= nome
-  end, dbs)
-  dbs[#dbs + 1] = { name = nome, url = url }
-  vim.g.dbs = dbs
-  if vim.fn.exists("*db_ui#reset_state") == 1 then
-    pcall(vim.fn["db_ui#reset_state"]) -- lista já aberta antes: relê vim.g.dbs
-  end
-  local ok = pcall(vim.cmd, "DBUI")
-  if not ok then
-    notify(
-      "Conexão registrada como “" .. nome .. "”, mas o :DBUI não abriu (plugin vim-dadbod-ui)",
-      vim.log.levels.WARN
-    )
-  end
+  require("custom.codigo.banco").from_stack(nome, url)
 end
 
 --- Abre um banco do servidor no editor: túnel SSH + senha lida no servidor + <leader>D
@@ -560,7 +535,8 @@ function M.abrir_banco(srv)
   end, function(x)
     local b = x.banco
     local cliente = b.cliente
-    if vim.fn.executable(cliente) == 0 and not (cliente == "mysql" and vim.fn.executable("mariadb") == 1) then
+    -- os outros abrem numa tela (lazysql, dblab…), que avisa se faltar
+    if b.terminal and vim.fn.executable(cliente) == 0 then
       return notify(
         ("Falta o cliente “%s” neste PC: instale pelo :DevCheck (grupo Back-end)"):format(cliente),
         vim.log.levels.ERROR

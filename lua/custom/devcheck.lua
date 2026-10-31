@@ -232,6 +232,17 @@ install -m755 sqlcmd "$B/"]],
   cqlsh = [[python3 -m venv "$HOME/.local/cqlsh"
 "$HOME/.local/cqlsh/bin/pip" install -q -U cqlsh
 ln -sf "$HOME/.local/cqlsh/bin/cqlsh" "$B/cqlsh"]],
+  -- telas de banco do <leader>D (binário único do GitHub; iredis em Python)
+  lazysql = [[curl -fsSL "https://github.com/jorgerojas26/lazysql/releases/latest/download/lazysql_Linux_$X.tar.gz" | tar xz lazysql
+install -m755 lazysql "$B/"]],
+  dblab = [[v=$(latest danvergara/dblab)
+curl -fsSL "https://github.com/danvergara/dblab/releases/download/$v/dblab_${v#v}_linux_$A.tar.gz" | tar xz dblab
+install -m755 dblab "$B/"]],
+  vimongo = [[curl -fsSL "https://github.com/kopecmaciej/vi-mongo/releases/latest/download/vi-mongo_Linux_$X.tar.gz" | tar xz vi-mongo
+install -m755 vi-mongo "$B/"]],
+  iredis = [[python3 -m venv "$HOME/.local/iredis"
+"$HOME/.local/iredis/bin/pip" install -q -U iredis
+ln -sf "$HOME/.local/iredis/bin/iredis" "$B/iredis"]],
   -- juliaup: instalador oficial, guarda as versões em ~/.juliaup (sem sudo)
   julia = [[curl -fsSL https://install.julialang.org | sh -s -- --yes
 ln -sf "$HOME/.juliaup/bin/julia" "$B/julia"]],
@@ -344,6 +355,9 @@ local mac_scripts = {
   xcode = xcode,
   esp = ('ln -sf "%s/bin/esp" "$B/esp"'):format(M.config_dir),
   cqlsh = scripts.cqlsh,
+  vimongo = [[X=$(uname -m); [ "$X" = arm64 ] || X=x86_64
+curl -fsSL "https://github.com/kopecmaciej/vi-mongo/releases/latest/download/vi-mongo_Darwin_$X.tar.gz" | tar xz vi-mongo
+install -m755 vi-mongo "$B/"]],
   frida = scripts.frida,
   sqlplus = [[brew tap InstantClientTap/instantclient
 brew install instantclient-basiclite instantclient-sqlplus]],
@@ -487,6 +501,16 @@ foreach ($n in 'wasm-decompile', 'wasm2wat') {
 if (-not $feitos) { throw 'o pacote do wabt veio sem wasm-decompile e sem wasm2wat' }]],
   platformio = [[New-Venv 'platformio' @('platformio') @('pio', 'platformio')]],
   cqlsh = [[New-Venv 'cqlsh' @('cqlsh') @('cqlsh')]],
+  iredis = [[New-Venv 'iredis' @('iredis') @('iredis')]],
+  lazysql = [[Get-File (Get-Asset 'jorgerojas26/lazysql' '_Windows_x86_64\.zip$') lazysql.zip
+Expand-Fresh lazysql.zip (Join-Path $T 'lazysql')
+New-Shim lazysql ('"' + (Find-One (Join-Path $T 'lazysql') 'lazysql.exe') + '"')]],
+  dblab = [[Get-File (Get-Asset 'danvergara/dblab' '_windows_amd64\.tar\.gz$') dblab.tar.gz
+Expand-Fresh dblab.tar.gz (Join-Path $T 'dblab')
+New-Shim dblab ('"' + (Find-One (Join-Path $T 'dblab') 'dblab.exe') + '"')]],
+  vimongo = [[Get-File (Get-Asset 'kopecmaciej/vi-mongo' '_Windows_x86_64\.zip$') vi-mongo.zip
+Expand-Fresh vi-mongo.zip (Join-Path $T 'vi-mongo')
+New-Shim vi-mongo ('"' + (Find-One (Join-Path $T 'vi-mongo') 'vi-mongo.exe') + '"')]],
   frida = [[New-Venv 'frida' @('frida-tools') @('frida', 'frida-ps', 'frida-trace')]],
   sqlplus = [[$d = Join-Path $T 'oracle'; if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 foreach ($p in 'basiclite', 'sqlplus') {
@@ -545,7 +569,7 @@ end
 
 --- GitHub por SSH: a porta 22 costuma ser bloqueada em redes de empresa,
 --- faculdade e alguns provedores. Só verifica; a correção (porta 443) fica
---- explicada no README (seção 1.6) — nada é alterado sozinho.
+--- explicada em guias/15-instalacao-e-manutencao.md — nada é alterado sozinho.
 local function github_ssh()
   local cfg = io.open(vim.fn.expand("~/.ssh/config"), "r")
   if cfg then
@@ -1167,6 +1191,34 @@ M.groups = {
         sh_mac = mac_scripts.sqlplus,
         ps = ps_scripts.sqlplus,
       },
+      {
+        bin = "lazysql",
+        why = "tela de banco SQL: tabelas, editar dados (<leader>D)",
+        script = scripts.lazysql,
+        brew = "lazysql",
+        ps = ps_scripts.lazysql,
+      },
+      {
+        bin = "dblab",
+        why = "tela de banco do Oracle (<leader>D)",
+        script = scripts.dblab,
+        brew = "dblab",
+        ps = ps_scripts.dblab,
+      },
+      {
+        bin = "vi-mongo",
+        why = "tela do MongoDB: coleções, editar documentos (<leader>D)",
+        script = scripts.vimongo,
+        sh_mac = mac_scripts.vimongo,
+        ps = ps_scripts.vimongo,
+      },
+      {
+        bin = "iredis",
+        why = "tela do Redis com autocompletar (<leader>D)",
+        script = scripts.iredis,
+        brew = "iredis",
+        ps = ps_scripts.iredis,
+      },
     },
   },
   {
@@ -1428,7 +1480,7 @@ M.groups = {
       {
         check = github_ssh,
         label = "GitHub SSH",
-        why = "git push por SSH — porta 22 bloqueada nesta rede? use a 443 (README, seção 1.6)",
+        why = "git push por SSH — porta 22 bloqueada nesta rede? use a 443 (:Guias 15-instalacao-e-manutencao)",
       },
     },
   },
