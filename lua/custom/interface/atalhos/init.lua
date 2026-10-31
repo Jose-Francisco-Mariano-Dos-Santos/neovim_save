@@ -21,6 +21,7 @@ local function tc(s)
 end
 
 local ESC, CR, BS, BS2 = tc("<Esc>"), tc("<CR>"), tc("<BS>"), "\8"
+local CTRLC, GV = tc("<C-c>"), tc("gv")
 
 local function leader()
   local l = vim.g.mapleader
@@ -53,33 +54,43 @@ end
 -- Coleta
 ---------------------------------------------------------------
 --- todos os atalhos (globais + do buffer) do modo
-local function all_maps(mode)
-  local maps = api.nvim_get_keymap(mode)
-  vim.list_extend(maps, api.nvim_buf_get_keymap(0, mode))
-  return maps
+--- Captura todos os atalhos do modo UMA vez (por abertura do painel): os mapas
+--- não mudam enquanto se navega, então nada de reconsultar nvim_get_keymap nem
+--- rodar nvim_replace_termcodes a cada tecla. Já exclui os nossos gatilhos e já
+--- deixa o lhs em bytes.
+local function build_snapshot(mode)
+  local snap = {}
+  for _, src in ipairs({ api.nvim_get_keymap(mode), api.nvim_buf_get_keymap(0, mode) }) do
+    for _, m in ipairs(src) do
+      if not (m.desc and m.desc:match("^Atalhos %(")) then
+        -- tc() (nvim_replace_termcodes) só é preciso quando o lhs tem termcode
+        -- (<Tab>, <C-…>); a grande maioria já é literal (" kip") → evita a chamada
+        local lhs = m.lhs
+        snap[#snap + 1] = { lhs = lhs:find("<", 1, true) and tc(lhs) or lhs, map = m }
+      end
+    end
+  end
+  return snap
 end
 
---- itens no nível `prefix` (bytes). Devolve lista ordenada + o atalho exato
---- (aquele cujo lhs == prefix), se existir.
-local function collect(prefix, mode)
+--- itens no nível `prefix` (bytes), a partir do snapshot. Devolve lista ordenada
+--- + o atalho exato (aquele cujo lhs == prefix), se existir.
+local function collect(prefix, snap)
+  local plen = #prefix
   local direct, subgroups, exact = {}, {}, nil
-  for _, m in ipairs(all_maps(mode)) do
-    -- ignora os nossos próprios gatilhos (<leader>, g, z, [, ]): são a porta de
-    -- entrada do painel, não atalhos de verdade — senão apareceriam como "exato"
-    if not (m.desc and m.desc:match("^Atalhos %(")) then
-      local lhs = tc(m.lhs)
-      if lhs == prefix then
-        exact = m
-      elseif vim.startswith(lhs, prefix) and #lhs > #prefix then
-        local nextk = lhs:sub(#prefix + 1, #prefix + 1) -- próxima tecla (1 byte)
-        local rest = lhs:sub(#prefix + 2)
-        if rest == "" then
-          if not direct[nextk] then
-            direct[nextk] = { kind = "action", key = nextk, desc = Grupos.label(m.desc or m.rhs or ""), map = m }
-          end
-        else
-          subgroups[nextk] = true
+  for _, e in ipairs(snap) do
+    local lhs = e.lhs
+    if lhs == prefix then
+      exact = e.map
+    elseif #lhs > plen and lhs:sub(1, plen) == prefix then
+      local nextk = lhs:sub(plen + 1, plen + 1) -- próxima tecla (1 byte)
+      if #lhs == plen + 1 then
+        if not direct[nextk] then
+          direct[nextk] =
+            { kind = "action", key = nextk, desc = Grupos.label(e.map.desc or e.map.rhs or ""), map = e.map }
         end
+      else
+        subgroups[nextk] = true
       end
     end
   end
@@ -237,7 +248,7 @@ local function exec(m, mode)
   end
   vim.schedule(function()
     if mode == "x" then
-      api.nvim_feedkeys(tc("gv"), "n", false) -- devolve a seleção visual
+      api.nvim_feedkeys(GV, "n", false) -- devolve a seleção visual
     end
     if m.callback then
       pcall(m.callback)
@@ -265,8 +276,20 @@ function M.open(opts)
   local prefix = opts.prefix and norm(opts.prefix) or leader()
   local root = #prefix
   local pass = opts.passthrough
+  -- snapshot único desta navegação + memo por nível (evita recoletar o mesmo
+  -- prefixo no topo do laço e na checagem da próxima tecla)
+  local snap = build_snapshot(mode)
+  local memo = {}
+  local function at(p)
+    local c = memo[p]
+    if not c then
+      c = { collect(p, snap) }
+      memo[p] = c
+    end
+    return c[1], c[2]
+  end
   while true do
-    local items, exact = collect(prefix, mode)
+    local items, exact = at(prefix)
     if #items == 0 and not exact then
       close()
       if pass then
@@ -280,7 +303,7 @@ function M.open(opts)
       close()
       return
     end
-    if ch == ESC or ch == tc("<C-c>") then
+    if ch == ESC or ch == CTRLC then
       close()
       return
     elseif ch == CR then
@@ -296,7 +319,7 @@ function M.open(opts)
       end
     else
       local np = prefix .. ch
-      local nitems, nexact = collect(np, mode)
+      local nitems, nexact = at(np)
       if #nitems > 0 then
         prefix = np -- ainda há para onde descer
       elseif nexact then
@@ -314,7 +337,9 @@ function M.open(opts)
 end
 
 -- expostos para os testes (tests/atalhos.lua)
-M._collect = collect
+M._collect = function(prefix, mode)
+  return collect(prefix, build_snapshot(mode))
+end
 M._norm = norm
 
 ---------------------------------------------------------------
