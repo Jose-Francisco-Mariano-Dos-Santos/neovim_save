@@ -159,8 +159,17 @@ Não deixe a senha do Wi-Fi no repositório: ponha num `include/segredos.h` list
 
 ## Receita: página web servida pela própria placa
 
-1. Crie `data/index.html` no projeto.
-2. No código, sirva com `WebServer` + `LittleFS` (`server.serveStatic("/", LittleFS, "/index.html")`).
+1. Crie `data/index.html` no projeto — uma página simples já serve:
+
+   ```html
+   <!doctype html><meta charset="utf-8"><title>ESP</title>
+   <h1>Olá da placa</h1>
+   <p>Temperatura: <span id="t">—</span> °C</p>
+   <script>setInterval(async()=>{t.textContent=await (await fetch('/temp')).text()},1000)</script>
+   ```
+
+2. No código, sirva com `WebServer` + `LittleFS` (`server.serveStatic("/", LittleFS, "/index.html")`)
+   e responda `/temp` com a leitura do sensor.
 3. `<leader>Ef` grava a pasta `data/` na flash; `<leader>Eg` grava o programa.
 4. Abra o IP que aparece no monitor, do celular na mesma rede.
 

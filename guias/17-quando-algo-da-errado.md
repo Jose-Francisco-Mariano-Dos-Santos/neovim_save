@@ -62,7 +62,9 @@
 |---|---|
 | O celular não abre a app | a app escuta só em `127.0.0.1`? ([tabela](05-web-e-apis.md#mostrar-no-celular)) · firewall: `l` no `<leader>ks` · mesma rede (Wi-Fi de visitante isola)? |
 | Debug no navegador não acha o Chrome | `:DevCheck` → Web; no macOS precisa estar em `/Applications` |
-| Link temporário não sai | rede que bloqueia a Cloudflare: o Neovim tenta o reserva (pinggy) sozinho; veja `<leader>n` |
+| Link temporário não sai | rede que bloqueia a Cloudflare: o Neovim tenta o reserva (pinggy) sozinho; se nem isso passar, use `<leader>kiP` (chisel ou internet do celular) — [Independência de rede](18-independencia-de-rede.md) |
+| Liguei um proxy e todo comando falha | proxy fora do ar: `<leader>kip` → `x` desliga; `t` testa antes de confiar |
+| VPN/Tor ligado mas o IP não mudou | `<leader>kis` mostra o **vazamento** (IP direto = via proxy); confira se a VPN subiu mesmo |
 
 ### Servidores e deploy
 

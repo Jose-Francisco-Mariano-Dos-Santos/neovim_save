@@ -77,11 +77,27 @@ Repository, Service**. Snippets: `restcontroller`, `dto` (record com validação
 
 ## Receita: gerar e reorganizar código
 
-1. Crie uma classe `Produto` com os campos `nome` e `preco`.
-2. `<leader>jg` → construtor com todos os campos; de novo → getters e setters; de novo → `toString`.
-3. Selecione um trecho repetido num método e `<leader>jm` → `calcularDesconto`.
-4. Um número mágico (`0.9`)? Cursor nele, `<leader>jc` → `FATOR_DESCONTO`.
-5. `<leader>jo` limpa os imports.
+1. Crie uma classe `Produto` com os campos e um método de desconto:
+
+   ```java
+   public class Produto {
+     private String nome;
+     private double preco;
+
+     public double precoPromocional() {
+       double comDesconto = preco * 0.9; // 0.9 é o número mágico do passo 4
+       return comDesconto < 1 ? 1 : comDesconto;
+     }
+   }
+   ```
+
+2. Cursor na classe, `<leader>jg` → construtor com todos os campos; de novo →
+   getters e setters; de novo → `toString`.
+3. Selecione o corpo do `precoPromocional` e `<leader>jm` → `calcularDesconto`
+   (vira um método à parte, chamado no lugar).
+4. O número mágico `0.9`: cursor nele, `<leader>jc` → `FATOR_DESCONTO` (vira uma
+   constante `static final`).
+5. `<leader>jo` limpa os imports não usados.
 
 ## Receita: nova tabela com Flyway
 

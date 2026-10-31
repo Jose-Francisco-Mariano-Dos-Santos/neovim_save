@@ -129,7 +129,7 @@ funcionam com `<CR>`. Tabelas nos comentários dos exercícios também aparecem 
 |---|---|
 | C/C++, memória, ponteiros | `<leader>rx` e o `<leader>B` ([Analisar programas](04-analisar-programas.md)) |
 | Assembly, compiladores | `<leader>rA` com perfis diferentes ([C e C++](03-cpp.md#receita-ver-o-que-o-compilador-faz-com-seu-código)) |
-| Redes, Linux, servidores | uma VPS grátis e o `<leader>ks` ([Publicar](06-publicar.md)) |
+| Redes, Linux, servidores | uma VPS grátis e o `<leader>ks` ([Publicar](06-publicar.md)); proxy, VPN, Tor e túneis em [Independência de rede](18-independencia-de-rede.md) |
 | Web, APIs | `<leader>Ra` e o Live Server ([Web e APIs](05-web-e-apis.md)) |
 | Bancos de dados | `<leader>Dr` num `.sql` ([Bancos de dados](10-bancos-de-dados.md)) |
 | Eletrônica, IoT | uma placa ESP32 ([Placas](11-placas.md)) |
