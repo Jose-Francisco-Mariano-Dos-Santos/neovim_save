@@ -15,6 +15,7 @@ io.stdout:write(("Sistema: %s · Neovim %s\n"):format(H.O.name, tostring(vim.ver
 local areas = {
   "base",
   "interface",
+  "atalhos",
   "este_pc",
   "compartilhar",
   "projetos",
