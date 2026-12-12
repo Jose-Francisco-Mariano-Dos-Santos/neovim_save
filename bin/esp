@@ -76,9 +76,30 @@ python_ou_erro() {
   [[ -n "$PY" ]] || erro "Python não encontrado (o PlatformIO precisa dele). Veja :DevCheck"
 }
 
-precisa_pio() {
-  command -v pio >/dev/null || erro "PlatformIO não instalado. Rode: pipx install platformio"
+# o DevCheck instala o PlatformIO num ambiente próprio, que pode estar fora do PATH
+# (no Windows ele só deixa um atalho .cmd, que o bash do Git não acha como "pio")
+achar_pio() {
+  command -v pio >/dev/null && return 0
+  local d la=""
+  if [[ -n "${LOCALAPPDATA:-}" ]]; then
+    la="$LOCALAPPDATA"
+    command -v cygpath >/dev/null && la="$(cygpath -u "$la")"
+  fi
+  for d in "$HOME/.local/platformio/bin" "${la:+$la/nvim-tools/platformio/Scripts}" \
+    "$HOME/.local/bin" "$HOME/.platformio/penv/bin" "$HOME/.platformio/penv/Scripts"; do
+    if [[ -n "$d" && ( -x "$d/pio" || -x "$d/pio.exe" ) ]]; then
+      PATH="$d:$PATH"
+      export PATH
+      return 0
+    fi
+  done
+  return 1
 }
+precisa_pio() {
+  achar_pio || erro "PlatformIO não instalado. Instale pelo :DevCheck (ou: pipx install platformio)"
+}
+# já no início: assim também os usos opcionais (lista de portas) acham o pio
+achar_pio || true
 
 nome_valido() {
   [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] ||

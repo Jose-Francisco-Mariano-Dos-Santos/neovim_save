@@ -81,6 +81,9 @@ io.stdout:write("   manual: " .. table.concat(manual, " | ") .. "\n")
 if IS_WIN then
   local res = vim.system({ "python", "-c", "import os, sysconfig; print(sysconfig.get_path('scripts', os.name + '_user'))" }, { text = true }):wait()
   add_path(vim.trim(res.stdout or ""))
+  -- o ambiente próprio do PlatformIO (New-Venv do DevCheck): o pio.exe de verdade,
+  -- que o bash dos próximos passos acha (o atalho .cmd ele não acha)
+  add_path(vim.fs.normalize((vim.env.LOCALAPPDATA or "") .. "/nvim-tools/platformio/Scripts"))
 elseif DC.os == "linux" then
   add_path(vim.env.HOME .. "/.local/bin")
 end
