@@ -527,7 +527,7 @@ local HELP = {
   "",
   "Para desligar as apps de verdade, remova cada app (d → desligar) **antes** do servidor.",
   "",
-  "Detalhes: guias/06-publicar.md e guias/07-gerenciar.md (:Guias).",
+  "Detalhes: docs/guias/06-publicar.md e docs/guias/07-gerenciar.md (:Guias).",
 }
 
 --- libera uma porta deste PC só para a rede local (ufw · Firewall do Windows · macOS explica)

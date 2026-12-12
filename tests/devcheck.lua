@@ -3,7 +3,7 @@ local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
 ---------------------------------------------------------------
 section("DevCheck")
-local DC = require("custom.devcheck")
+local DC = require("custom.manutencao.devcheck")
 local st_ok, status = pcall(DC.status)
 ok(st_ok and #status > 0, "verificação das ferramentas (" .. DC.os .. ")", status)
 for _, os_name in ipairs({ "mac", "windows" }) do

@@ -48,14 +48,14 @@ function M.bin()
 end
 
 --- script que instala o chisel neste sistema, ou nil. O texto do Linux mora no
---- DevCheck (lua/custom/devcheck.lua, que roda também sem a config): fonte única.
+--- DevCheck (lua/custom/manutencao/devcheck.lua, que roda também sem a config): fonte única.
 local function install_script()
   if O.is_mac then
     return "brew install chisel && chisel --version"
   elseif O.is_win then
     return nil
   end
-  for _, group in ipairs(require("custom.devcheck").groups) do
+  for _, group in ipairs(require("custom.manutencao.devcheck").groups) do
     for _, tool in ipairs(group.tools) do
       if tool.bin == "chisel" then
         return tool.script

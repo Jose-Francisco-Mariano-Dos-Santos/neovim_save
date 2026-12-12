@@ -1,5 +1,5 @@
 ------------------------------------------------------------------
--- GUIAS: páginas "como fazer" por objetivo (guias/*.md desta config),
+-- GUIAS: páginas "como fazer" por objetivo (docs/guias/*.md desta config),
 -- do zero ao resultado, com ideias de como mostrar o que foi feito.
 --
 --   :Guias [arquivo] · <leader>Ug · h na tela inicial   → abre numa aba
@@ -9,14 +9,14 @@
 -- vitrine + cola de atalhos. Estrutura de um guia: título → [← Índice] →
 -- "Você vai precisar / No fim você sabe" → atalhos → receitas → problemas
 -- comuns → ideias para mostrar → rodapé "← anterior · Índice · próximo →".
--- Guia novo: crie guias/NN-tema.md, ponha o link no 00-indice.md e ajuste o
+-- Guia novo: crie docs/guias/NN-tema.md, ponha o link no 00-indice.md e ajuste o
 -- rodapé do anterior (o teste confere links, âncoras, atalhos e índice).
 ------------------------------------------------------------------
 local M = {}
 
--- pasta guias/ desta config (este arquivo é lua/custom/interface/guias.lua)
+-- pasta docs/guias/ desta config (este arquivo é lua/custom/interface/guias.lua)
 local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
-M.dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here)))) .. "/guias"
+M.dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here)))) .. "/docs/guias"
 M.index = "00-indice.md"
 
 --- os guias, em ordem (nomes de arquivo)

@@ -5,7 +5,7 @@
 -- Uso: nvim -l tests/placas.lua
 local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))))
 vim.opt.rtp:prepend(root)
-local DC = require("custom.devcheck")
+local DC = require("custom.manutencao.devcheck")
 local IS_WIN = DC.os == "windows"
 local pass, fail = 0, 0
 local function ok(cond, name, detail)

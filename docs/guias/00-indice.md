@@ -6,7 +6,7 @@ completo do zero ao resultado com exemplos, os problemas comuns e ideias para
 transformar o resultado em algo que dá para **mostrar**.
 
 Dá para ler aqui no GitHub antes de instalar, ou dentro do Neovim com `:Guias`,
-`<leader>Ug` ou `h` na tela inicial. A vitrine e a cola de atalhos ficam no [README](../README.md).
+`<leader>Ug` ou `h` na tela inicial. A vitrine e a cola de atalhos ficam no [README](../../README.md).
 
 ## Como ler estes guias
 

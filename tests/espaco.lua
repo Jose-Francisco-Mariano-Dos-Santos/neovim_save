@@ -1,7 +1,7 @@
 -- :Espaco — tamanhos, tela e perguntas de remoção (nada é apagado de verdade aqui)
 local H = ...
 local ok, section, wait, tmp = H.ok, H.section, H.wait, H.tmp
-local E = require("custom.espaco")
+local E = require("custom.manutencao.espaco")
 
 section("Espaço: tamanhos")
 ok(

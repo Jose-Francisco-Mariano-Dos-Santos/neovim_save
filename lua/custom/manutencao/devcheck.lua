@@ -18,11 +18,11 @@
 --     avisado (lua/custom/base/os.lua põe essas pastas no PATH do Neovim).
 --
 -- Sistema novo (antes mesmo dos plugins existirem):
---     nvim -l ~/.config/nvim/lua/custom/devcheck.lua          interativo
---     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   só lista
---     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    instala tudo
---     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais   pergunta também os opcionais (○)
---     nvim -l ~/.config/nvim/lua/custom/devcheck.lua --so cfr,jadx   só estas (mesmo opcionais)
+--     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua          interativo
+--     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --list   só lista
+--     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --yes    instala tudo
+--     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --opcionais   pergunta também os opcionais (○)
+--     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --so cfr,jadx   só estas (mesmo opcionais)
 --   No fim, oferece restaurar os plugins nas versões do lazy-lock.json.
 --
 -- Dentro do Neovim:  :DevCheck
@@ -199,8 +199,8 @@ want() {
   }, "\n")
 end
 
--- pasta desta config (este arquivo é lua/custom/devcheck.lua)
-M.config_dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))))
+-- pasta desta config (este arquivo é lua/custom/manutencao/devcheck.lua)
+M.config_dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))))
 
 local scripts = {
   -- num ambiente próprio: não mexe no Python do sistema nem pede sudo
@@ -597,7 +597,7 @@ end
 
 --- GitHub por SSH: a porta 22 costuma ser bloqueada em redes de empresa,
 --- faculdade e alguns provedores. Só verifica; a correção (porta 443) fica
---- explicada em guias/15-instalacao-e-manutencao.md — nada é alterado sozinho.
+--- explicada em docs/guias/15-instalacao-e-manutencao.md — nada é alterado sozinho.
 local function github_ssh()
   local cfg = io.open(vim.fn.expand("~/.ssh/config"), "r")
   if cfg then
@@ -1892,7 +1892,7 @@ function M.install_script(tools)
 end
 
 --- como instalar um opcional que só tem instalador próprio (Linux)
-M.optional_hint = "opcional · no terminal: nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais"
+M.optional_hint = "opcional · no terminal: nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --opcionais"
 
 --- como instalar à mão (texto) quando não há pacote neste sistema
 function M.manual_for(tool)

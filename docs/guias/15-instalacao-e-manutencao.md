@@ -52,9 +52,9 @@ Com chave SSH no GitHub, use `git@github.com:josemariano12/neovim_save.git`.
 Antes de abrir o Neovim pela primeira vez (funciona sem nenhum plugin):
 
 ```bash
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua          # mostra o que falta e pergunta
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua --list   # só lista
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua --yes    # instala tudo sem perguntar
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua          # mostra o que falta e pergunta
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --list   # só lista
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --yes    # instala tudo sem perguntar
 ```
 
 ```powershell
@@ -121,8 +121,8 @@ instalada (✓/✗), para que serve e como instalar.
 faltando e ficam fora do `i`. Para instalar:
 
 ```bash
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua --opcionais   # pergunta grupo a grupo
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua --so cfr,jadx  # só essas
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --opcionais   # pergunta grupo a grupo
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --so cfr,jadx  # só essas
 ```
 
 **Tolerante a diferenças entre sistemas:**

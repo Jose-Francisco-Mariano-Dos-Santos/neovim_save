@@ -75,7 +75,7 @@ local screens = {
   {
     "Espaço",
     function()
-      require("custom.espaco").open()
+      require("custom.manutencao.espaco").open()
     end,
   },
   {

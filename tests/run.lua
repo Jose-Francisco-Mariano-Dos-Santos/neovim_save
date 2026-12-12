@@ -2,7 +2,7 @@
 -- Rodam no CI em Linux, macOS e Windows (.github/workflows/portabilidade.yml)
 -- usando o sistema de verdade de cada máquina (portas, shell, curl...).
 --
--- Um arquivo por área, na mesma divisão de lua/custom/ (veja ARQUITETURA.md).
+-- Um arquivo por área, na mesma divisão de lua/custom/ (veja docs/ARQUITETURA.md).
 -- Só uma área:  nvim --headless -u NONE -l tests/run.lua servidores
 -- caminho absoluto: uma área que falha no meio (e deixa outro :cd) não derruba as seguintes
 local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))

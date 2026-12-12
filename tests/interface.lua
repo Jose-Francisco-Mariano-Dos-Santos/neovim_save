@@ -62,7 +62,7 @@ ok(L.under_cursor() and vim.fn.expand("%:t") == "b.md" and vim.fn.line(".") == 3
 vim.cmd("%bwipeout!")
 
 ---------------------------------------------------------------
-section("Guias (guias/*.md): links, índice e atalhos citados")
+section("Guias (docs/guias/*.md): links, índice e atalhos citados")
 local G = require("custom.interface.guias")
 local names = G.list()
 ok(#names >= 10 and names[1] == G.index, "guias encontrados, o índice primeiro", table.concat(names, " "))

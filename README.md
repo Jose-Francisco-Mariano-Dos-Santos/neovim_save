@@ -7,7 +7,7 @@ Funciona igual em **Linux, macOS e Windows** (testado nos três a cada mudança)
 
 Tudo é **descoberto pela tela de atalhos**: aperte `Espaço`, espere, e o painel mostra
 o que existe. Para o caminho completo de cada tarefa, com exemplos, há os
-**[guias por objetivo](guias/00-indice.md)**, que também abrem dentro do Neovim
+**[guias por objetivo](docs/guias/00-indice.md)**, que também abrem dentro do Neovim
 (`:Guias`, `<leader>Ug` ou `h` na tela inicial).
 
 > **Tecla líder (`<leader>`) = Espaço.** `<leader>rr` = `Espaço`, `r`, `r`.
@@ -22,7 +22,7 @@ o que existe. Para o caminho completo de cada tarefa, com exemplos, há os
 - Argumentos e arquivo de entrada salvos por projeto; arquivo avulso de 15 linguagens com o mesmo atalho.
 - Debugger com breakpoints, refatoração (extrair função, print-debug) e mais de 60 templates.
 
-→ [Projetos: criar, rodar e testar](guias/02-projetos.md) · [Templates e snippets](guias/14-templates-e-snippets.md)
+→ [Projetos: criar, rodar e testar](docs/guias/02-projetos.md) · [Templates e snippets](docs/guias/14-templates-e-snippets.md)
 
 ### C e C++ de verdade — `<leader>r`, `<leader>m`
 - Sanitizers num atalho (acesso fora do vetor, vazamento, corrida entre threads).
@@ -30,28 +30,28 @@ o que existe. Para o caminho completo de cada tarefa, com exemplos, há os
 - CMake sem plugin: alvos, presets, kits, testes; criar a definição no `.cpp` a partir do header.
 - Templates de jogo (raylib), OpenGL e Vulkan.
 
-→ [C e C++](guias/03-cpp.md)
+→ [C e C++](docs/guias/03-cpp.md)
 
 ### Ver um programa por dentro — `<leader>B`
 - Proteções explicadas, strings, símbolos, desmontagem e descompilação (radare2, Ghidra, Java, Python, Android, WebAssembly).
 - gdb com GEF, strace, ltrace, valgrind; anexar a um processo; editor hexadecimal com backup.
 - No macOS e no Windows, um laboratório Linux em container faz o mesmo.
 
-→ [Analisar programas](guias/04-analisar-programas.md)
+→ [Analisar programas](docs/guias/04-analisar-programas.md)
 
 ### Web e APIs — `<leader>W`, `<leader>R`
 - Live Server próprio (sem npm): CSS troca sem recarregar; abre no celular da mesma rede.
 - **Gera um `.http` com todas as rotas do seu código** (Spring, Nest, Express, Laravel, Go) e envia com `Enter`.
 - Debug no Chrome/Firefox com breakpoints no editor; Emmet, cores e Tailwind.
 
-→ [Web e APIs](guias/05-web-e-apis.md)
+→ [Web e APIs](docs/guias/05-web-e-apis.md)
 
 ### Bancos de dados — `<leader>D`
 - Acha sozinho os bancos do projeto (`.env`, `compose.yaml`, `.sqlite`) e abre cada um numa tela tipo planilha.
 - Roda um `.sql` (ou a seleção) no banco com um atalho; Postgres, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis, Cassandra.
 - Abre o banco do servidor no seu PC por túnel SSH, sem expor porta.
 
-→ [Bancos de dados](guias/10-bancos-de-dados.md)
+→ [Bancos de dados](docs/guias/10-bancos-de-dados.md)
 
 ### Publicar e operar — `<leader>k`
 - **Link temporário** de uma app ou pasta do seu PC em 10 segundos, sem servidor e sem conta.
@@ -60,20 +60,20 @@ o que existe. Para o caminho completo de cada tarefa, com exemplos, há os
 - Painel de tudo que está no ar, monitor que avisa quando cai, e uma tela do que **este PC** está expondo, com prazo.
 - VPS grátis na Oracle Cloud criada pelo editor.
 
-→ [Publicar](guias/06-publicar.md) · [Gerenciar servidores e apps](guias/07-gerenciar.md)
+→ [Publicar](docs/guias/06-publicar.md) · [Gerenciar servidores e apps](docs/guias/07-gerenciar.md)
 
 ### Placas, Java, containers — `<leader>E`, `<leader>j`, `<leader>k`
 - ESP32, Arduino, Pico, STM32, Teensy pelo PlatformIO: criar, gravar e monitor serial num atalho.
 - Java/Spring com jdtls: gerar código, extrair método, rotas e beans do Spring, testar o método sob o cursor.
 - Dockerfiles e compose prontos e seguros, Kubernetes (k9s, kubectl.nvim), limpar disco com `:Espaco`.
 
-→ [Placas](guias/11-placas.md) · [Java e Spring](guias/12-java-spring.md) · [Docker e Kubernetes](guias/13-docker-e-kubernetes.md)
+→ [Placas](docs/guias/11-placas.md) · [Java e Spring](docs/guias/12-java-spring.md) · [Docker e Kubernetes](docs/guias/13-docker-e-kubernetes.md)
 
 ### IA e estudo — `<leader>a`
 - Claude Code no editor: explicar, corrigir os erros da linha, revisar, gerar testes e documentar, com diff para aceitar ou recusar.
 - `:Aprender <assunto>`: um curso completo com o Claude como professor, com plano, aulas, exercícios e progresso salvos em arquivos.
 
-→ [IA e estudo](guias/08-ia-e-estudo.md) · [Ideias de projetos para portfólio](guias/09-ideias-de-projetos.md)
+→ [IA e estudo](docs/guias/08-ia-e-estudo.md) · [Ideias de projetos para portfólio](docs/guias/09-ideias-de-projetos.md)
 
 ---
 
@@ -85,7 +85,7 @@ Precisa do **Neovim 0.11+** e do `git`.
 # Linux / macOS
 mv ~/.config/nvim ~/.config/nvim.bak 2>/dev/null
 git clone https://github.com/josemariano12/neovim_save.git ~/.config/nvim
-nvim -l ~/.config/nvim/lua/custom/devcheck.lua   # instala o que falta (compiladores, rg, fonte…)
+nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua   # instala o que falta (compiladores, rg, fonte…)
 nvim                                             # espere os plugins baixarem e reabra
 ```
 
@@ -99,19 +99,19 @@ nvim
 
 Escolha uma **Nerd Font** no terminal (o DevCheck instala a JetBrainsMono). Detalhes,
 o que muda em cada sistema e como levar seus dados para outra máquina:
-[Instalação e manutenção](guias/15-instalacao-e-manutencao.md).
+[Instalação e manutenção](docs/guias/15-instalacao-e-manutencao.md).
 
 ## Os guias
 
 | Começo | Construir | Pôr no ar | Mais |
 |---|---|---|---|
-| [Índice e trilhas](guias/00-indice.md) | [Projetos](guias/02-projetos.md) | [Publicar](guias/06-publicar.md) | [IA e estudo](guias/08-ia-e-estudo.md) |
-| [Instalação](guias/15-instalacao-e-manutencao.md) | [C e C++](guias/03-cpp.md) | [Gerenciar](guias/07-gerenciar.md) | [Ideias de projetos](guias/09-ideias-de-projetos.md) |
-| [Primeiros passos](guias/01-primeiros-passos.md) | [Web e APIs](guias/05-web-e-apis.md) | [Docker e Kubernetes](guias/13-docker-e-kubernetes.md) | [Personalizar e por dentro](guias/16-personalizar-e-por-dentro.md) |
-| [Quando algo dá errado](guias/17-quando-algo-da-errado.md) | [Bancos de dados](guias/10-bancos-de-dados.md) | [Independência de rede](guias/18-independencia-de-rede.md) | [Analisar programas](guias/04-analisar-programas.md) |
-| | [Java e Spring](guias/12-java-spring.md) · [Placas](guias/11-placas.md) | | [Templates e snippets](guias/14-templates-e-snippets.md) |
+| [Índice e trilhas](docs/guias/00-indice.md) | [Projetos](docs/guias/02-projetos.md) | [Publicar](docs/guias/06-publicar.md) | [IA e estudo](docs/guias/08-ia-e-estudo.md) |
+| [Instalação](docs/guias/15-instalacao-e-manutencao.md) | [C e C++](docs/guias/03-cpp.md) | [Gerenciar](docs/guias/07-gerenciar.md) | [Ideias de projetos](docs/guias/09-ideias-de-projetos.md) |
+| [Primeiros passos](docs/guias/01-primeiros-passos.md) | [Web e APIs](docs/guias/05-web-e-apis.md) | [Docker e Kubernetes](docs/guias/13-docker-e-kubernetes.md) | [Personalizar e por dentro](docs/guias/16-personalizar-e-por-dentro.md) |
+| [Quando algo dá errado](docs/guias/17-quando-algo-da-errado.md) | [Bancos de dados](docs/guias/10-bancos-de-dados.md) | [Independência de rede](docs/guias/18-independencia-de-rede.md) | [Analisar programas](docs/guias/04-analisar-programas.md) |
+| | [Java e Spring](docs/guias/12-java-spring.md) · [Placas](docs/guias/11-placas.md) | | [Templates e snippets](docs/guias/14-templates-e-snippets.md) |
 
-Onde fica cada coisa no código e as convenções: [ARQUITETURA.md](ARQUITETURA.md).
+Onde fica cada coisa no código e as convenções: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ---
 
@@ -176,7 +176,7 @@ Onde fica cada coisa no código e as convenções: [ARQUITETURA.md](ARQUITETURA.
 `:Template` `:TemplateApply` `:TemplateExport` · `:SnippetNew` `:Snippets` ·
 `:Aprender` · `:LiveServer` `:LiveServerOpen` · `:Requests` `:RequestsFromRoutes` ·
 `:Servers` · `:Kubectl` `:Kubectx` `:Kubens` — o que cada um faz está no
-[índice dos guias](guias/00-indice.md#os-comandos).
+[índice dos guias](docs/guias/00-indice.md#os-comandos).
 
 ---
 
@@ -187,4 +187,4 @@ nvim --headless -u NONE -l tests/run.lua    # tudo, em qualquer sistema, sem plu
 ```
 
 O CI roda no Ubuntu, macOS e Windows a cada mudança de código. O que é testado e os
-testes com Docker (VPS simulada, bancos, rede de escola, placas): [Testes e CI](guias/16-personalizar-e-por-dentro.md#testes-e-ci).
+testes com Docker (VPS simulada, bancos, rede de escola, placas): [Testes e CI](docs/guias/16-personalizar-e-por-dentro.md#testes-e-ci).

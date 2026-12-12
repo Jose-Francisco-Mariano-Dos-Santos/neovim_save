@@ -18,7 +18,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | `lua/plugins/` | **quais** plugins e **quais atalhos** (um arquivo por área); só descrevem |
 | `lua/custom/` | a **lógica** própria; cada módulo só é carregado quando você usa um atalho ou comando dele |
 | `templates/`, `snippets/` | conteúdo seu, editável à mão |
-| `guias/` | estes guias |
+| `docs/guias/` | estes guias |
 | `ts/`, `queries/` | consultas do tree-sitter (desempenho e refatoração em Go) |
 | `bin/` | scripts usados fora do Neovim (`esp`) |
 | `tests/` | testes automáticos |
@@ -27,8 +27,10 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 ~/.config/nvim
 ├── init.lua                     só chama lua/config/lazy.lua
 ├── lazyvim.json / lazy-lock.json  extras do LazyVim / versões exatas dos plugins
-├── ARQUITETURA.md               onde fica cada coisa + convenções
-├── guias/                       guias "como fazer" (:Guias, <leader>Ug)
+├── docs/
+│   ├── ARQUITETURA.md           onde fica cada coisa + convenções
+│   ├── guias/                   guias "como fazer" (:Guias, <leader>Ug)
+│   └── TESTES_PENDENTES.txt     o que ainda falta testar
 ├── lua/
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
 │   ├── plugins/                 ui, editor, disable, noice, refactor, ai, codigo, cmake, esp,
@@ -40,7 +42,8 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 │       ├── projetos/            templates, snippets, uteis
 │       ├── web/                 liveserver, browser, requests
 │       ├── reverso/             engenharia reversa (índice no init.lua)
-│       ├── devcheck.lua         dependências do sistema (script avulso)
+│       ├── manutencao/          devcheck (dependências do sistema, script avulso), espaco (disco)
+│       ├── rede/                VPN, Tor, hotspot, chisel, saída para a internet
 │       └── servidores/          painel, ssh, rede, monitor, túneis, este_pc/, seguranca/,
 │                                compartilhar/, publicar/
 ├── templates/<categoria>/       templates de arquivo e de projeto (.tree)
@@ -72,7 +75,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 
 ## Acrescentar uma ferramenta ao DevCheck
 
-Em `lua/custom/devcheck.lua`, na tabela `M.groups`, cada ferramenta é uma entrada:
+Em `lua/custom/manutencao/devcheck.lua`, na tabela `M.groups`, cada ferramenta é uma entrada:
 
 | Campo | Para quê |
 |---|---|
@@ -89,7 +92,7 @@ Um teste confere que nenhuma ferramenta obrigatória fica com "instale manualmen
 
 ## Escrever um guia novo
 
-1. Crie `guias/NN-tema.md` seguindo a estrutura: título → `[← Índice]` → bloco
+1. Crie `docs/guias/NN-tema.md` seguindo a estrutura: título → `[← Índice]` → bloco
    "Você vai precisar / No fim você sabe" → atalhos → receitas → problemas comuns →
    ideias para mostrar → rodapé de navegação.
 2. Ponha o link no `00-indice.md` e ajuste o rodapé do guia anterior.
