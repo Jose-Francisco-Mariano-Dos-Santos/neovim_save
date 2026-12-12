@@ -406,10 +406,32 @@ function Get-Asset($repo, $pattern) {
   if (-not $a) { throw "nenhum arquivo '$pattern' na última versão de $repo" }
   return $a.browser_download_url
 }
+# extrai um .zip sem o Expand-Archive: no Windows PowerShell 5.1 com o módulo Archive novo
+# (o do PowerShell 7) ele quebra com "Cannot find an overload for ExtractToDirectory".
+# Entrada por entrada, sobrescrevendo, e recusando caminhos que saiam da pasta (zip slip).
+function Expand-Zip($file, $dir) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $src = (Resolve-Path -LiteralPath $file).Path
+  if (-not [System.IO.Path]::IsPathRooted($dir)) { $dir = Join-Path (Get-Location).Path $dir }
+  $dst = [System.IO.Path]::GetFullPath($dir).TrimEnd('\', '/')
+  New-Item -ItemType Directory -Force -Path $dst | Out-Null
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($src)
+  try {
+    foreach ($e in $zip.Entries) {
+      $out = [System.IO.Path]::GetFullPath((Join-Path $dst $e.FullName))
+      if (-not $out.StartsWith($dst + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "entrada do zip fora da pasta de destino: $($e.FullName)"
+      }
+      if ($e.Name -eq '') { New-Item -ItemType Directory -Force -Path $out | Out-Null; continue }
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $out) | Out-Null
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $out, $true)
+    }
+  } finally { $zip.Dispose() }
+}
 function Expand-Fresh($file, $dir) {
   if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  if ($file -match '\.zip$') { Expand-Archive -Path $file -DestinationPath $dir -Force } else { tar -xzf $file -C $dir; if ($LASTEXITCODE) { throw 'tar falhou' } }
+  if ($file -match '\.zip$') { Expand-Zip $file $dir } else { tar -xzf $file -C $dir; if ($LASTEXITCODE) { throw 'tar falhou' } }
 }
 function Find-One($dir, $name) {
   $f = Get-ChildItem -Path $dir -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
@@ -521,7 +543,7 @@ New-Shim vi-mongo ('"' + (Find-One (Join-Path $T 'vi-mongo') 'vi-mongo.exe') + '
   sqlplus = [[$d = Join-Path $T 'oracle'; if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 foreach ($p in 'basiclite', 'sqlplus') {
   Get-File "https://download.oracle.com/otn_software/nt/instantclient/instantclient-$p-windows.zip" "$p.zip"
-  Expand-Archive -Path "$p.zip" -DestinationPath $d -Force
+  Expand-Zip "$p.zip" $d
 }
 New-Shim sqlplus ('"' + (Find-One $d 'sqlplus.exe') + '"')]],
   xxd = [[New-GitShim 'xxd']],
