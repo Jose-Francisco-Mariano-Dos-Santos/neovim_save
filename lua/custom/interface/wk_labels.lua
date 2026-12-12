@@ -1,7 +1,8 @@
 ------------------------------------------------------------------
--- Rótulos do which-key em português e curtos (até ~29 colunas, para
--- caber na coluna do painel sem cortar). Só muda o TEXTO exibido no
--- which-key: os atalhos e as descrições originais (usadas no picker
+-- Rótulos do painel de atalhos (lua/custom/interface/atalhos/) em português e
+-- curtos (até ~29 colunas, para caber na coluna sem cortar). O nome do arquivo
+-- vem de quando o painel era o which-key. Só muda o TEXTO exibido no
+-- painel: os atalhos e as descrições originais (usadas no picker
 -- de keymaps, :map...) continuam iguais.
 --
 -- Para voltar ao texto original de algum atalho: apague a linha dele.
@@ -281,7 +282,7 @@ local subject = {
 
 local verbs = { { "^Toggle ", "Alternar " }, { "^Enable ", "Ligar " }, { "^Disable ", "Desligar " } }
 
---- Função para `replace.desc` do which-key
+--- Tradução de um rótulo (usada por atalhos/grupos.lua, M.label)
 ---@param desc string
 ---@return string
 return function(desc)

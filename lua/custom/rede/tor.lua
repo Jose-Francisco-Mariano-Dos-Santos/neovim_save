@@ -21,13 +21,17 @@ local function unit_exists(user)
   if not O.has("systemctl") then
     return false
   end
-  vim.fn.system(user and "systemctl --user cat tor.service 2>/dev/null" or "systemctl cat tor.service 2>/dev/null")
-  return vim.v.shell_error == 0
+  local argv = user and { "systemctl", "--user", "cat", "tor.service" } or { "systemctl", "cat", "tor.service" }
+  local ok, proc = pcall(vim.system, argv, { text = true })
+  return ok and proc:wait(3000).code == 0
 end
 
 --- modos disponíveis NESTE PC (na ordem do menos para o mais invasivo)
 function M.modes()
   local m = {}
+  if O.is_win then
+    return m -- ver WINDOWS abaixo
+  end
   if unit_exists(true) then
     m[#m + 1] = { how = "user", label = "Usuário — systemctl --user (sem root)" }
   end
@@ -40,27 +44,47 @@ function M.modes()
   return m
 end
 
+-- M.modes() pergunta ao systemd (bloqueia alguns ms): a tela calcula uma vez por
+-- abertura, não a cada redesenho nem a cada tecla
+local cached_modes
+local function modes()
+  cached_modes = cached_modes or M.modes()
+  return cached_modes
+end
+
+-- ligar/desligar daqui usa systemd, sudo e pkill: Linux e macOS
+local WINDOWS = "No Windows o Tor vem com o Tor Browser: abra-o e use o proxy "
+  .. "socks5://127.0.0.1:9150 em <leader>kip (esta tela liga/desliga o Tor só no Linux e no macOS)."
+
 -- comandos por modo e ação. fg (primeiro plano) não tem "stop" via systemd:
 -- desligar é fechar o terminal ou matar o processo.
-local function command(how, action)
+--- "newnym" = identidade nova. O jeito certo é o sinal NEWNYM pela porta de
+--- controle; sem ela, reiniciar o Tor dá circuitos (e IP de saída) novos de
+--- verdade. SIGHUP (reload) só relê a configuração — NÃO troca de identidade.
+function M.command(how, action)
+  local act = action == "newnym" and "restart" or action
   if how == "user" then
-    return ("systemctl --user %s tor"):format(action), false
+    return ("systemctl --user %s tor"):format(act), false
   elseif how == "system" then
-    return ("sudo systemctl %s tor"):format(action), action ~= "reload" -- reload não precisa de janela elevada extra
-  else -- fg
+    return ("sudo systemctl %s tor"):format(act), true
+  else -- fg (primeiro plano): sem systemd
     if action == "start" then
       return "tor", false
     elseif action == "stop" then
       return "pkill -x tor || killall tor", false
-    else -- reload = identidade nova
-      return "pkill -HUP -x tor || killall -HUP tor", false
+    else -- newnym sem systemd: derruba o que está no ar e sobe de novo aqui
+      return "(pkill -x tor || killall tor); sleep 1; tor", false
     end
   end
 end
+local command = M.command
 
 --- escolhe o modo (só pergunta se houver mais de um) → cb(how)
 local function pick_mode(prompt, cb)
-  local m = M.modes()
+  if O.is_win then
+    return notify(WINDOWS, vim.log.levels.WARN)
+  end
+  local m = modes()
   if #m == 0 then
     return notify("O 'tor' não está instalado neste PC (instale o pacote tor).", vim.log.levels.WARN)
   end
@@ -103,6 +127,7 @@ local function tor_check(cb)
 end
 
 function M.open()
+  cached_modes = nil
   Lista.view({
     title = "Tor",
     fit = true,
@@ -118,14 +143,17 @@ function M.open()
         lines[#lines + 1] = "    " .. (up and ("● ligado · saindo por " .. (ip or "?")) or "○ desligado")
         hl[#hl + 1] = { #lines - 1, up and "DiagnosticOk" or "Comment" }
 
-        local modes = M.modes()
+        local list = modes()
         lines[#lines + 1] = ""
         title("  MODOS QUE DÁ PARA USAR AQUI")
-        if #modes == 0 then
-          lines[#lines + 1] = "    (nenhum — instale o pacote 'tor')"
+        if O.is_win then
+          lines[#lines + 1] = "    (no Windows: abra o Tor Browser; o SOCKS dele é 127.0.0.1:9150)"
+          hl[#hl + 1] = { #lines - 1, "DiagnosticWarn" }
+        elseif #list == 0 then
+          lines[#lines + 1] = "    (nenhum — instale o pacote 'tor': :DevCheck)"
           hl[#hl + 1] = { #lines - 1, "DiagnosticWarn" }
         end
-        for _, m in ipairs(modes) do
+        for _, m in ipairs(list) do
           lines[#lines + 1] = "    • " .. m.label
           hl[#hl + 1] = { #lines - 1, "Comment" }
         end
@@ -165,9 +193,9 @@ function M.open()
       },
       {
         "n",
-        function()
+        function(_, v)
           pick_mode("Identidade nova via", function(how)
-            do_action(how, "reload", "Tor: identidade nova (" .. how .. ")")
+            do_action(how, "newnym", "Tor: identidade nova — reinicia o Tor (" .. how .. ")", v.refresh)
           end)
         end,
         "identidade nova",

@@ -50,6 +50,8 @@ end
 function M.save(data)
   vim.fn.mkdir(vim.fs.dirname(M.config.file), "p")
   local f = assert(io.open(M.config.file, "w"))
+  -- IPs, usuários e caminhos de chave: não deixa outros usuários da máquina lerem
+  pcall(vim.uv.fs_chmod, M.config.file, tonumber("600", 8))
   -- uma entrada por linha: fácil de editar à mão
   local out = { "{" }
   local keys = { "servers", "checks", "tunnels", "deploys", "stacks", "hidden" }

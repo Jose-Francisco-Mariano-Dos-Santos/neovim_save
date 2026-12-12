@@ -1,6 +1,6 @@
 -- Placas pelo PlatformIO CLI (ESP32, ESP8266, Arduino, Pico, STM32…):
 -- lua/custom/codigo/esp.lua (+ script bin/esp).
--- Comando :Esp em custom/base/setup.lua. Grupo do which-key: plugins/ui.lua.
+-- Comando :Esp em custom/base/setup.lua. Grupo no painel de atalhos: custom/interface/atalhos/grupos.lua.
 local function esp(key, fn, desc)
   return {
     "<leader>E" .. key,
@@ -34,6 +34,8 @@ return {
       esp("X", "apagar", "Apagar a Flash"),
       esp("U", "atualizar", "Atualizar Plataforma/Bibliotecas"),
       esp("p", "portas", "Portas Seriais (placa não aparece?)"),
+      esp("d", "detectar", "Detectar ao Plugar (o que o sistema vê)"),
+      esp("v", "usb", "Dispositivos USB (o chip aparece?)"),
       esp("P", "placas", "Placas Suportadas"),
       esp("c", "clangd", "Gerar compile_commands.json (clangd)"),
     },

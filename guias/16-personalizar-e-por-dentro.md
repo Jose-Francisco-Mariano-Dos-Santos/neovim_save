@@ -56,9 +56,9 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | voltar o `vim-dadbod` | em `lua/plugins/banco.lua`, apagar os três `enabled = false` e o spec do blink.cmp |
 | fundo sólido no tema | `transparent = false` em `lua/plugins/ui.lua` |
 | outro tema | `<leader>uC` para experimentar; fixe em `lua/plugins/ui.lua` |
-| nome, ícone ou cor de um grupo de atalhos | tabela `groups` em `lua/plugins/ui.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow) |
+| nome, ícone ou cor de um grupo de atalhos | tabela `M.groups` em `lua/custom/interface/atalhos/grupos.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow) |
 | texto de um atalho no painel | `lua/custom/interface/wk_labels.lua` (até ~29 colunas para caber); apagar a linha volta ao original |
-| voltar o which-key padrão | apagar o bloco `folke/which-key.nvim` em `ui.lua` |
+| trocar o painel de atalhos pelo which-key (padrão do LazyVim) | apagar `lua/plugins/atalhos.lua` e o bloco do painel em `lua/config/autocmds.lua` |
 | voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `ui.lua` |
 | mudar uma seção da tela inicial | a função dela (`M.project`, `M.menu`, `M.recent`, `M.projects`, `M.machine`) em `lua/custom/interface/dashboard.lua`; a ordem é a lista `sections` em `ui.lua` |
 | tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |

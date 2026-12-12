@@ -139,26 +139,9 @@ end
 --- gateway e DNS: o comando muda em cada sistema
 local function net_tasks()
   local t = { public = { "curl", "-s", "--max-time", "4", "https://api.ipify.org" } }
-  if O.is_win then
-    t.route = {
-      "powershell.exe",
-      "-NoProfile",
-      "-Command",
-      'Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | ForEach-Object { "$($_.NextHop) via $($_.InterfaceAlias)" }',
-    }
-    t.dns = {
-      "powershell.exe",
-      "-NoProfile",
-      "-Command",
-      "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { \"$($_.InterfaceAlias): $($_.ServerAddresses -join ', ')\" }",
-    }
-  elseif O.is_mac then
-    t.route = { "sh", "-c", "route -n get default 2>/dev/null | awk '/gateway|interface/ {print $1, $2}'" }
-    t.dns = { "sh", "-c", "scutil --dns | awk '/nameserver/ {print $3}' | sort -u" }
-  else
-    t.route = { "sh", "-c", "ip route show default 2>/dev/null" }
-    t.dns = { "sh", "-c", "resolvectl dns 2>/dev/null || grep '^nameserver' /etc/resolv.conf" }
-  end
+  -- rota e DNS mudam por sistema: lua/custom/base/os.lua
+  t.route = O.default_route_cmd()
+  t.dns = O.dns_cmd()
   return t
 end
 

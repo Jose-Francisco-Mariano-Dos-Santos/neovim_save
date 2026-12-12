@@ -21,7 +21,7 @@ Nos guias ela aparece como `<leader>`:
 
 ## Descobrir atalhos sem decorar
 
-1. Aperte **Espaço** e espere meio segundo: aparece o painel (which-key) com os grupos.
+1. Aperte **Espaço** e espere meio segundo: aparece o painel de atalhos com os grupos.
 2. Aperte a letra do grupo (ex.: `k`) e espere de novo: aparecem as ações.
 3. Procurar por nome: `<leader>sk` lista **todos** os atalhos; digite parte do
    que quer fazer ("deploy", "porta", "assembly").

@@ -1,6 +1,6 @@
 -- CMake sem plugin: lua/custom/codigo/cmake.lua (substitui o cmake-tools.nvim,
 -- desativado em lua/plugins/disable.lua). O extra lang.cmake continua ativo
--- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt. Grupo do which-key: plugins/ui.lua.
+-- para o LSP (neocmakelsp) e o treesitter do CMakeLists.txt. Grupo no painel: custom/interface/atalhos/grupos.lua.
 -- focus_code: apertado dentro do terminal/quickfix, age no arquivo de código
 local function cmake(key, fn, desc)
   return {

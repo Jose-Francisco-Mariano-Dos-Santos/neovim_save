@@ -666,6 +666,68 @@ function M.portas()
   M.term({ "portas" }, vim.fn.getcwd())
 end
 
+---------------------------------------------------------------
+-- Placa não aparece? (só Linux): <leader>Ed detectar ao plugar · <leader>Ev USB
+---------------------------------------------------------------
+local function so_linux(o_que, bin, pacote)
+  if not O.is_linux then
+    notify(
+      o_que
+        .. " é só no Linux. No "
+        .. O.name
+        .. ", veja em "
+        .. (O.is_win and "Gerenciador de Dispositivos → Portas (COM e LPT)" or "Informações do Sistema → USB"),
+      vim.log.levels.WARN
+    )
+    return false
+  end
+  if vim.fn.executable(bin) == 0 then
+    notify("Falta o " .. bin .. ": sudo apt install " .. pacote, vim.log.levels.WARN)
+    return false
+  end
+  return true
+end
+
+--- terminal de baixo que some (e encerra o processo) ao ser fechado: nada fica rodando escondido
+local function term_temporario(cmd, title)
+  local win = Snacks.terminal.open(cmd, {
+    auto_close = false,
+    win = { position = "bottom", height = 0.35, title = title },
+  })
+  if win and win.buf then
+    vim.api.nvim_create_autocmd("BufHidden", {
+      buffer = win.buf,
+      once = true,
+      callback = function(a)
+        vim.schedule(function()
+          pcall(vim.api.nvim_buf_delete, a.buf, { force = true })
+        end)
+      end,
+    })
+  end
+end
+
+--- <leader>Ed: mostra ao vivo o que o sistema detecta ao plugar/desplugar (udevadm, sem sudo)
+function M.detectar()
+  if so_linux("Detectar ao plugar", "udevadm", "udev") then
+    term_temporario(
+      { "udevadm", "monitor", "--udev", "--subsystem-match=usb", "--subsystem-match=tty" },
+      " plugue a placa agora: aparece add …/ttyUSB0 ou ttyACM0 · q fecha "
+    )
+  end
+end
+
+--- <leader>Ev: dispositivos USB e portas seriais por nome (o chip da placa aparece?)
+function M.usb()
+  if so_linux("Lista de USB", "lsusb", "usbutils") then
+    term_temporario({
+      "sh",
+      "-c",
+      "lsusb; echo; ls -l /dev/serial/by-id 2>/dev/null || echo 'nenhuma porta serial em /dev/serial/by-id'",
+    }, " dispositivos USB · q fecha ")
+  end
+end
+
 --- :Esp placas [filtro]; sem filtro, as mais usadas
 function M.placas(filter)
   M.term(filter and { "placas", filter } or { "placas" }, vim.fn.getcwd())

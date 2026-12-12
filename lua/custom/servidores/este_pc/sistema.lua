@@ -31,6 +31,26 @@ function M.sshd_config_files()
   return files
 end
 
+--- "Port 2222" no texto de um sshd_config → 2222 (a 1ª ocorrência vale), ou nil
+function M.parse_sshd_port(text)
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local v = line:match("^%s*[Pp][Oo][Rr][Tt]%s+(%d+)")
+    if v then
+      return tonumber(v)
+    end
+  end
+end
+
+--- porta configurada no sshd deste PC, ou nil (não configurada = padrão 22)
+function M.sshd_config_port()
+  for _, file in ipairs(M.sshd_config_files()) do
+    local port = M.parse_sshd_port(read(file))
+    if port then
+      return port
+    end
+  end
+end
+
 --- SSH deste PC → cb({on, password}) (on = algo escutando na porta 22)
 function M.ssh_server_status(cb)
   O.listening_ports(function(list)

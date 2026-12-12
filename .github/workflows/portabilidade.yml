@@ -13,12 +13,18 @@ on:
 
 jobs:
   testes:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} · ${{ matrix.neovim }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        # stable = o que as pessoas usam; nightly = a próxima versão: avisa cedo
+        # quando uma função que a config usa muda ou sai do Neovim
+        neovim: [stable, nightly]
     runs-on: ${{ matrix.os }}
+    # o nightly pode quebrar por culpa do próprio Neovim: fica vermelho no job,
+    # mas não reprova o push
+    continue-on-error: ${{ matrix.neovim == 'nightly' }}
     steps:
       - uses: actions/checkout@v7 # Node 24 (a v4 usava o Node 20, em desuso)
 
@@ -28,14 +34,14 @@ jobs:
         if: runner.os != 'Windows'
         with:
           neovim: true
-          version: stable
+          version: ${{ matrix.neovim }}
 
       - name: Neovim (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'nvim.zip'
-          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/stable/nvim-win64.zip' -OutFile $zip
+          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/nvim-win64.zip' -OutFile $zip
           Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nvim')
           $bin = Join-Path $env:RUNNER_TEMP 'nvim\nvim-win64\bin'
           & (Join-Path $bin 'nvim.exe') --version
@@ -53,7 +59,7 @@ jobs:
 
       # Instaladores próprios de verdade (downloads pequenos; Ghidra e Vulkan SDK ficam de fora)
       - name: DevCheck instala de verdade (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.neovim == 'stable'
         shell: pwsh
         run: |
           nvim -l lua/custom/devcheck.lua --so cfr,jadx,redis-cli,xxd,file,wabt,lazysql,dblab,vi-mongo,iredis --yes --no-plugins
@@ -70,7 +76,7 @@ jobs:
           nvim -l lua/custom/devcheck.lua --list
 
       - name: DevCheck instala de verdade (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.neovim == 'stable'
         run: |
           nvim -l lua/custom/devcheck.lua --so esp,cqlsh,lazysql,dblab,vi-mongo,iredis --yes --no-plugins
           command -v esp && command -v cqlsh

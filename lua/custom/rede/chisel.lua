@@ -5,7 +5,7 @@
 --     no servidor:  chisel server --port 8080 --reverse
 --     neste PC:     chisel client https://vps:8080 R:80:localhost:3000
 -- Assim a porta 3000 deste PC aparece na porta 80 do servidor.
--- Instala o binário em ~/.local/bin se faltar (igual ao cloudflared).
+-- Instala o binário se faltar: ~/.local/bin no Linux, Homebrew no macOS.
 ------------------------------------------------------------------
 local M = {}
 local O = require("custom.base.os") -- Linux / macOS / Windows
@@ -47,28 +47,38 @@ function M.bin()
   end
 end
 
+--- script que instala o chisel neste sistema, ou nil. O texto do Linux mora no
+--- DevCheck (lua/custom/devcheck.lua, que roda também sem a config): fonte única.
 local function install_script()
   if O.is_mac then
     return "brew install chisel && chisel --version"
+  elseif O.is_win then
+    return nil
   end
-  return [[
-set -e
-case "$(uname -m)" in x86_64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) echo "arquitetura não suportada"; exit 1 ;; esac
-V=$(curl -fsSL https://api.github.com/repos/jpillora/chisel/releases/latest | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
-V=${V#v}
-mkdir -p ~/.local/bin
-curl -fL "https://github.com/jpillora/chisel/releases/download/v${V}/chisel_${V}_linux_${A}.gz" | gunzip > ~/.local/bin/chisel
-chmod +x ~/.local/bin/chisel
-~/.local/bin/chisel --version
-]]
+  for _, group in ipairs(require("custom.devcheck").groups) do
+    for _, tool in ipairs(group.tools) do
+      if tool.bin == "chisel" then
+        return tool.script
+      end
+    end
+  end
 end
+M._install_script = install_script -- para os testes
 
 function M.ensure(cb)
   if M.bin() then
     return cb()
   end
-  ui.ask_yes("O chisel não está instalado. Instalar agora (~/.local/bin)?", function()
-    Exec.confirm_run(nil, "Instalar chisel", install_script(), function(code)
+  local script = install_script()
+  if not script then
+    return notify(
+      "Aqui o chisel não é instalado sozinho: baixe o chisel_*_windows_amd64.gz em "
+        .. "github.com/jpillora/chisel/releases, extraia o chisel.exe para uma pasta do PATH e abra de novo.",
+      vim.log.levels.WARN
+    )
+  end
+  ui.ask_yes("O chisel não está instalado. Instalar agora?", function()
+    Exec.confirm_run(nil, "Instalar chisel", script, function(code)
       if code == 0 and M.bin() then
         cb()
       end
@@ -84,7 +94,7 @@ function M.server()
 end
 
 local function tunnel_key(server_url, remote_port, local_port)
-  return ("%s R:%d:localhost:%d"):format(server_url, remote_port, local_port)
+  return ("%s R:%d:127.0.0.1:%d"):format(server_url, remote_port, local_port)
 end
 
 --- fecha um reverse tunnel específico (usado pelo close de Compartilhar)
@@ -99,10 +109,12 @@ function M.stop(server_url, remote_port, local_port)
 end
 
 --- reverse tunnel: a `local_port` deste PC vira a `remote_port` do servidor chisel
-function M.client_reverse(server_url, remote_port, local_port, cb)
+--- on_stop(código): chamado se o túnel cair sozinho (M.stop, de propósito, não chama)
+function M.client_reverse(server_url, remote_port, local_port, cb, on_stop)
   local bin = M.bin()
-  local spec = ("R:%d:localhost:%d"):format(remote_port, local_port)
-  local key = server_url .. " " .. spec
+  -- 127.0.0.1 e não "localhost": este pode resolver para ::1 e a app escutar só em IPv4
+  local spec = ("R:%d:127.0.0.1:%d"):format(remote_port, local_port)
+  local key = tunnel_key(server_url, remote_port, local_port)
   if M.active[key] then
     return notify("Esse túnel já está ativo")
   end
@@ -113,6 +125,9 @@ function M.client_reverse(server_url, remote_port, local_port, cb)
       if M.active[key] then
         M.active[key] = nil
         notify(("Túnel chisel encerrado (código %d)"):format(res.code), vim.log.levels.WARN)
+        if on_stop then
+          on_stop(res.code)
+        end
       end
     end)
   )

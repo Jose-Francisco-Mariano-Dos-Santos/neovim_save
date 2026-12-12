@@ -10,16 +10,37 @@ local Lista = require("custom.base.lista")
 local Exec = require("custom.servidores.executar")
 local notify = ui.notifier("Hotspot")
 
+local NEED_NMCLI = O.is_linux and "Precisa do nmcli (NetworkManager): :DevCheck"
+  or ("No " .. O.name .. " o hotspot e o Wi-Fi são trocados nos ajustes do sistema (veja a tela).")
+
 --- rota padrão de agora ("por onde a internet sai") → cb("wlan0 via 192.168.0.1")
 local function default_route(cb)
-  vim.system(
-    O.shell("ip route show default 2>/dev/null | head -1"),
+  local ok = pcall(
+    vim.system,
+    O.default_route_cmd(), -- muda por sistema: lua/custom/base/os.lua
     { text = true },
     vim.schedule_wrap(function(res)
-      cb(vim.trim(res.stdout or ""))
+      -- no macOS vêm duas linhas (gateway / interface): mostra numa só
+      cb((vim.trim(res.stdout or ""):gsub("%s*\n%s*", " · ")))
     end)
   )
+  if not ok then
+    cb("")
+  end
 end
+
+-- fora do Linux não há nmcli: a tela mostra a rota e diz onde fazer no sistema
+local ELSEWHERE = O.is_mac
+    and {
+      "  No macOS isto é feito nos Ajustes do Sistema:",
+      "    • usar o celular: ícone do Wi-Fi na barra → rede do celular (ou cabo USB + 'Acesso Pessoal')",
+      "    • criar hotspot:  Ajustes do Sistema → Geral → Compartilhamento → Compartilhamento de Internet",
+    }
+  or {
+    "  No Windows isto é feito nas Configurações:",
+    "    • usar o celular: ícone de rede na barra → rede do celular (ou cabo USB + 'Ancoragem USB')",
+    "    • criar hotspot:  Configurações → Rede e Internet → Hotspot móvel",
+  }
 
 --- dispositivos do NetworkManager → cb({ {dev, type, state, conn} })
 local function nm_devices(cb)
@@ -60,7 +81,13 @@ function M.open()
           hl[#hl + 1] = { #lines - 1, route ~= "" and "DiagnosticOk" or "DiagnosticWarn" }
 
           lines[#lines + 1] = ""
-          if not devs then
+          if not O.is_linux then
+            vim.list_extend(lines, ELSEWHERE)
+            lines[#lines + 1] = ""
+            lines[#lines + 1] = "  Depois de trocar, confira a saída em <leader>kis."
+            hl[#hl + 1] = { #lines - 1, "Comment" }
+            return set(lines, items, hl)
+          elseif not devs then
             lines[#lines + 1] = "  O NetworkManager (nmcli) não está disponível — veja as dicas abaixo."
             hl[#hl + 1] = { #lines - 1, "DiagnosticWarn" }
           else
@@ -126,22 +153,23 @@ function M.open()
         "w",
         function(_, v)
           if not O.has("nmcli") then
-            return notify("Precisa do nmcli (NetworkManager)", vim.log.levels.WARN)
+            return notify(NEED_NMCLI, vim.log.levels.WARN)
           end
           ui.input("Nome da rede Wi-Fi (SSID do celular): ", "", function(ssid)
             if ssid == "" then
               return
             end
-            ui.input("Senha do Wi-Fi: ", "", function(pass)
-              Exec.confirm_run(
-                nil,
-                "Conectar a " .. ssid,
-                ("nmcli device wifi connect %s password %s"):format(vim.fn.shellescape(ssid), vim.fn.shellescape(pass)),
-                Exec.finished("Wi-Fi", function()
-                  v.refresh()
-                end)
-              )
-            end)
+            -- --ask: o nmcli pergunta a senha NO TERMINAL; assim ela não fica no
+            -- comando (prévia, histórico, `ps` de outros usuários da máquina)
+            Exec.confirm_run(
+              nil,
+              "Conectar a " .. ssid,
+              ("nmcli --ask device wifi connect %s"):format(vim.fn.shellescape(ssid)),
+              Exec.finished("Wi-Fi", function()
+                v.refresh()
+              end),
+              { "A senha é perguntada no terminal, não fica guardada no comando." }
+            )
           end)
         end,
         "conectar Wi-Fi",
@@ -150,7 +178,7 @@ function M.open()
         "h",
         function()
           if not O.has("nmcli") then
-            return notify("Precisa do nmcli (NetworkManager)", vim.log.levels.WARN)
+            return notify(NEED_NMCLI, vim.log.levels.WARN)
           end
           ui.input("SSID do hotspot a criar: ", "meu-pc", function(ssid)
             if ssid == "" then
@@ -167,7 +195,8 @@ function M.open()
                   vim.fn.shellescape(ssid),
                   vim.fn.shellescape(pass)
                 ),
-                Exec.finished("Hotspot")
+                Exec.finished("Hotspot"),
+                { "A senha aparece neste comando (preciso dela para criar o hotspot)." }
               )
             end)
           end)

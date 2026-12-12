@@ -84,59 +84,12 @@ function M.ssh_disable(after)
   end, nil, { admin = admin })
 end
 
---- SSH deste PC a partir de OUTRA rede: túnel tls do pinggy.io pela porta 443
---- (passa por redes que bloqueiam a 22 e isolam os aparelhos). Máx. 1 h.
+--- SSH deste PC a partir de OUTRA rede: um menu de caminhos ordenados por quanto
+--- bloqueio cada um atravessa (Tailscale, link 443, serviço oculto Tor, chisel).
+--- A lógica mora em este_pc/acesso_remoto.lua.
 --- ssh_info: resultado da varredura (recusa se o SSH aceitar senha)
 function M.remote_ssh(ssh_info)
-  local Pinggy = require("custom.servidores.compartilhar.pinggy")
-  if ssh_info and ssh_info.password then
-    return notify(
-      "O SSH deste PC ainda aceita SENHA: pela internet qualquer um poderia tentar adivinhar."
-        .. " Escolha antes “Endurecer (só chave, sem root)”.",
-      vim.log.levels.ERROR
-    )
-  end
-  if Registro.items["ssh-remoto"] then
-    return notify("O acesso de outra rede já está aberto: veja em <leader>kz", vim.log.levels.WARN)
-  end
-  vim.ui.select({ "Abrir por 1 hora", "Cancelar" }, {
-    prompt = "Abrir o SSH deste PC para outra rede (só com chave, link muda a cada vez, máx. 1 h)?",
-  }, function(c)
-    if c ~= "Abrir por 1 hora" then
-      return
-    end
-    notify("Criando o link temporário pela porta 443 (uns 5 a 10 segundos)...")
-    local proc
-    proc = Pinggy.tunnel(22, "tls", function(url, err)
-      if not url then
-        pcall(function()
-          proc:kill(15)
-        end)
-        return notify("Não consegui abrir: " .. tostring(err), vim.log.levels.ERROR)
-      end
-      local cmd = Pinggy.ssh_command(user(), (url:gsub("^tls://", "")))
-      Registro.register({
-        id = "ssh-remoto",
-        label = "SSH deste PC (outra rede)",
-        audience = "internet",
-        risk = "alto",
-        url = cmd,
-        ttl = Pinggy.MAX,
-        close = function()
-          pcall(function()
-            proc:kill(15)
-          end)
-        end,
-      })
-      vim.fn.setreg("+", cmd)
-      notify(
-        "SSH deste PC aberto para outra rede por 1 h. No OUTRO computador rode (copiado):\n\n"
-          .. cmd
-          .. "\n\n(precisa da chave autorizada e do openssl; no Windows use o Git Bash."
-          .. " Fechar antes: <leader>kz)"
-      )
-    end)
-  end)
+  require("custom.servidores.este_pc.acesso_remoto").open(ssh_info)
 end
 
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
@@ -193,10 +146,12 @@ function M.local_ssh()
       "(sem digitar a chave: um caractere trocado = acesso negado) e a",
       "impressão digital para conferir com `ssh-keygen -lf ~/.ssh/id_ed25519.pub`.",
       "",
-      "> **De outra rede** (ou numa rede que isola os aparelhos): depois de ligar,",
-      "> abra `<leader>kh` de novo → **Acesso de outra rede**. Cria um link temporário",
-      "> pela porta 443 (pinggy.io, máx. 1 h, só com chave) e copia o comando para o",
-      "> outro computador. Para algo fixo, prefira uma VPS (`<leader>kw`).",
+      "> **De outra rede, ou numa rede que bloqueia/isola** (faculdade, empresa,",
+      "> Wi-Fi público): depois de ligar, abra `<leader>kh` de novo → **Acesso de",
+      "> outra rede**. Lá há vários caminhos, ordenados por quanto bloqueio cada um",
+      "> fura — do **Tailscale** (passa em quase tudo) ao **serviço oculto Tor**",
+      "> (fura o mais pesado). A própria tela explica qual usar. Para algo que fique",
+      "> sempre no ar com domínio, prefira uma VPS (`<leader>kw`).",
     })
     M.ask_key(function(key)
       vim.ui.select(

@@ -4,6 +4,10 @@
 -- Wi-Fi público) mas deixam sair HTTPS. Usa só o ssh do sistema:
 --   ssh -p 443 -R0:<host>:<porta> a.pinggy.io        → https://….pinggy…
 --   ssh -p 443 -R0:<host>:<porta> tls@a.pinggy.io    → tls://…  (SSH deste PC)
+--   ssh -p 443 -R0:<host>:<porta> tcp@a.pinggy.io    → tcp://…:porta aleatória
+-- O tls@ só REPASSA o TLS: para SSH aponte-o para a ponte (este_pc/ponte_tls.lua),
+-- nunca direto para a 22 ("write:errno=104"). O tcp@ usa porta alta, que redes
+-- como a da faculdade bloqueiam na saída: por isso o SSH vai pelo tls@ (só 443).
 -- O plano grátis derruba o túnel em 60 min: o prazo nunca passa de M.MAX.
 ------------------------------------------------------------------
 local M = {}
@@ -16,9 +20,12 @@ local function known_hosts()
   return vim.fn.stdpath("state") .. "/pinggy_known_hosts"
 end
 
---- comando para o OUTRO computador entrar neste PC pelo endereço tls://host
---- (só porta 443: funciona até de outra rede que bloqueia a 22)
-function M.ssh_command(user, host)
+--- comando para o OUTRO computador entrar neste PC: tls://host (só 443, via
+--- ponte TLS) ou, com port, tcp://host:porta
+function M.ssh_command(user, host, port)
+  if port then
+    return ("ssh -p %s %s@%s"):format(port, user, host)
+  end
   return ('ssh -o ProxyCommand="openssl s_client -quiet -connect %s:443 -servername %s" %s@%s'):format(
     host,
     host,
@@ -28,7 +35,8 @@ function M.ssh_command(user, host)
 end
 
 --- abre o túnel para <host>:port (padrão 127.0.0.1)
---- mode "http" → cb("https://…"), mode "tls" → cb("tls://…"); ou cb(nil, erro)
+--- mode "http" → cb("https://…"), "tls" → cb("tls://…"), "tcp" → cb("tcp://…:porta");
+--- ou cb(nil, erro)
 --- explicado; retorna o processo
 function M.tunnel(port, mode, cb, host)
   local done = false
@@ -40,7 +48,9 @@ function M.tunnel(port, mode, cb, host)
       end)
     end
   end
-  local pattern = mode == "tls" and "tls://[%w%-%.]+" or "https://[%w%-%.]*pinggy[%w%-%.]*"
+  local pattern = mode == "tcp" and "tcp://[%w%-%.]+:%d+"
+    or mode == "tls" and "tls://[%w%-%.]+"
+    or "https://[%w%-%.]*pinggy[%w%-%.]*"
   local function on_data(_, data)
     -- tira as cores (ESC[…m) que o pinggy manda
     data = (data or ""):gsub("\27%[[%d;?]*%a", "")
@@ -54,7 +64,7 @@ function M.tunnel(port, mode, cb, host)
       return finish(nil, "a rede deste PC bloqueia também a porta 443 para o pinggy.io: use a internet do celular")
     end
   end
-  local target = (mode == "tls" and "tls@" or "") .. M.HOST
+  local target = (mode == "http" and "" or mode .. "@") .. M.HOST
   local ok, proc = pcall(vim.system, {
     "ssh",
     "-p",

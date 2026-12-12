@@ -1599,7 +1599,7 @@ M.groups = {
       {
         bin = "chisel",
         why = "túnel TCP sobre HTTP/S quando SSH é bloqueado (<leader>kic instala sozinho)",
-        -- igual ao instalador de <leader>kic (rede/chisel.lua): binário do GitHub
+        -- fonte única: o <leader>kic (rede/chisel.lua) roda este mesmo script
         script = 'set -e; case "$(uname -m)" in x86_64) A=amd64;; aarch64|arm64) A=arm64;; '
           .. '*) echo "arquitetura não suportada"; exit 1;; esac; '
           .. 'V=$(curl -fsSL https://api.github.com/repos/jpillora/chisel/releases/latest | grep -o \'"tag_name": *"[^"]*"\' | head -1 | cut -d\'"\' -f4); V=${V#v}; '

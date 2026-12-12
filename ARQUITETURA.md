@@ -14,7 +14,8 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Janela de lista com teclas (painel, segurança, portas, chaves…) | `lua/custom/base/lista.lua` |
 | Comandos `:Template`, `:Servers`, `:DevCheck`…; otimizações do tree-sitter | `lua/custom/base/setup.lua` |
 | Núcleos de CPU (clangd, CMake) | `lua/custom/base/cores.lua` |
-| Tela inicial / rótulos do which-key / contador de busca | `lua/custom/interface/{dashboard,wk_labels,searchcount}.lua` |
+| Tela inicial / contador de busca | `lua/custom/interface/{dashboard,searchcount}.lua` |
+| Painel de atalhos (o que abre no `<leader>`; substitui o which-key, desligado em `plugins/atalhos.lua` e ligado em `config/autocmds.lua`). `init.lua` é o motor: uma foto dos atalhos por abertura (`build_snapshot`, pelo `lhsraw`), `collect` por nível, `next_key` lê a tecla inteira (UTF-8 ou especial de 3 bytes). **Executar = devolver o `lhs` ao Neovim com remap** (`exec`), nunca chamar o callback à mão: é isso que mantém `expr`, contagem, seleção visual e os erros iguais a digitar o atalho. Grupo novo: uma linha em `grupos.lua` (`M.groups`); rótulo curto: `wk_labels.lua` | `lua/custom/interface/atalhos/{init,grupos}.lua` + `lua/custom/interface/wk_labels.lua` |
 | Tabelas markdown em comentários (extmarks: `conceal` + `virt_text` inline + `virt_lines` nas bordas; tree-sitter confirma que é comentário/string; `.md` fica com o render-markdown) / seguir links markdown (`<CR>`/`gf` nos .md, `gx` global que cai no gx original) | `lua/custom/interface/{tabelas,links}.lua`, ligados em `custom/base/setup.lua` |
 | Arquivos repetidos → hardlink: grupos de pacotes do Mason com o mesmo conteúdo (`M.mason_groups`; hoje eslint/css/json/html-lsp). O gancho é o evento `package:install:success` do `mason-registry`, registrado no `opts` de um spec do mason em `plugins/web.lua` (o `init` não mescla entre specs); roda em outro processo (`nvim -l repetidos.lua`) 3 s depois do último evento. Só junta mesmo caminho + tamanho + modo + conteúdo; troca atômica (link temporário + rename) | `lua/custom/base/repetidos.lua` |
 | Documentação. **README** = vitrine para o GitHub (o que faz, por área, com link para o guia; instalação rápida; cola de atalhos e comandos). **Guias** (`guias/NN-tema.md`; `:Guias`, `<leader>Ug`, `h` na tela inicial) = todo o detalhe, por objetivo; o manual que antes estava no README foi dividido entre eles. Estrutura de um guia: título → `[← Índice]` → "Você vai precisar / No fim você sabe" → atalhos → receitas → problemas comuns → ideias para mostrar → rodapé `← anterior · Índice · próximo →`. Guia novo: arquivo em `guias/` + link no `00-indice.md` + rodapé do anterior. O teste (`tests/interface.lua`) confere que todo link aponta para arquivo/seção existente, que todo guia está no índice e que todo atalho citado existe na cola do README ou no código: **mudou um atalho, atualize a cola e o guia** | `lua/custom/interface/guias.lua` + `guias/` |
@@ -26,11 +27,14 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | Implementar função no .cpp | `lua/custom/codigo/cpp.lua` |
 | Placas pelo PlatformIO: ESP32, ESP8266, Arduino, Pico, STM32, Teensy (`<leader>E`, `:Esp`). A lógica mora no script `bin/esp` (`~/.local/bin/esp` é um link para ele); o módulo só pergunta, abre o terminal (`M.term`) e passa `-e`/`--porta`. **Placa nova na lista: duas tabelas iguais**, `PLACAS` no script (dá a plataforma) e `M.boards` no Lua (a lista da tela); o teste confere que batem. Placa fora da lista: o script pergunta a plataforma ao `pio boards --json-output`. Por família (`bloco_env`, `arquivo_clangd`): decodificador de exceção e flags do `.clangd`. Placa (`esp_env`) e porta (`esp_port`) do projeto ficam no `projetos.json` do runner (`M.state`, `M.options`). No bash, `x="$(raiz_ou_erro)"` sempre em linha própria: dentro de `cd "$(...)"` o erro não para o script. Testes do script usam um `pio` falso no PATH e rodam no CI dos três sistemas. **Portabilidade do script**: bash 3.2 (macOS), nada de `sed -i` (use `trocar`), Python por `python_ou_erro` (`$PY`; saída sempre com `tr -d '\r'`, mensagens com acento ficam no bash). No Windows quem roda é o bash do Git: sempre monte o comando com `M.cmd(args)`, nunca `{ M.bin(), ... }`. Dependências no grupo "Placas" do `devcheck.lua` | `lua/custom/codigo/esp.lua` + `bin/esp` |
 | Pedidos prontos ao Claude (`<leader>a`) | `lua/custom/codigo/ai.lua` |
+| Docker deste PC (`<leader>kd*`): compose, build, imagens, prune | `lua/custom/codigo/docker.lua` |
 | Banco de dados (`<leader>D`; atalhos e o desligamento do dadbod em `lua/plugins/banco.lua`). `M.collect` junta as conexões (`.env` → `M.from_env`, `compose.yaml` → `M.from_compose` lido pela indentação, sem biblioteca de YAML, arquivos SQLite, `M.session`). **Tipo de banco novo: uma linha em `M.kinds`** (cliente, porta, `tui`) + o caso dele em `M.url`, `M.client` e, se tiver tela, `M.tui_cmd`. Senha nunca em arquivo: vai por variável (`PGPASSWORD`, `IREDIS_URL`, `NVIM_BANCO_URL` do vi-mongo); só o dblab e o sqlplus a recebem na linha de comando. Banco só do Docker: `M.container` acha o container pelos rótulos do Compose; cliente = `docker exec`, telas = `M.ponte` (socat em `127.0.0.1`, fechada no `VimLeavePre`). A stack do servidor entra por `M.from_stack` | `lua/custom/codigo/banco.lua` |
 | Curso do zero com o Claude como professor (`<leader>aL`, `:Aprender`): as regras do professor estão em `M.protocol` e viram o `CLAUDE.md` da pasta do assunto (`<Área de trabalho>/aprender/<assunto>/`); o estado do curso mora nos arquivos (PLANO/PROGRESSO), nunca na conversa. Retomar vai pela **pasta** (`M.find`), não pelo título; a aba do curso é marcada com `vim.t.aprender_dir` e reaproveitada (`M.tab_of`). A Área de trabalho vem do sistema (`xdg-user-dir`, PowerShell no Windows) e fica guardada em `M._desktop`. `.claude/regras-da-config.md` guarda as últimas regras que o curso recebeu ou recusou: é com ela que `M.rules_state` decide se pergunta antes de trocar o `CLAUDE.md` (o anterior vai para `CLAUDE.md.bak`). Abre o terminal pelo `claudecode.terminal.open` (cwd = pasta, embaixo) | `lua/custom/codigo/aprender.lua` |
 | Templates de arquivo/projeto (`<leader>T`) | `lua/custom/projetos/templates.lua` + `templates/` (`servidor/` = servidores prontos com compose; `ia/`, `dados/`, `simulacao/` = projetos Python com `Makefile` e `.venv` próprio, que o runner roda como projeto Make). Categoria nova que deva subir no seletor para um filetype: `M.ft_categories` |
 | Snippets próprios | `lua/custom/projetos/snippets.lua` + `snippets/` |
 | Úteis: comando, dependência, zip/tar, enviar (`<leader>U`) | `lua/custom/projetos/uteis.lua` |
+| Placa não aparece (`<leader>Ed` `udevadm monitor` sem sudo; `<leader>Ev` `lsusb` + `/dev/serial/by-id`; só Linux): `term_temporario` encerra o processo ao fechar a janela. Não são subcomandos do `bin/esp` (ficam fora de `M.subcommands`); o `esp portas` sem placa cita os dois | `lua/custom/codigo/esp.lua` |
+| Buscar e substituir no projeto (`<leader>sr`; a tela e a regex do Vim ficam em `lua/plugins/editor.lua`): pré-filtro com o `rg`. `M.literal_seed` devolve o trecho que TODA linha casada contém, ou `nil` (lê todos os arquivos) quando a regex tem alternativa, quantificador, classe `[...]` ou `\c`. Na dúvida é `nil`: pré-filtro errado esconde resultado | `lua/custom/projetos/busca.lua` |
 | Live Server (também na rede local) / debug no navegador / requisições `.http` | `lua/custom/web/{liveserver,browser,requests}.lua` |
 | Instalar dependências do sistema. `optional = true` numa ferramenta: aparece com ○, não conta como faltando e só instala com `--opcionais`. **Tolerância:** nomes com alternativas `a|b` (pkg/brew/winget); no Linux o script gerado confere cada nome antes (`want`, funções de `M.pm_shell` por gerenciador) e sugere os parecidos; lote → um por vez; cada instalador próprio é um passo isolado (`sh_step` no bash, `Step` no PowerShell) e o fim lista `FALHAS`. Instaladores próprios: `script` (Linux, `M.prelude`), `sh_mac` (`M.prelude_mac`, pasta bin do Homebrew), `ps` (`M.prelude_win`, `%LOCALAPPDATA%\nvim-tools` + atalhos `.cmd`; **no PowerShell `$b` = `$B`: laços usam `$n`**). Detecção: `M.where` procura também em `M.extra_dirs()` (igual a `os.extra_bin_dirs()`, que `setup.lua` acrescenta ao PATH do Neovim; um teste confere que as listas batem). `lab = true`: ferramenta só do Linux que no macOS/Windows vai para o laboratório (Docker). Teste "todo sistema instala sozinho" falha se uma ferramenta obrigatória ficar só com `manual` | `lua/custom/devcheck.lua` (script avulso: `nvim -l lua/custom/devcheck.lua`, `--so a,b`) |
 | Laboratório Linux do `<leader>B`: valgrind/strace/ltrace/gdb+GEF num container Debian (docker ou podman) quando a ferramenta não existe no sistema (`Lab.wanted`). Fonte C/C++ é compilado lá; ELF roda direto; Mach-O/PE → acha o fonte (`source_for`). Imagem `nvim-lab-linux:<sha do Dockerfile>` (mudar `M.dockerfile` reconstrói). `--ulimit nofile=1024` é obrigatório (o valgrind recusa o limite padrão do Docker); `SYS_PTRACE` + `seccomp=unconfined` para ptrace. Teste real com `NVIM_TESTE_LAB=1` (CI Linux) | `lua/custom/reverso/lab.lua` |
@@ -62,10 +66,34 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
 | ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,cloudflare}.lua` |
 | ↳ link reserva pela 443 (pinggy.io); também o SSH de outra rede do `<leader>kh` | `compartilhar/pinggy.lua` |
+| ↳ ponte TLS → sshd para esse SSH de outra rede (o `tls@` do pinggy só repassa o TLS). Python pelo `O.python()`; `on_stop` fecha o item da Segurança se a ponte cair | `este_pc/ponte_tls.{lua,py}` |
+| ↳ **Acesso de outra rede** (menu do `<leader>kh`): caminhos ordenados por quanto firewall atravessam — Tailscale → link 443 → serviço oculto Tor (`.onion`) → chisel; `M.methods` diz o que está pronto, `M.help_text` explica a escada | `este_pc/acesso_remoto.lua` |
+| ↳ serviço oculto Tor (`.onion`) para o SSH: sobe um Tor próprio (sem root) com `HiddenServiceDir` apontando para o sshd. Fura o bloqueio mais pesado (tudo vai por dentro do Tor; pontes obfs4 se o Tor for bloqueado) | `este_pc/acesso_onion.lua` |
 | **Levar o projeto para um servidor** (`<leader>kw`) | `publicar/init.lua` |
 | ↳ preparar servidor / containers / Oracle Cloud | `publicar/{preparar,stack,oracle}.lua` |
 | ↳ dados de stack/deploy | `publicar/comum.lua` |
 | ↳ bancos da stack (o que cada um põe no compose, variáveis das apps, banco próprio de cada app, endereço para o `<leader>D`) | `publicar/bancos.lua` |
+
+### Rede e saída para a internet: `lua/custom/rede/` (`<leader>ki*`, `:Rede`)
+
+| Assunto | Arquivo |
+|---|---|
+| Menu `:Rede` e índice (`M.sections`; túneis, compartilhar, rede local e firewall só apontam para `servidores/`) | `init.lua` |
+| Como este PC sai: IP, DNS, VPN/proxy/Tor, vazamento; texto da lualine (`M.status`, guardado por 1 s) | `saida.lua` |
+| Proxy do Neovim (variáveis de ambiente), SOCKS por `ssh -D`, proxychains | `proxy.lua` |
+| WireGuard, OpenVPN, Tailscale | `vpn.lua` |
+| Tor (systemd do usuário, do sistema ou em primeiro plano) | `tor.lua` |
+| Internet do celular e hotspot (nmcli) | `hotspot.lua` |
+| Chisel (túnel sobre HTTP/S); o instalador do Linux é o `script` da ferramenta no `devcheck.lua` | `chisel.lua` |
+| Cascata "publicar de qualquer rede" | `publicar_livre.lua` |
+
+Regras desta pasta:
+- **O que cada sistema suporta é o que o DevCheck declara** (`only` no grupo de rede do `devcheck.lua`): WireGuard/Tor/chisel em Linux e macOS, nmcli só no Linux, Tailscale nos três. Onde a ação não existe, a tela **diz onde fazer** no sistema (app do WireGuard, Tor Browser, Ajustes) em vez de mandar bash para o PowerShell.
+- Comando que muda por sistema (rota padrão, DNS) mora em `base/os.lua` (`default_route_cmd`, `dns_cmd`).
+- **VPN ligada = interface com nome de VPN E com IPv4** (`saida.vpn_from`): o macOS mantém `utun0..3` do sistema só com IPv6. Nomes comparados em minúsculas (no Windows é o nome da placa).
+- WireGuard: `/etc/wireguard` é só do root; a lista junta a pasta (se legível, senão `sudo -n`), as interfaces ativas e as conexões do NetworkManager (`vpn.merge_wg`). Sem conseguir listar, a tela liga pelo nome.
+- JSON de fora (`tailscale status --json`) traz `null` como `vim.NIL`: confira com `type(x) == "table"` antes de indexar.
+- Leitores de saída (`parse_*`, `is_vpn_name`, `merge_wg`) são funções puras, testadas com texto gravado em `tests/rede.lua`.
 
 ### Engenharia reversa: `lua/custom/reverso/` (`<leader>B`, `:Reverso`)
 
@@ -91,7 +119,7 @@ Regras desta pasta:
 | `<leader>r*` (runner), GoogleTest, clangd | `lua/plugins/codigo.lua` |
 | `<leader>m*` | `lua/plugins/cmake.lua` |
 | `<leader>B` (engenharia reversa; as ações são letras do painel) | `lua/plugins/reverso.lua` |
-| `<leader>E*` (placas: ESP32, Arduino…) | `lua/plugins/esp.lua` |
+| `<leader>E*` (placas: ESP32, Arduino…). `<leader>E` sozinho é só o grupo: o Explorer (cwd) do LazyVim foi desligado em `lua/plugins/editor.lua` (continua em `<leader>fE`) | `lua/plugins/esp.lua` |
 | `<leader>j*` (Java/Spring) | `lua/plugins/java.lua` |
 | `<leader>k*` (servidores) | `lua/plugins/servidores.lua` |
 | `<leader>kk/ka/kd/kc/kD/kK` (Kubernetes/Docker) | `lua/plugins/cloud.lua` |
@@ -112,11 +140,12 @@ Regras desta pasta:
 5. **Telas de lista** usam `base/lista.lua`, que corta linhas longas com "…" e mantém a mesma margem dos dois lados.
 6. **Nada é sobrescrito sem perguntar**: templates, compactar, descompactar, apps com o mesmo nome no mesmo servidor.
 7. **Mensagens de erro dizem o que fazer** (`:DevCheck`, qual menu, qual tecla), não só o erro técnico.
+8. **`has("ferramenta")` só depois do `extend_path()`**: `config/lazy.lua` chama o `extend_path()` no topo, antes de decidir quais extras importar; quem procurar um programa antes disso não enxerga `~/.local/bin`, Homebrew, `nvim-tools`.
 
 ## Testes
 
 ```bash
-nvim --headless -u NONE -l tests/run.lua              # tudo (também roda no CI: Linux, macOS, Windows)
+nvim --headless -u NONE -l tests/run.lua              # tudo (também roda no CI: Linux, macOS, Windows; stable e nightly)
 nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 bash tests/vps.sh                                     # remoto de verdade: container com sshd + Docker
 bash tests/vps.sh preparar                            # VPS zerada com systemd: "Preparar servidor" + SSH deste PC

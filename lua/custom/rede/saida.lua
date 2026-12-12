@@ -10,38 +10,63 @@ local O = require("custom.base.os") -- Linux / macOS / Windows
 local Lista = require("custom.base.lista")
 local notify = require("custom.base.ui").notifier("Rede")
 
--- nomes de interface que denunciam uma VPN (o número varia)
+-- nomes de interface que denunciam uma VPN, comparados em minúsculas: no Linux
+-- e no macOS são curtos (wg0, tun0, utun4); no Windows é o nome da placa
+-- ("Tailscale", "WireGuard Tunnel", "OpenVPN TAP-Windows6")
 local VPN_PATTERNS = {
-  "^wg%d*",
-  "^tun%d*",
-  "^tap%d*",
-  "^tailscale%d*",
-  "^utun%d*", -- macOS (WireGuard, OpenVPN)
-  "^ppp%d*",
+  "^wg[%d%-_]", -- wg0, wg-casa
+  "^wg$",
+  "^tun%d",
+  "^tap%d",
+  "^utun%d", -- macOS (WireGuard, OpenVPN, Tailscale)
+  "^ppp%d",
+  "^wt%d", -- warp / netbird
+  "^tailscale",
   "^nordlynx",
-  "^proton%d*",
+  "^proton",
   "^mullvad",
-  "^wt%d*", -- warp
+  "wireguard",
+  "openvpn",
 }
 
---- interfaces ativas com cara de VPN → { {name, ip} }
-function M.vpn_interfaces()
+--- o nome da interface tem cara de VPN?
+function M.is_vpn_name(name)
+  name = name:lower()
+  for _, p in ipairs(VPN_PATTERNS) do
+    if name:find(p) then
+      return true
+    end
+  end
+  return false
+end
+
+--- das interfaces do sistema (formato do uv.interface_addresses), as que são VPN
+--- ligada → { {name, ip} }. Só conta quem tem IPv4: o macOS mantém utun0..3 do
+--- próprio sistema sempre de pé, só com IPv6, e isso não é uma VPN sua.
+function M.vpn_from(ifaces)
   local out = {}
-  for name, addrs in pairs(uv.interface_addresses() or {}) do
-    for _, p in ipairs(VPN_PATTERNS) do
-      if name:match(p) then
-        local ip
-        for _, a in ipairs(addrs) do
-          if (a.family == "inet" or a.family == "ipv4") and not a.internal then
-            ip = a.ip
-          end
+  for name, addrs in pairs(ifaces or {}) do
+    if M.is_vpn_name(name) then
+      local ip
+      for _, a in ipairs(addrs) do
+        if (a.family == "inet" or a.family == "ipv4") and not a.internal then
+          ip = a.ip
         end
+      end
+      if ip then
         out[#out + 1] = { name = name, ip = ip }
-        break
       end
     end
   end
+  table.sort(out, function(a, b)
+    return a.name < b.name
+  end)
   return out
+end
+
+--- interfaces ativas com cara de VPN → { {name, ip} }
+function M.vpn_interfaces()
+  return M.vpn_from(uv.interface_addresses())
 end
 
 --- proxy ativo nas variáveis de ambiente do Neovim (o que proxy.lua liga)
@@ -99,9 +124,7 @@ local function tasks()
   -- há algo escutando em 9050? então Tor provavelmente está de pé
   t.tor = { "curl", "-s", "--max-time", "8", "--socks5-hostname", "127.0.0.1:9050", IPIFY }
   -- servidores DNS em uso (quem resolve os nomes — também "vaza" o que você acessa)
-  if not O.is_win then
-    t.dns = { "sh", "-c", "resolvectl dns 2>/dev/null || grep '^nameserver' /etc/resolv.conf 2>/dev/null" }
-  end
+  t.dns = O.dns_cmd()
   return t
 end
 
@@ -188,12 +211,7 @@ function M.open()
         for name, addrs in pairs(uv.interface_addresses() or {}) do
           for _, a in ipairs(addrs) do
             if (a.family == "inet" or a.family == "ipv4") and not a.internal then
-              local tag = a.ip == lan and "  ← rede local" or ""
-              for _, p in ipairs(VPN_PATTERNS) do
-                if name:match(p) then
-                  tag = "  ← VPN"
-                end
-              end
+              local tag = M.is_vpn_name(name) and "  ← VPN" or (a.ip == lan and "  ← rede local" or "")
               lines[#lines + 1] = ("    %-16s %-16s%s"):format(name, a.ip, tag)
             end
           end

@@ -232,6 +232,36 @@ function M.lan_ip()
   end
 end
 
+--- comando (lista) que mostra a rota padrão: por onde a internet sai
+function M.default_route_cmd()
+  if M.is_win then
+    return {
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      'Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | ForEach-Object { "$($_.NextHop) via $($_.InterfaceAlias)" }',
+    }
+  elseif M.is_mac then
+    return { "sh", "-c", "route -n get default 2>/dev/null | awk '/gateway|interface/ {print $1, $2}'" }
+  end
+  return { "sh", "-c", "ip route show default 2>/dev/null" }
+end
+
+--- comando (lista) que mostra os servidores DNS em uso
+function M.dns_cmd()
+  if M.is_win then
+    return {
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { \"$($_.InterfaceAlias): $($_.ServerAddresses -join ', ')\" }",
+    }
+  elseif M.is_mac then
+    return { "sh", "-c", "scutil --dns | awk '/nameserver/ {print $3}' | sort -u" }
+  end
+  return { "sh", "-c", "resolvectl dns 2>/dev/null || grep '^nameserver' /etc/resolv.conf 2>/dev/null" }
+end
+
 ---------------------------------------------------------------
 -- Portas abertas: {proto, port, addrs, exp, proc, pid}
 ---------------------------------------------------------------

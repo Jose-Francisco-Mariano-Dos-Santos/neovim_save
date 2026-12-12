@@ -1,8 +1,7 @@
 ------------------------------------------------------------------
 -- ATALHOS · GRUPOS: fonte única dos nomes/ícones/cores dos grupos de atalho
 -- e da tradução dos rótulos. Usado pelo painel próprio (init.lua). É o mesmo
--- conteúdo que antes vivia no which-key (lua/plugins/ui.lua), agora
--- independente para o nosso painel poder viver neste branch sem o which-key.
+-- conteúdo que antes vivia na configuração do which-key (lua/plugins/ui.lua).
 ------------------------------------------------------------------
 local M = {}
 

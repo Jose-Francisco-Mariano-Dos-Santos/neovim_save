@@ -145,6 +145,7 @@ Onde fica cada coisa no código e as convenções: [ARQUITETURA.md](ARQUITETURA.
 | `<leader>En` `Ei` `EN` `Eb` `Eu` `Em` `Eg` `Eq` | novo · importar `.ino` · renomear · compilar · gravar · monitor · gravar+monitor · fechar monitor |
 | `<leader>Ee` `Ea` `Eo` `El` `Ef` `Es` `Et` | placa do projeto · acrescentar placa · porta · bibliotecas · gravar `data/` · tamanho · testes |
 | `<leader>Ex` `EX` `EU` `Ep` `EP` `Ec` | limpar · apagar flash · atualizar · portas · placas · clangd |
+| `<leader>Ed` `Ev` | placa não aparece? o que o sistema detecta ao plugar · dispositivos USB (Linux) |
 | **Código** | |
 | `<leader>ci` `ch` `cH` `cT` `cI` `cX` `cM` | C++: implementar · .h/.cpp · split · tipos · info · AST · memória |
 | `<leader>cx` + `f F v i I s p e l c` | refatorar: extrair função/arquivo/variável · inline · lista · prints de debug · remover prints |

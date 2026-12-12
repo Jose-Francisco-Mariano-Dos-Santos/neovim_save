@@ -10,6 +10,15 @@ local function project_files()
   end, vim.fn.glob("**/*", false, true))
 end
 
+--- Arquivos que CONTÊM `seed` (rg -l, literal). nil = rg indisponível/sem trecho.
+local function files_with(seed)
+  if not seed or vim.fn.executable("rg") ~= 1 then
+    return nil
+  end
+  local out = vim.fn.systemlist({ "rg", "-l", "--fixed-strings", "--", seed })
+  return vim.v.shell_error <= 1 and out or nil -- 1 = "nada encontrado" (lista vazia)
+end
+
 --- Linhas que casam com a regex do Vim (a mesma que o :s usa depois;
 --- o rg usa outra sintaxe e \<palavra\>, \d... não batiam)
 ---@return table[]? itens da quickfix, ou nil se a regex for inválida
@@ -18,8 +27,11 @@ local function vim_grep(pattern)
   if not ok then
     return nil
   end
+  -- pré-filtro: só abre os arquivos que já têm o trecho literal da busca
+  -- (nil quando a regex não garante trecho nenhum: aí lê todos os arquivos)
+  local files = files_with(require("custom.projetos.busca").literal_seed(pattern)) or project_files()
   local items = {}
-  for _, file in ipairs(project_files()) do
+  for _, file in ipairs(files) do
     local stat = vim.uv.fs_stat(file)
     local f = stat and stat.size < 1024 * 1024 and io.open(file, "rb")
     if f then
@@ -77,6 +89,9 @@ return {
   {
     "folke/snacks.nvim",
     keys = {
+      -- <leader>E é o grupo das placas (lua/plugins/esp.lua): o Explorer (cwd) do LazyVim
+      -- ali fazia o Neovim esperar a próxima tecla. Continua em <leader>fE.
+      { "<leader>E", false },
       -- trouble -> snacks picker
       {
         "<leader>xx",

@@ -52,6 +52,8 @@ compilador da placa (pode levar alguns minutos).
 | `<leader>EX` | `apagar` | apagar **toda** a flash da placa (pergunta; "Não" vem primeiro) |
 | `<leader>EU` | `atualizar` | atualizar plataforma e bibliotecas do projeto |
 | `<leader>Ep` | `portas` | portas seriais e qual placa está em cada uma |
+| `<leader>Ed` | | (Linux) mostra ao vivo o que o sistema detecta ao plugar a placa: aparece `add …/ttyUSB0`? Fechar a janela encerra |
+| `<leader>Ev` | | (Linux) dispositivos USB (`lsusb`) e portas seriais por nome: o chip da placa (CP210x, CH340) aparece? |
 | `<leader>EP` | `placas [filtro]` | placas mais usadas; com filtro, todas do PlatformIO |
 | `<leader>Ec` | `clangd` | gerar o `compile_commands.json` para o autocompletar |
 
@@ -185,7 +187,7 @@ Não deixe a senha do Wi-Fi no repositório: ponha num `include/segredos.h` list
 
 | Sintoma | O que fazer |
 |---|---|
-| A placa não aparece | `<leader>Ep` primeiro. Cabo só de carga? Outra porta USB? No ESP32, alguns precisam do driver CP210x/CH340 (Windows/macOS) |
+| A placa não aparece | `<leader>Ep` primeiro. No Linux, `<leader>Ed` (plugue e veja se o sistema detecta) e `<leader>Ev` (o chip está no USB?). Cabo só de carga? Outra porta USB? No ESP32, alguns precisam do driver CP210x/CH340 (Windows/macOS) |
 | "Permission denied" na porta (Linux) | seu usuário fora do grupo `dialout`: o `:DevCheck` mostra e corrige; saia e entre na sessão de novo |
 | "port is busy" | o monitor ainda está aberto (`<leader>Eq`) ou outro programa usa a porta |
 | ESP32 não grava ("Failed to connect") | segure o botão **BOOT** quando aparecer "Connecting…" |

@@ -21,6 +21,9 @@ local function tc(s)
 end
 
 local ESC, CR, BS, BS2 = tc("<Esc>"), tc("<CR>"), tc("<BS>"), "\8"
+-- paginação (terminal baixo): <C-f>/<C-b>. Não uso <Tab> porque ele é o começo
+-- do grupo <leader><tab> (Abas) e daria conflito na raiz.
+local PGDN, PGUP = tc("<C-f>"), tc("<C-b>")
 local CTRLC, GV = tc("<C-c>"), tc("gv")
 
 local function leader()
@@ -63,14 +66,29 @@ local function build_snapshot(mode)
   for _, src in ipairs({ api.nvim_get_keymap(mode), api.nvim_buf_get_keymap(0, mode) }) do
     for _, m in ipairs(src) do
       if not (m.desc and m.desc:match("^Atalhos %(")) then
-        -- tc() (nvim_replace_termcodes) só é preciso quando o lhs tem termcode
-        -- (<Tab>, <C-…>); a grande maioria já é literal (" kip") → evita a chamada
+        -- lhsraw = o lhs já em bytes, como o Neovim guarda (é o que o getcharstr
+        -- devolve e o que o feedkeys espera); o tc() fica só de reserva
         local lhs = m.lhs
-        snap[#snap + 1] = { lhs = lhs:find("<", 1, true) and tc(lhs) or lhs, map = m }
+        snap[#snap + 1] = { lhs = m.lhsraw or (lhs:find("<", 1, true) and tc(lhs) or lhs), map = m }
       end
     end
   end
   return snap
+end
+
+--- a tecla que começa na posição `pos` de `lhs`, inteira: uma tecla especial
+--- (<F5>, <Up>: 3 bytes começando em \x80) ou um caractere UTF-8 (ç, é: 2 a 4 bytes)
+local function next_key(lhs, pos)
+  local b = lhs:byte(pos)
+  local n = 1
+  if b == 0x80 or (b >= 0xE0 and b < 0xF0) then
+    n = 3
+  elseif b >= 0xF0 then
+    n = 4
+  elseif b >= 0xC0 then
+    n = 2
+  end
+  return lhs:sub(pos, pos + n - 1)
 end
 
 --- itens no nível `prefix` (bytes), a partir do snapshot. Devolve lista ordenada
@@ -83,8 +101,8 @@ local function collect(prefix, snap)
     if lhs == prefix then
       exact = e.map
     elseif #lhs > plen and lhs:sub(1, plen) == prefix then
-      local nextk = lhs:sub(plen + 1, plen + 1) -- próxima tecla (1 byte)
-      if #lhs == plen + 1 then
+      local nextk = next_key(lhs, plen + 1) -- próxima tecla (inteira)
+      if #lhs == plen + #nextk then
         if not direct[nextk] then
           direct[nextk] =
             { kind = "action", key = nextk, desc = Grupos.label(e.map.desc or e.map.rhs or ""), map = e.map }
@@ -132,6 +150,8 @@ local function keylabel(b)
     return "␣"
   elseif b == "\t" then
     return "⇥"
+  elseif b:byte(1) == 0x80 or b:byte(1) < 0x20 then
+    return vim.fn.keytrans(b) -- <F5>, <Up>, <C-x>...
   end
   return b
 end
@@ -149,15 +169,28 @@ local function cell_width(it)
   return 2 + 1 + vim.fn.strdisplaywidth(keylabel(it.key)) + 3 + vim.fn.strdisplaywidth(it.desc)
 end
 
-local function render(items, exact, prefix)
-  local n = #items
+--- desenha os itens; pagina quando não cabem na altura do terminal.
+--- `page` é 0-base. Devolve o nº de páginas (o laço usa para o <Tab>).
+local function render(all_items, exact, prefix, page)
+  local n_all = #all_items
   local cellw = 20
-  for _, it in ipairs(items) do
+  for _, it in ipairs(all_items) do
     cellw = math.max(cellw, cell_width(it))
   end
   cellw = math.min(cellw + 2, 46)
   local avail = vim.o.columns - 6
-  local cols = math.max(1, math.min(n > 0 and n or 1, math.floor(avail / cellw)))
+  local cols = math.max(1, math.min(n_all > 0 and n_all or 1, math.floor(avail / cellw)))
+  -- altura útil: tira bordas (2), trilha e a possível linha de rodapé da paginação
+  local rows_fit = math.max(1, vim.o.lines - 7)
+  local per_page = cols * rows_fit
+  local npages = math.max(1, math.ceil(n_all / per_page))
+  page = math.max(0, math.min(page or 0, npages - 1))
+  -- fatia da página atual
+  local items = {}
+  for i = page * per_page + 1, math.min(n_all, (page + 1) * per_page) do
+    items[#items + 1] = all_items[i]
+  end
+  local n = #items
   local rows = math.max(1, math.ceil(n / cols))
 
   local lines, hls = {}, {}
@@ -200,6 +233,12 @@ local function render(items, exact, prefix)
   if n == 0 then
     lines = { exact and "  <CR> executa este atalho · <Esc> fecha" or "  (sem atalhos aqui)" }
   end
+  -- rodapé só quando há mais de uma página (terminal baixo com muitos atalhos)
+  if npages > 1 then
+    local footer = (" página %d/%d · <C-f>/<C-b> vira"):format(page + 1, npages)
+    lines[#lines + 1] = footer
+    hls[#hls + 1] = { #lines - 1, 0, #footer, "AtalhosSep" }
+  end
 
   -- trilha: nome do grupo atual (ou ␣ na raiz do <leader>)
   local g = groups()[prefix]
@@ -236,25 +275,33 @@ local function render(items, exact, prefix)
     vim.wo[state.win].winhl = "Normal:NormalFloat,FloatBorder:FloatBorder"
   end
   vim.cmd.redraw()
+  return npages
 end
 
 ---------------------------------------------------------------
 -- Execução
 ---------------------------------------------------------------
-local function exec(m, mode)
+--- Executa o atalho devolvendo o lhs dele ao Neovim (com remap), em vez de
+--- chamar o callback por conta própria. Assim quem resolve é o próprio Neovim,
+--- e tudo o que um atalho pode ter funciona igual a digitá-lo: `expr` (os
+--- operadores do <leader>cx), contagem (3<leader>…), seleção visual, atalho do
+--- buffer por cima do global, plugins que o lazy.nvim carrega pela tecla, e o
+--- erro de um atalho aparece na tela como qualquer outro.
+--- O lhs inteiro já está na fila, então o Neovim casa o atalho completo e não
+--- o nosso <leader> sozinho (que é só o prefixo dele).
+local function exec(m, mode, count)
   close()
   if not m then
     return
   end
   vim.schedule(function()
-    if mode == "x" then
-      api.nvim_feedkeys(GV, "n", false) -- devolve a seleção visual
+    -- o painel não sai do modo visual; só devolve a seleção se ela se perdeu
+    -- (um `gv` com a seleção ainda ativa trocaria pela seleção ANTERIOR)
+    if mode == "x" and not vim.fn.mode():match("^[vV\22]") then
+      api.nvim_feedkeys(GV, "n", false)
     end
-    if m.callback then
-      pcall(m.callback)
-    elseif m.rhs and m.rhs ~= "" then
-      api.nvim_feedkeys(tc(m.rhs), m.noremap == 1 and "n" or "m", false)
-    end
+    local lhs = m.lhsraw or tc(m.lhs)
+    api.nvim_feedkeys(((count or 0) > 0 and tostring(count) or "") .. lhs, "m", false)
   end)
 end
 
@@ -274,7 +321,9 @@ function M.open(opts)
     mode = "x"
   end
   local prefix = opts.prefix and norm(opts.prefix) or leader()
-  local root = #prefix
+  local stack = {} -- prefixos anteriores (o <BS> volta uma TECLA, que pode ter vários bytes)
+  local page = 0 -- página atual (terminal baixo: vários atalhos em páginas, <Tab>)
+  local count = vim.v.count -- 3<leader>…: a contagem segue para o atalho
   local pass = opts.passthrough
   -- snapshot único desta navegação + memo por nível (evita recoletar o mesmo
   -- prefixo no topo do laço e na checagem da próxima tecla)
@@ -297,7 +346,7 @@ function M.open(opts)
       end
       return
     end
-    render(items, exact, prefix)
+    local npages = render(items, exact, prefix, page)
     local ok, ch = pcall(vim.fn.getcharstr)
     if not ok then
       close()
@@ -306,13 +355,15 @@ function M.open(opts)
     if ch == ESC or ch == CTRLC then
       close()
       return
+    elseif (ch == PGDN or ch == PGUP) and npages and npages > 1 then
+      page = (page + (ch == PGDN and 1 or npages - 1)) % npages -- vira a página
     elseif ch == CR then
       if exact then
-        return exec(exact, mode)
+        return exec(exact, mode, count)
       end
     elseif ch == BS or ch == BS2 then
-      if #prefix > root then
-        prefix = prefix:sub(1, #prefix - 1)
+      if #stack > 0 then
+        prefix, page = table.remove(stack), 0
       else
         close()
         return
@@ -321,9 +372,10 @@ function M.open(opts)
       local np = prefix .. ch
       local nitems, nexact = at(np)
       if #nitems > 0 then
-        prefix = np -- ainda há para onde descer
+        stack[#stack + 1] = prefix
+        prefix, page = np, 0 -- ainda há para onde descer
       elseif nexact then
-        return exec(nexact, mode) -- casou um atalho exato
+        return exec(nexact, mode, count) -- casou um atalho exato
       elseif pass then
         -- tecla sem atalho nosso num prefixo nativo: devolve tudo ao Neovim
         -- (gg, gj, ]c, zf... continuam funcionando)

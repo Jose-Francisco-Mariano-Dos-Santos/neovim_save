@@ -411,6 +411,7 @@ cmd_portas() {
     echo "  - placa desconectada ou cabo USB que só carrega (troque o cabo)"
   fi
   [[ "$(uname)" == Linux ]] || return 0
+  [[ -n "$lista" ]] || echo "  - no Neovim: <leader>Ed mostra o que o sistema detecta ao plugar; <leader>Ev lista o USB"
   if ! id -nG | grep -qw dialout; then
     if getent group dialout | grep -qw "$USER"; then
       echo "  - você já está no grupo dialout, mas a sessão ainda não sabe:"

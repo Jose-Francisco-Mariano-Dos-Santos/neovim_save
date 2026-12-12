@@ -1,5 +1,5 @@
 -- Servidores e acesso remoto (lua/custom/servidores/): atalhos <leader>k*.
--- Rótulos curtos do which-key ficam em lua/custom/interface/wk_labels.lua.
+-- Rótulos curtos do painel de atalhos ficam em lua/custom/interface/wk_labels.lua.
 local function keys()
   local keys = {}
   local function servers(section, desc, key)

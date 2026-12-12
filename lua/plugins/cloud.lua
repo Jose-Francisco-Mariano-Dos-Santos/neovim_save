@@ -9,6 +9,31 @@ local has = function(bin)
   return vim.fn.executable(bin) == 1
 end
 
+--- roda o kubectl SEM travar o editor (cluster fora do ar demora a desistir) →
+--- cb(linhas, ok). Com tempo limite: avisa em vez de congelar.
+local function kubectl(args, cb)
+  local ok = pcall(
+    vim.system,
+    vim.list_extend({ "kubectl" }, args),
+    { text = true, timeout = 8000 },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        vim.notify(
+          res.code == 124 and "O cluster não respondeu (8 s). Está ligado e o contexto certo?"
+            or ("kubectl: " .. vim.trim((res.stderr or "") ~= "" and res.stderr or res.stdout or "falhou")),
+          vim.log.levels.WARN,
+          { title = "kubectl" }
+        )
+        return cb(nil, false)
+      end
+      cb(vim.split(vim.trim(res.stdout or ""), "\n", { trimempty = true }), true)
+    end)
+  )
+  if not ok then
+    cb(nil, false)
+  end
+end
+
 --- Atalhos de cloud, incluídos só quando a ferramenta existe no PATH
 local function cloud_keys()
   local keys = {}
@@ -29,51 +54,61 @@ local function cloud_keys()
     function()
       -- apaga recursos do cluster: confirma antes, mostrando o contexto atual
       local file = vim.fn.expand("%:t")
-      local ctx = vim.trim(vim.fn.system({ "kubectl", "config", "current-context" }))
-      if vim.fn.confirm(("kubectl delete -f %s\nno contexto '%s'?"):format(file, ctx), "&Sim\n&Não", 2) == 1 then
-        runner("kubectl delete -f")()
-      end
+      kubectl({ "config", "current-context" }, function(lines, ok)
+        local ctx = ok and lines[1] or "?"
+        if vim.fn.confirm(("kubectl delete -f %s\nno contexto '%s'?"):format(file, ctx), "&Sim\n&Não", 2) == 1 then
+          runner("kubectl delete -f")()
+        end
+      end)
     end,
     desc = "K8s: delete (arquivo)",
   })
   add("kubectl", {
     "<leader>kkx",
     function()
-      local ctxs = vim.fn.systemlist({ "kubectl", "config", "get-contexts", "-o", "name" })
-      vim.ui.select(ctxs, { prompt = "Contexto Kubernetes" }, function(ctx)
-        if ctx then
-          vim.notify(
-            vim.fn.system({ "kubectl", "config", "use-context", ctx }),
-            vim.log.levels.INFO,
-            { title = "kubectl" }
-          )
+      kubectl({ "config", "get-contexts", "-o", "name" }, function(ctxs, ok)
+        if not ok then
+          return
         end
+        vim.ui.select(ctxs, { prompt = "Contexto Kubernetes" }, function(ctx)
+          if ctx then
+            kubectl({ "config", "use-context", ctx }, function(_, done)
+              if done then
+                vim.notify("Contexto: " .. ctx, vim.log.levels.INFO, { title = "kubectl" })
+              end
+            end)
+          end
+        end)
       end)
     end,
     desc = "K8s: Trocar Contexto",
   })
-  -- Docker (<leader>kd*): gestão de containers deste PC, fora do Kubernetes.
   add("kubectl", {
     "<leader>kkn",
     function()
       -- trocar namespace (distinto do contexto): o :Kubens existe mas sem atalho;
       -- aqui funciona mesmo sem o kubectl.nvim
-      local nss = vim.fn.systemlist({ "kubectl", "get", "ns", "-o", "name" })
-      local items = vim.tbl_map(function(n)
-        return (n:gsub("^namespace/", ""))
-      end, nss)
-      vim.ui.select(items, { prompt = "Namespace Kubernetes" }, function(ns)
-        if ns then
-          vim.notify(
-            vim.fn.system({ "kubectl", "config", "set-context", "--current", "--namespace", ns }),
-            vim.log.levels.INFO,
-            { title = "kubectl" }
-          )
+      kubectl({ "get", "ns", "-o", "name" }, function(nss, ok)
+        if not ok then
+          return
         end
+        local items = vim.tbl_map(function(n)
+          return (n:gsub("^namespace/", ""))
+        end, nss)
+        vim.ui.select(items, { prompt = "Namespace Kubernetes" }, function(ns)
+          if ns then
+            kubectl({ "config", "set-context", "--current", "--namespace", ns }, function(_, done)
+              if done then
+                vim.notify("Namespace: " .. ns, vim.log.levels.INFO, { title = "kubectl" })
+              end
+            end)
+          end
+        end)
       end)
     end,
     desc = "K8s: Trocar Namespace",
   })
+  -- Docker (<leader>kd*): gestão de containers deste PC, fora do Kubernetes.
   add("lazydocker", { "<leader>kdl", term("lazydocker"), desc = "Docker: lazydocker (painel completo)" })
   add("docker", {
     "<leader>kdd",

@@ -126,13 +126,14 @@ if not O.is_win then
     'echo "$@" > "$(dirname "$0")/ssh_args"',
     "printf 'Your tunnel will expire in 60 minutes. Upgrade to Pinggy Pro https://dashboard.pinggy.io\\r\\n'",
     [[case "$*" in *tls@*) printf '\033[32mtls://abc-1-2.run.pinggy-free.link\033[0m\r\n' ;;]],
+    [[*tcp@*) printf '\033[32mtcp://abc-1-2.run.pinggy-free.link:41234\033[0m\r\n' ;;]],
     [[*) printf '\033[32mhttps://abc-1-2.free.pinggy.net\033[0m\r\n' ;; esac]],
     "sleep 5",
   }, fake .. "/ssh")
   vim.fn.setfperm(fake .. "/ssh", "rwxr-xr-x")
   vim.env.PATH = fake .. ":" .. old_path
   local got = {}
-  for _, mode in ipairs({ "http", "tls" }) do
+  for _, mode in ipairs({ "http", "tls", "tcp" }) do
     local p = Pinggy.tunnel(22, mode, function(u, e)
       got[mode] = u or e or false
     end)
@@ -145,15 +146,17 @@ if not O.is_win then
   ok(
     got.http == "https://abc-1-2.free.pinggy.net"
       and got.tls == "tls://abc-1-2.run.pinggy-free.link"
+      and got.tcp == "tcp://abc-1-2.run.pinggy-free.link:41234"
       and sargs:find("-p 443", 1, true)
-      and sargs:find("tls@a.pinggy.io", 1, true),
-    "link reserva (pinggy, porta 443): lê o endereço http e tls sem as cores",
+      and sargs:find("tcp@a.pinggy.io", 1, true),
+    "link reserva (pinggy, porta 443): lê o endereço http, tls e tcp sem as cores",
     vim.inspect(got) .. " · " .. sargs
   )
   ok(
     Pinggy.ssh_command("ze", "h.link")
-      == 'ssh -o ProxyCommand="openssl s_client -quiet -connect h.link:443 -servername h.link" ze@h.link',
-    "SSH de outra rede: comando para o outro computador passa só pela 443"
+        == 'ssh -o ProxyCommand="openssl s_client -quiet -connect h.link:443 -servername h.link" ze@h.link'
+      and Pinggy.ssh_command("ze", "h.link", "41234") == "ssh -p 41234 ze@h.link",
+    "SSH de outra rede: comando só pela 443 (tls) e com porta (tcp)"
   )
   -- Cloudflare bloqueada (cloudflared falso de cima) → cai no link reserva, prazo máx. 1 h
   local Share = require("custom.servidores.compartilhar")
@@ -274,7 +277,11 @@ else
     e = (it.id:find("^pasta:") and it.audience == "internet") and it or e
   end
   ok(
-    e and (e.url:match("^https://[%w%-]+%.trycloudflare%.com/%x+/$") or e.url:match("^https://[%w%-%.]*pinggy[%w%-%.]*/%x+/$")),
+    e
+      and (
+        e.url:match("^https://[%w%-]+%.trycloudflare%.com/%x+/$")
+        or e.url:match("^https://[%w%-%.]*pinggy[%w%-%.]*/%x+/$")
+      ),
     "link https://….trycloudflare.com/<código>/ criado (ou o reserva pinggy, se a rede bloquear a 7844)",
     r.all()
   )

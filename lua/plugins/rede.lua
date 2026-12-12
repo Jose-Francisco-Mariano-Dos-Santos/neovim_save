@@ -1,6 +1,6 @@
 -- Rede / independência de conexão (lua/custom/rede/): subgrupo <leader>ki*.
 -- Reúne proxy, VPN, Tor, hotspot, chisel, túneis, compartilhar e publicar de
--- qualquer rede. Rótulos curtos do which-key em custom/interface/wk_labels.lua.
+-- qualquer rede. Rótulos curtos do painel de atalhos em custom/interface/wk_labels.lua.
 -- (Layout funcional; o visual/ordem será refinado depois.)
 local function rede(section)
   return function()
