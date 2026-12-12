@@ -22,10 +22,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7 # Node 24 (a v4 usava o Node 20, em desuso)
 
+      # no Windows a action precisa de unzip, que não vem mais no runner:
+      # lá o Neovim é baixado e extraído pelo próprio PowerShell
       - uses: rhysd/action-setup-vim@v1
+        if: runner.os != 'Windows'
         with:
           neovim: true
           version: stable
+
+      - name: Neovim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nvim.zip'
+          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/stable/nvim-win64.zip' -OutFile $zip
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nvim')
+          $bin = Join-Path $env:RUNNER_TEMP 'nvim\nvim-win64\bin'
+          & (Join-Path $bin 'nvim.exe') --version
+          if ($LASTEXITCODE) { exit 1 }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Testes (tests/run.lua)
         # no Linux o runner tem Docker: constrói o laboratório Linux e roda strace/ltrace/valgrind nele
