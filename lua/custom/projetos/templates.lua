@@ -32,7 +32,7 @@
 --     ?bin:git                   verifica dependência (bin/npm/pip/cargo/apt/plugin)
 --   )
 ------------------------------------------------------------------
-local uteis = require("custom.projetos.uteis")
+local uteis = require("custom.projetos.executar_e_compactar")
 local trim = uteis.trim
 
 local M = {}
@@ -351,7 +351,7 @@ local function process_structure(input, base_path, opts)
   -- {{_senha_}}: senha aleatória forte, a MESMA no projeto inteiro (o .env da
   -- app e o do banco precisam bater); nova a cada projeto criado
   if input:find("{{_senha_}}", 1, true) then
-    local senha = require("custom.base.os").random_hex(16)
+    local senha = require("custom.base.sistema_operacional").random_hex(16)
     input = input:gsub("{{_senha_}}", senha)
   end
 

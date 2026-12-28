@@ -6,10 +6,10 @@
 
 ## `lua/custom/interface/atalhos/grupos.lua`
 
-ATALHOS · GRUPOS: fonte única dos nomes/ícones/cores dos grupos de atalho e da tradução dos rótulos. Usado pelo painel próprio (init.lua). É o mesmo conteúdo que antes vivia na configuração do which-key (lua/plugins/ui.lua).
+ATALHOS · GRUPOS: fonte única dos nomes/ícones/cores dos grupos de atalho e da tradução dos rótulos. Usado pelo painel próprio (init.lua). É o mesmo conteúdo que antes vivia na configuração do which-key (lua/plugins/aparencia.lua).
 
 - **Quem usa:** `lua/custom/interface/atalhos/init.lua`
-- **Depende de:** `lua/custom/interface/wk_labels.lua`
+- **Depende de:** `lua/custom/interface/atalhos/rotulos.lua`
 - **Testes que citam:** `tests/atalhos.lua`
 - **Funções públicas:**
   - `setup_highlights()`: define os grupos de destaque AtalhosXxx (chamado uma vez no setup)
@@ -28,39 +28,43 @@ ATALHOS · PAINEL PRÓPRIO (substitui o which-key para o menu do \<leader>). Em 
   - `_collect(prefix, mode)`: expostos para os testes (tests/atalhos.lua)
   - `setup(opts)`: Setup
 
-## `lua/custom/interface/dashboard.lua`
+## `lua/custom/interface/atalhos/rotulos.lua`
 
-Tela inicial (snacks.dashboard) em seções sem moldura: título + régua fina, uma linha em branco entre seções. painel 1: Projeto e Menu painel 2: Recentes, Projetos e Máquina Em janela estreita o snacks empilha o painel 2 embaixo do 1. Regras do desenho: o que se usa para agir (menu, recentes) tem í…
+Rótulos do painel de atalhos (lua/custom/interface/atalhos/) em português e curtos (até ~29 colunas, para caber na coluna sem cortar). O nome do arquivo vem de quando o painel era o which-key. Só muda o TEXTO exibido no painel: os atalhos e as descrições originais (usadas no picker de keymaps, :map…
 
-- **Quem usa:** `lua/plugins/ui.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/projetos/templates.lua`
+- **Quem usa:** `lua/custom/interface/atalhos/grupos.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** nenhum pelo nome
+
+## `lua/custom/interface/contador_de_busca.lua`
+
+Contador de busca [atual/total] numa etiqueta flutuante logo acima do resultado encontrado (em vez do canto da tela / fim da linha).
+
+- **Quem usa:** `lua/custom/base/inicializacao.lua`
+- **Depende de:** nenhum módulo da config
 - **Testes que citam:** nenhum pelo nome
 - **Funções públicas:**
-  - `project()`: Projeto: onde estou (pasta e tipo), ramo, último commit e situação do remoto
-  - `machine()`: Máquina: memória e disco (barra), rede, portas abertas à rede e Docker.
-  - `menu()`: Menu: uma linha por atalho (ícone, descrição e a tecla à direita)
-  - `recent()`: Recentes: teclas 1, 2, 3...
-  - `projects()`: Projetos: as teclas continuam a contagem de Recentes
-  - `startup()`: rodapé: "⚡ Neovim carregou 4/52 plugins em 140ms" (versão em PT do section "startup")
-  - `keys()`
+  - `close()`
+  - `show()`
+  - `setup()`
 
 ## `lua/custom/interface/guias.lua`
 
 GUIAS: páginas "como fazer" por objetivo (docs/guias/*.md desta config), do zero ao resultado, com ideias de como mostrar o que foi feito.
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/projetos.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/projetos.lua`
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/interface.lua`
 - **Funções públicas:**
   - `list()`: os guias, em ordem (nomes de arquivo)
   - `open(name)`: abre um guia (sem nome = o índice) numa aba nova
 
-## `lua/custom/interface/links.lua`
+## `lua/custom/interface/links_markdown.lua`
 
 Seguir links markdown com o cursor em cima: [texto](#secao) título deste arquivo [texto](outra.md#secao) outro arquivo (caminho relativo a este) [texto](main.cpp#L42) linha 42 (também main.cpp:42) [texto](exercicios/01-x/) pasta [texto](https://...) navegador Âncoras no padrão do GitHub: "## Por qu…
 
-- **Quem usa:** `lua/custom/base/setup.lua`
-- **Depende de:** `lua/custom/base/ui.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`
 - **Testes que citam:** `tests/interface.lua`
 - **Funções públicas:**
   - `at(line, col)`: Destino do link markdown que contém a coluna `col` (1-based), ou nil
@@ -71,23 +75,11 @@ Seguir links markdown com o cursor em cima: [texto](#secao) título deste arquiv
   - `under_cursor()`: Link sob o cursor; se houver, segue e devolve true
   - `setup()`
 
-## `lua/custom/interface/searchcount.lua`
-
-Contador de busca [atual/total] numa etiqueta flutuante logo acima do resultado encontrado (em vez do canto da tela / fim da linha).
-
-- **Quem usa:** `lua/custom/base/setup.lua`
-- **Depende de:** nenhum módulo da config
-- **Testes que citam:** nenhum pelo nome
-- **Funções públicas:**
-  - `close()`
-  - `show()`
-  - `setup()`
-
-## `lua/custom/interface/tabelas.lua`
+## `lua/custom/interface/tabelas_markdown.lua`
 
 Tabelas markdown dentro de comentários (e docstrings) de qualquer linguagem, desenhadas com bordas e colunas alinhadas:
 
-- **Quem usa:** `lua/custom/base/setup.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/interface.lua`
 - **Funções públicas:**
@@ -99,10 +91,18 @@ Tabelas markdown dentro de comentários (e docstrings) de qualquer linguagem, de
   - `update(buf)`
   - `setup()`
 
-## `lua/custom/interface/wk_labels.lua`
+## `lua/custom/interface/tela_inicial.lua`
 
-Rótulos do painel de atalhos (lua/custom/interface/atalhos/) em português e curtos (até ~29 colunas, para caber na coluna sem cortar). O nome do arquivo vem de quando o painel era o which-key. Só muda o TEXTO exibido no painel: os atalhos e as descrições originais (usadas no picker de keymaps, :map…
+Tela inicial (snacks.dashboard) em seções sem moldura: título + régua fina, uma linha em branco entre seções. painel 1: Projeto e Menu painel 2: Recentes, Projetos e Máquina Em janela estreita o snacks empilha o painel 2 embaixo do 1. Regras do desenho: o que se usa para agir (menu, recentes) tem í…
 
-- **Quem usa:** `lua/custom/interface/atalhos/grupos.lua`
-- **Depende de:** nenhum módulo da config
+- **Quem usa:** `lua/plugins/aparencia.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/projetos/templates.lua`
 - **Testes que citam:** nenhum pelo nome
+- **Funções públicas:**
+  - `project()`: Projeto: onde estou (pasta e tipo), ramo, último commit e situação do remoto
+  - `machine()`: Máquina: memória e disco (barra), rede, portas abertas à rede e Docker.
+  - `menu()`: Menu: uma linha por atalho (ícone, descrição e a tecla à direita)
+  - `recent()`: Recentes: teclas 1, 2, 3...
+  - `projects()`: Projetos: as teclas continuam a contagem de Recentes
+  - `startup()`: rodapé: "⚡ Neovim carregou 4/52 plugins em 140ms" (versão em PT do section "startup")
+  - `keys()`

@@ -1,5 +1,5 @@
 -- Servidores e acesso remoto (lua/custom/servidores/): atalhos <leader>k*.
--- Rótulos curtos do painel de atalhos ficam em lua/custom/interface/wk_labels.lua.
+-- Rótulos curtos do painel de atalhos ficam em lua/custom/interface/atalhos/rotulos.lua.
 local function keys()
   local keys = {}
   local function servers(section, desc, key)
@@ -14,7 +14,7 @@ local function keys()
   keys[#keys + 1] = {
     "<leader>ks",
     function()
-      require("custom.servidores.painel").open()
+      require("custom.servidores.painel_geral").open()
     end,
     desc = "Painel: servidores e apps",
   }
@@ -34,14 +34,16 @@ local function keys()
       desc = desc,
     }
   end
-  publish("custom.servidores.publicar.preparar", "prepare", "Servidor: Preparar novo", "<leader>kb")
+  publish("custom.servidores.publicar.preparar_servidor", "prepare", "Servidor: Preparar novo", "<leader>kb")
   publish("custom.servidores.publicar", "project", "Publicar: projeto atual", "<leader>kw")
-  publish("custom.servidores.publicar.stack", "stack_menu", "Servidor: Containers", "<leader>kx")
-  publish("custom.servidores.publicar.oracle", "oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
+  publish("custom.servidores.publicar.containers_do_servidor", "stack_menu", "Servidor: Containers", "<leader>kx")
+  publish("custom.servidores.publicar.oracle_cloud", "oci_create", "Servidor: Criar VPS Oracle", "<leader>kv")
   keys[#keys + 1] = {
     "<leader>ko",
     function()
-      require("custom.servidores.remotos").pick_server(require("custom.servidores.remotos").run_command)
+      require("custom.servidores.gerenciar_servidores").pick_server(
+        require("custom.servidores.gerenciar_servidores").run_command
+      )
     end,
     desc = "Servidor: Executar comando",
   }
@@ -62,7 +64,7 @@ local function keys()
   keys[#keys + 1] = {
     "<leader>kA",
     function()
-      require("custom.servidores.este_pc.chaves").open()
+      require("custom.servidores.este_pc.chaves_ssh").open()
     end,
     desc = "Este PC: Chaves autorizadas",
   }

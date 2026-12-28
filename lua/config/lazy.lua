@@ -16,9 +16,9 @@ vim.opt.rtp:prepend(lazypath)
 
 -- PATH completo ANTES de procurar as toolchains abaixo: ~/.local/bin, Homebrew
 -- (Neovim aberto por ícone no macOS), nvim-tools e WinGet (Windows)... Sem isto
--- os has() daqui rodavam antes do extend_path() de custom/base/setup.lua e os de
+-- os has() daqui rodavam antes do extend_path() de custom/base/inicializacao.lua e os de
 -- lua/plugins/*.lua depois: a mesma ferramenta ficava "meio ligada".
-require("custom.base.os").extend_path()
+require("custom.base.sistema_operacional").extend_path()
 
 --- true se algum dos executáveis existir no PATH
 local function has(...)

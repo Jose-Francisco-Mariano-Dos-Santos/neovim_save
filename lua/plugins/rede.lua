@@ -1,6 +1,6 @@
 -- Rede / independência de conexão (lua/custom/rede/): subgrupo <leader>ki*.
 -- Reúne proxy, VPN, Tor, hotspot, chisel, túneis, compartilhar e publicar de
--- qualquer rede. Rótulos curtos do painel de atalhos em custom/interface/wk_labels.lua.
+-- qualquer rede. Rótulos curtos do painel de atalhos em custom/interface/atalhos/rotulos.lua.
 -- (Layout funcional; o visual/ordem será refinado depois.)
 local function rede(section)
   return function()
@@ -25,7 +25,7 @@ return {
       { "<leader>kin", rede("local"), desc = "Rede: Rede local (IPs/DNS)" },
       { "<leader>kif", rede("firewall"), desc = "Rede: Firewall (ufw)" },
     },
-    -- O comando :Rede é registrado cedo em lua/custom/base/setup.lua (o lazy.nvim
+    -- O comando :Rede é registrado cedo em lua/custom/base/inicializacao.lua (o lazy.nvim
     -- não mescla `config`/`init`, então não sobrescrevemos o do snacks aqui).
   },
 }

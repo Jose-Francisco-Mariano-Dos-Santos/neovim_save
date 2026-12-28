@@ -1,7 +1,7 @@
--- Placas: ESP32, Arduino… (lua/custom/codigo/esp.lua + script bin/esp)
+-- Placas: ESP32, Arduino… (lua/custom/codigo/placas.lua + script bin/esp)
 local H = ...
 local ok, section, tmp, user, ESC = H.ok, H.section, H.tmp, H.user, H.ESC
-local E = require("custom.codigo.esp")
+local E = require("custom.codigo.placas")
 local cwd0 = vim.fn.getcwd() -- run.lua carrega as áreas por caminho relativo
 
 section("ESP32: nome do projeto")

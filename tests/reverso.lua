@@ -3,11 +3,11 @@
 -- ferramenta que falta neste sistema vira aviso com o :DevCheck, não erro.
 local H = ...
 local ok, section, wait, tmp, O, uv = H.ok, H.section, H.wait, H.tmp, H.O, vim.uv
-local Alvo = require("custom.reverso.alvo")
-local E = require("custom.reverso.estatico")
+local Alvo = require("custom.reverso.arquivo_analisado")
+local E = require("custom.reverso.analise_estatica")
 local D = require("custom.reverso.descompilar")
-local Hex = require("custom.reverso.hex")
-local P = require("custom.reverso.processo")
+local Hex = require("custom.reverso.editor_hex")
+local P = require("custom.reverso.programa_em_execucao")
 local Painel = require("custom.reverso")
 
 local dir = tmp .. "/reverso"
@@ -472,7 +472,7 @@ vim.notify = saved_notify
 
 ---------------------------------------------------------------
 section("Laboratório Linux (strace, ltrace, valgrind, gdb+GEF num container)")
-local Lab = require("custom.reverso.lab")
+local Lab = require("custom.reverso.laboratorio_linux")
 local inner = Lab.inner("strace", "vaza.c", { "it's ok" }, "s.log")
 ok(inner:find("^gcc %-std=c17 %-g %-O0") and inner:find("-no-pie", 1, true) and inner:find([['it'\''s ok']], 1, true), "fonte C: compila no perfil Análise e passa o argumento com aspas", inner)
 ok(Lab.inner("valgrind", "prog", {}, "v.log") == "valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --log-file='/log/v.log' './prog'", "ELF: roda direto, sem compilar", Lab.inner("valgrind", "prog", {}, "v.log"))

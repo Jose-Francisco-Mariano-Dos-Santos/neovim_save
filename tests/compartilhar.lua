@@ -81,7 +81,7 @@ if not O.is_win then
   local old_path = vim.env.PATH
   vim.env.PATH = fake .. ":" .. old_path
   local got_url
-  local proc = require("custom.servidores.compartilhar.cloudflare").quick_tunnel(4321, function(u)
+  local proc = require("custom.servidores.compartilhar.link_cloudflare").quick_tunnel(4321, function(u)
     got_url = u or false
   end, "localhost")
   wait(function()
@@ -106,7 +106,7 @@ if not O.is_win then
   }, fake .. "/cloudflared")
   vim.env.PATH = fake .. ":" .. old_path
   local blocked_url, blocked_err
-  proc = require("custom.servidores.compartilhar.cloudflare").quick_tunnel(4321, function(u, e)
+  proc = require("custom.servidores.compartilhar.link_cloudflare").quick_tunnel(4321, function(u, e)
     blocked_url, blocked_err = u or false, e
   end)
   wait(function()
@@ -120,7 +120,7 @@ if not O.is_win then
     tostring(blocked_url) .. " · " .. tostring(blocked_err)
   )
   -- ssh falso no papel do pinggy.io: endereço colorido (ESC[…m) na saída
-  local Pinggy = require("custom.servidores.compartilhar.pinggy")
+  local Pinggy = require("custom.servidores.compartilhar.link_pinggy")
   vim.fn.writefile({
     "#!/bin/sh",
     'echo "$@" > "$(dirname "$0")/ssh_args"',
@@ -160,7 +160,7 @@ if not O.is_win then
   )
   -- Cloudflare bloqueada (cloudflared falso de cima) → cai no link reserva, prazo máx. 1 h
   local Share = require("custom.servidores.compartilhar")
-  local Registro = require("custom.servidores.seguranca.registro")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
   local r = H.user({ base .. "/pub", "Internet", "Sem prazo" }, function(rr)
     H.with(Pasta, {
       forbidden = function()
@@ -193,7 +193,7 @@ section("Cenários: compartilhar (erros simples)")
 do
   local user, ESC = H.user, H.ESC
   local Share = require("custom.servidores.compartilhar")
-  local Registro = require("custom.servidores.seguranca.registro")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
   -- pasta que não existe → explica e pergunta de novo; home inteira → recusa e pergunta de novo
   local r = user({ tmp .. "/nao-existe", "~", ESC }, function()
     Share.folder()
@@ -233,7 +233,7 @@ do
   local free = probe:getsockname().port
   probe:close()
   r = user({ "Outra porta", "abc", tostring(free), "Não" }, function(rr)
-    H.with(require("custom.base.os"), {
+    H.with(require("custom.base.sistema_operacional"), {
       listening_ports = function(cb)
         cb({})
       end,
@@ -261,7 +261,7 @@ if vim.env.NVIM_TESTE_INTERNET ~= "1" or O.is_win then
 else
   ok(H.cloudflared(), "cloudflared disponível (baixado para a pasta do teste se faltar)")
   local Share = require("custom.servidores.compartilhar")
-  local Registro = require("custom.servidores.seguranca.registro")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
   local e
   local r = H.user({ base .. "/pub", "Internet", "15 minutos" }, function(rr)
     H.with(Pasta, {

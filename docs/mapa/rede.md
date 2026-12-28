@@ -8,8 +8,8 @@
 
 REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia SSH e até o cloudflared, o chisel costuma passar porque parece tráfego web comum. Precisa de um SERVIDOR chisel seu (numa VPS pública): no servidor: chisel server --port 8080 --reverse neste PC: chisel client https://vps:8080…
 
-- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_livre.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/servidores/executar.lua`
+- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/este_pc.lua`, `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `bin()`
@@ -19,12 +19,27 @@ REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia SSH 
   - `client_reverse(server_url, remote_port, local_port, cb, on_stop)`: reverse tunnel: a `local_port` deste PC vira a `remote_port` do servidor chisel
   - `open()`
 
+## `lua/custom/rede/conexao_atual.lua`
+
+REDE · SAÍDA: como ESTA máquina chega na internet agora — IP público, país, DNS, se há VPN/proxy/Tor ativos e um teste simples de vazamento (o IP visto direto é diferente do IP visto pelo proxy/VPN?). Só leitura: nada aqui muda a rede; quem muda é proxy.lua/vpn.lua/tor.lua.
+
+- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/vpn.lua`, `lua/plugins/web.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`
+- **Testes que citam:** `tests/rede.lua`, `tests/telas.lua`
+- **Funções públicas:**
+  - `is_vpn_name(name)`: o nome da interface tem cara de VPN?
+  - `vpn_from(ifaces)`: das interfaces do sistema (formato do uv.interface_addresses), as que são VPN
+  - `vpn_interfaces()`: interfaces ativas com cara de VPN → { {name, ip} }
+  - `env_proxy()`: proxy ativo nas variáveis de ambiente do Neovim (o que proxy.lua liga)
+  - `open()`
+  - `status()`
+
 ## `lua/custom/rede/hotspot.lua`
 
 REDE · HOTSPOT / INTERNET DO CELULAR: quando a rede local bloqueia tudo, a saída mais simples é usar a internet do celular (cabo USB ou Wi-Fi do celular) ou criar um hotspot deste PC. Usa o NetworkManager (nmcli).
 
-- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_livre.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/servidores/executar.lua`
+- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/telas.lua`
 - **Funções públicas:**
   - `open()`
@@ -33,8 +48,8 @@ REDE · HOTSPOT / INTERNET DO CELULAR: quando a rede local bloqueia tudo, a saí
 
 REDE · INDEPENDÊNCIA DE CONEXÃO — reúne tudo que trata da SAÍDA desta máquina para a internet: proxy, VPN, Tor, hotspot, chisel, túneis, compartilhar e publicar de qualquer rede. Atalhos em \<leader>ki*.
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/rede.lua`
-- **Depende de:** `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_livre.lua`, `lua/custom/rede/saida.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/rede.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/tuneis.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/rede.lua`
+- **Depende de:** `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/portas_e_rede_local.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/tuneis_ssh.lua`
 - **Testes que citam:** `tests/rede.lua`
 - **Funções públicas:**
   - `open(section)`
@@ -44,7 +59,7 @@ REDE · INDEPENDÊNCIA DE CONEXÃO — reúne tudo que trata da SAÍDA desta má
 REDE · PROXY (pelo terminal): liga um proxy para TUDO que o Neovim dispara (vim.system, :terminal, jobs) escrevendo as variáveis de ambiente http_proxy/https_proxy/all_proxy/no_proxy. Os perfis ficam salvos em stdpath("state")/rede_proxy.json.
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/tor.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/servidores/executar.lua`, `lua/custom/servidores/ssh.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/ssh.lua`
 - **Testes que citam:** `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `load()`
@@ -56,37 +71,22 @@ REDE · PROXY (pelo terminal): liga um proxy para TUDO que o Neovim dispara (vim
   - `proxychains_terminal(url)`: proxychains: embrulha um comando para programas que ignoram as variáveis
   - `open()`
 
-## `lua/custom/rede/publicar_livre.lua`
+## `lua/custom/rede/publicar_de_qualquer_rede.lua`
 
 REDE · PUBLICAR DE QUALQUER REDE: um só lugar para pôr uma app/pasta deste PC na internet, tentando os caminhos do mais simples ao que fura mais bloqueio. A ordem (cascata): 1. cloudflared (link grátis, sem conta) → \<leader>kie 2. pinggy (443) (quando a Cloudflare é bloqueada) → automático no passo…
 
 - **Quem usa:** `lua/custom/rede/init.lua`
-- **Depende de:** `lua/custom/base/ui.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/executar.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/telas.lua`
 - **Funções públicas:**
   - `open()`
-
-## `lua/custom/rede/saida.lua`
-
-REDE · SAÍDA: como ESTA máquina chega na internet agora — IP público, país, DNS, se há VPN/proxy/Tor ativos e um teste simples de vazamento (o IP visto direto é diferente do IP visto pelo proxy/VPN?). Só leitura: nada aqui muda a rede; quem muda é proxy.lua/vpn.lua/tor.lua.
-
-- **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/vpn.lua`, `lua/plugins/web.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/servidores/executar.lua`
-- **Testes que citam:** `tests/rede.lua`, `tests/telas.lua`
-- **Funções públicas:**
-  - `is_vpn_name(name)`: o nome da interface tem cara de VPN?
-  - `vpn_from(ifaces)`: das interfaces do sistema (formato do uv.interface_addresses), as que são VPN
-  - `vpn_interfaces()`: interfaces ativas com cara de VPN → { {name, ip} }
-  - `env_proxy()`: proxy ativo nas variáveis de ambiente do Neovim (o que proxy.lua liga)
-  - `open()`
-  - `status()`
 
 ## `lua/custom/rede/tor.lua`
 
 REDE · TOR: ligar/desligar o Tor (SOCKS em 127.0.0.1:9050), usá-lo como proxy do Neovim, pedir uma identidade nova e embrulhar comandos com torsocks. Funciona de três jeitos, conforme o que este PC permite: • usuário → systemctl --user (não precisa de root; se houver a unit) • sistema → sudo system…
 
 - **Quem usa:** `lua/custom/rede/init.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/servidores/executar.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/mapa.lua`, `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `modes()`: modos disponíveis NESTE PC (na ordem do menos para o mais invasivo)
@@ -98,7 +98,7 @@ REDE · TOR: ligar/desligar o Tor (SOCKS em 127.0.0.1:9050), usá-lo como proxy 
 REDE · VPN: subir/derrubar WireGuard (wg-quick), OpenVPN e Tailscale. Só mostra o que existe neste PC. Subir/derrubar roda num terminal (wg-quick e openvpn precisam de administrador; o Neovim mostra o comando antes).
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/rede/saida.lua`, `lua/custom/servidores/executar.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `wg_dirs()`: WireGuard: de onde vêm as configs

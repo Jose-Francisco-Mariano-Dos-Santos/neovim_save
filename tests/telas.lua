@@ -21,7 +21,7 @@ local screens = {
   {
     "Servers painel",
     function()
-      require("custom.servidores.painel").open()
+      require("custom.servidores.painel_geral").open()
     end,
   },
   {
@@ -69,13 +69,13 @@ local screens = {
   {
     "Chaves",
     function()
-      require("custom.servidores.este_pc.chaves").open()
+      require("custom.servidores.este_pc.chaves_ssh").open()
     end,
   },
   {
     "Espaço",
     function()
-      require("custom.manutencao.espaco").open()
+      require("custom.manutencao.espaco_em_disco").open()
     end,
   },
   {
@@ -87,7 +87,7 @@ local screens = {
   {
     "Rede saída",
     function()
-      require("custom.rede.saida").open()
+      require("custom.rede.conexao_atual").open()
     end,
   },
   {
@@ -123,7 +123,7 @@ local screens = {
   {
     "Rede publicar",
     function()
-      require("custom.rede.publicar_livre").open()
+      require("custom.rede.publicar_de_qualquer_rede").open()
     end,
   },
   {

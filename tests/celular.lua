@@ -26,7 +26,7 @@ vim.fn.writefile({ "ola celular" }, base .. "/pub/a.txt")
 vim.fn.writefile({ "SEGREDO" }, base .. "/pub/.env")
 vim.fn.writefile({ "FORA" }, base .. "/fora.txt")
 local Share = require("custom.servidores.compartilhar")
-local Registro = require("custom.servidores.seguranca.registro")
+local Registro = require("custom.servidores.seguranca.acessos_abertos")
 
 local function shared(audience)
   for _, it in pairs(Registro.items) do
@@ -153,7 +153,7 @@ end
 ---------------------------------------------------------------
 section("Live Server na rede local, aberto pelo celular")
 do
-  local L = require("custom.web.liveserver")
+  local L = require("custom.web.live_server")
   local site = tmp .. "/cel-site"
   vim.fn.mkdir(site, "p")
   vim.fn.writefile({ "<html><body>site do live server</body></html>" }, site .. "/index.html")

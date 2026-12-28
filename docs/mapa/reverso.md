@@ -4,12 +4,35 @@
 
 [Índice](00-indice.md)
 
-## `lua/custom/reverso/alvo.lua`
+## `lua/custom/reverso/analise_estatica.lua`
+
+REVERSO · ESTÁTICO: o que dá para saber de um programa PARADO. Nada aqui executa o arquivo analisado: só leem os bytes dele (file, readelf, nm, strings, objdump). Por isso as bibliotecas vêm do `readelf -d`, e não do `ldd`, que roda o carregador do próprio arquivo.
+
+- **Quem usa:** `lua/custom/reverso/init.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/reverso/arquivo_analisado.lua`
+- **Testes que citam:** `tests/reverso.lua`
+- **Funções públicas:**
+  - `protections(text)`: Lê a saída de `readelf -W -h -l -d -S -s` (em inglês)
+  - `protection_summary(p)`: uma linha para o painel: "PIE ✓ · NX ✓ · RELRO total · canário ✗ · símbolos ✓"
+  - `protection_lines(p)`: explicação de cada proteção (tela de resumo)
+  - `info(path, cb)`: Informação básica (usada pelo painel)
+  - `summary(path)`: Resumo: tipo, tamanho, identidade (sha256) e as proteções explicadas
+  - `sections(path)`
+  - `symbols(path)`: Símbolos do programa (.symtab) e os importados/exportados (.dynsym), com os
+  - `needed(text)`: bibliotecas pedidas e caminhos de procura, da seção dinâmica (`readelf -d`) ou
+  - `libs(path)`
+  - `strings(path)`: Textos dentro do arquivo, com o offset em hexadecimal (o mesmo do editor hex)
+  - `parse_functions(text)`: Desmontagem
+  - `objdump_args(path, extra)`: argumentos do objdump para `path` (Intel só em x86; -C = nomes de C++ legíveis)
+  - `disasm_all(path)`
+  - `disasm(path)`: Escolhe uma função (main primeiro) e desmonta só ela. Sem nomes (strip): tudo.
+
+## `lua/custom/reverso/arquivo_analisado.lua`
 
 REVERSO · ALVO: qual arquivo está sendo analisado, de que tipo ele é (pelos primeiros bytes, não pela extensão) e as peças que os outros arquivos da pasta usam: rodar uma ferramenta sem shell e mostrar a saída.
 
-- **Quem usa:** `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/estatico.lua`, `lua/custom/reverso/hex.lua`, `lua/custom/reverso/init.lua`, `lua/custom/reverso/processo.lua`
-- **Depende de:** `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`
+- **Quem usa:** `lua/custom/reverso/analise_estatica.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/editor_hex.lua`, `lua/custom/reverso/init.lua`, `lua/custom/reverso/programa_em_execucao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/codigo/executar_projeto.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
   - `kind(path)`: tipo do arquivo pelos bytes mágicos (nil = não deu para ler)
@@ -29,7 +52,7 @@ REVERSO · ALVO: qual arquivo está sendo analisado, de que tipo ele é (pelos p
 REVERSO · DESCOMPILAR: do binário de volta a algo parecido com o fonte. Um "motor" por ferramenta; o painel oferece os que servem para o tipo do arquivo e estão instalados (os outros aparecem no aviso, com o :DevCheck).
 
 - **Quem usa:** `lua/custom/reverso/init.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/reverso/alvo.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/reverso/arquivo_analisado.lua`
 - **Testes que citam:** `tests/devcheck.lua`, `tests/reverso.lua`
 - **Funções públicas:**
   - `workdir(path, engine)`: pasta de trabalho do par (arquivo, motor); muda quando o arquivo muda
@@ -41,35 +64,12 @@ REVERSO · DESCOMPILAR: do binário de volta a algo parecido com o fonte. Um "mo
   - `for_kind(kind)`: motores que servem para o tipo → instalados, todos
   - `decompile(path)`: Descompila `path`: um motor instalado → usa; vários → pergunta
 
-## `lua/custom/reverso/estatico.lua`
-
-REVERSO · ESTÁTICO: o que dá para saber de um programa PARADO. Nada aqui executa o arquivo analisado: só leem os bytes dele (file, readelf, nm, strings, objdump). Por isso as bibliotecas vêm do `readelf -d`, e não do `ldd`, que roda o carregador do próprio arquivo.
-
-- **Quem usa:** `lua/custom/reverso/init.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/reverso/alvo.lua`
-- **Testes que citam:** `tests/reverso.lua`
-- **Funções públicas:**
-  - `protections(text)`: Lê a saída de `readelf -W -h -l -d -S -s` (em inglês)
-  - `protection_summary(p)`: uma linha para o painel: "PIE ✓ · NX ✓ · RELRO total · canário ✗ · símbolos ✓"
-  - `protection_lines(p)`: explicação de cada proteção (tela de resumo)
-  - `info(path, cb)`: Informação básica (usada pelo painel)
-  - `summary(path)`: Resumo: tipo, tamanho, identidade (sha256) e as proteções explicadas
-  - `sections(path)`
-  - `symbols(path)`: Símbolos do programa (.symtab) e os importados/exportados (.dynsym), com os
-  - `needed(text)`: bibliotecas pedidas e caminhos de procura, da seção dinâmica (`readelf -d`) ou
-  - `libs(path)`
-  - `strings(path)`: Textos dentro do arquivo, com o offset em hexadecimal (o mesmo do editor hex)
-  - `parse_functions(text)`: Desmontagem
-  - `objdump_args(path, extra)`: argumentos do objdump para `path` (Intel só em x86; -C = nomes de C++ legíveis)
-  - `disasm_all(path)`
-  - `disasm(path)`: Escolhe uma função (main primeiro) e desmonta só ela. Sem nomes (strip): tudo.
-
-## `lua/custom/reverso/hex.lua`
+## `lua/custom/reverso/editor_hex.lua`
 
 REVERSO · HEX: ver e alterar os bytes de um arquivo (xxd), e os campos do ELF que o patchelf troca (interpretador e rpath).
 
-- **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/processo.lua`
-- **Depende de:** `lua/custom/base/ui.lua`, `lua/custom/reverso/alvo.lua`
+- **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/programa_em_execucao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/reverso/arquivo_analisado.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
   - `backup(path)`: cópia do original, feita uma vez só → caminho do .bak, se foi criada agora
@@ -82,20 +82,20 @@ REVERSO · HEX: ver e alterar os bytes de um arquivo (xxd), e os campos do ELF q
 
 REVERSO: painel de engenharia reversa (\<leader>B, :Reverso [arquivo]). Mostra o arquivo em análise (tipo, tamanho, proteções) e uma letra para cada ação. Aqui só a tela; a lógica fica nos arquivos da pasta:
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/reverso.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/reverso/alvo.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/estatico.lua`, `lua/custom/reverso/hex.lua`, `lua/custom/reverso/lab.lua`, `lua/custom/reverso/processo.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/reverso.lua`
+- **Depende de:** `lua/custom/base/janela_de_lista.lua`, `lua/custom/reverso/analise_estatica.lua`, `lua/custom/reverso/arquivo_analisado.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/editor_hex.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`
 - **Testes que citam:** `tests/reverso.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `sections(ctx)`: Ações em duas partes; cada uma: { letra, rótulo, função(ctx) }
   - `lines(ctx, width)`: Linhas do painel: mesma margem dos dois lados, nada passa de width - 2
   - `open(path)`: Abre o painel para `path` (sem ele: o alvo da sessão, o arquivo aberto, ou pergunta)
 
-## `lua/custom/reverso/lab.lua`
+## `lua/custom/reverso/laboratorio_linux.lua`
 
 REVERSO · LABORATÓRIO LINUX: valgrind, strace, ltrace e gdb+GEF dentro de um container Debian. Essas ferramentas leem o kernel e o formato ELF do Linux: não existem no macOS nem no Windows. No Linux, o lab só entra quando a ferramenta não está instalada.
 
-- **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/processo.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/servidores/executar.lua`
+- **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/programa_em_execucao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
   - `engine()`: docker ou podman (nil = nenhum)
@@ -109,12 +109,12 @@ REVERSO · LABORATÓRIO LINUX: valgrind, strace, ltrace e gdb+GEF dentro de um c
   - `ensure(cb)`: engine pronto e imagem construída → cb(engine)
   - `run(tool, path, kind, args, logdir, log, on_exit)`: Roda `path` (binário ou fonte) sob `tool` no laboratório
 
-## `lua/custom/reverso/processo.lua`
+## `lua/custom/reverso/programa_em_execucao.lua`
 
 REVERSO · PROCESSO: programa RODANDO (Linux: ptrace e /proc).
 
 - **Quem usa:** `lua/custom/reverso/init.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/reverso/alvo.lua`, `lua/custom/reverso/hex.lua`, `lua/custom/reverso/lab.lua`, `lua/custom/servidores/executar.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/executar_projeto.lua`, `lua/custom/reverso/arquivo_analisado.lua`, `lua/custom/reverso/editor_hex.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
   - `supported()`: Só no Linux; nos outros diz o que usar no lugar

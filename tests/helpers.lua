@@ -3,7 +3,7 @@ local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S"
 vim.opt.rtp:prepend(root)
 
 local H = { root = root, pass = 0, fail = 0 }
-H.O = require("custom.base.os")
+H.O = require("custom.base.sistema_operacional")
 
 function H.ok(cond, name, detail)
   if cond then
@@ -114,7 +114,7 @@ end
 
 --- servers.json temporário enquanto `fn` roda
 function H.with_data(data, fn)
-  local Dados = require("custom.servidores.dados")
+  local Dados = require("custom.servidores.dados_salvos")
   local saved = Dados.config.file
   Dados.config.file = H.tmp .. "/servers-" .. vim.uv.hrtime() .. ".json"
   Dados.save(data or {})
@@ -128,7 +128,7 @@ end
 --- garante um cloudflared: o do sistema, ou baixa um para a pasta temporária
 --- do teste (fica no PATH até o fim desta execução; nada é instalado) → caminho
 function H.cloudflared()
-  local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+  local Cloudflare = require("custom.servidores.compartilhar.link_cloudflare")
   if Cloudflare.bin() then
     return Cloudflare.bin()
   end
@@ -192,7 +192,7 @@ end
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
-require("custom.servidores.seguranca.registro").config.state_file = H.tmp .. "/seguranca.json"
+require("custom.servidores.seguranca.acessos_abertos").config.state_file = H.tmp .. "/seguranca.json"
 -- nem o firewall real: com o ufw ligado, abrir porta pediria sudo no meio do teste
 -- (o teste da porta temporária liga o ufw de mentira quando precisa)
 require("custom.servidores.seguranca.porta_temporaria").ufw_on = function()

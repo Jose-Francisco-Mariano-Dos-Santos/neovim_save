@@ -13,7 +13,7 @@
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
-local notify = require("custom.base.ui").notifier("Aprender", { id = "custom_aprender" })
+local notify = require("custom.base.avisos_e_perguntas").notifier("Aprender", { id = "custom_aprender" })
 
 --- Primeira pasta de Área de trabalho que existe: no perfil, depois nas pastas do OneDrive
 --- (no Windows a Área de Trabalho costuma ser movida para lá, e ~/Desktop deixa de existir)
@@ -394,7 +394,7 @@ function M.start(name, dir)
       vim.cmd("edit " .. vim.fn.fnameescape(M.current_file(dir)))
       vim.t.aprender_dir = dir
     end
-    term.open(term_opts, require("custom.base.os").quote(M.first_prompt(dir)))
+    term.open(term_opts, require("custom.base.sistema_operacional").quote(M.first_prompt(dir)))
     local function remember()
       M.session = { dir = dir, buf = term.get_active_terminal_bufnr() }
     end
@@ -429,7 +429,7 @@ function M.open(name)
     if not it then
       return
     elseif it.new then
-      require("custom.base.ui").input("O que você quer aprender? ", "", function(v)
+      require("custom.base.avisos_e_perguntas").input("O que você quer aprender? ", "", function(v)
         if v ~= "" and M.slug(v) ~= "" then
           M.start(v)
         end

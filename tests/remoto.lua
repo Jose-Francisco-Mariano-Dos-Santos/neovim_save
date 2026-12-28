@@ -9,10 +9,10 @@ if not env then
   return
 end
 local host, port, key, known = env:match("^([^:]+):(%d+):([^:]+):(.+)$")
-local Dados = require("custom.servidores.dados")
+local Dados = require("custom.servidores.dados_salvos")
 local Ssh = require("custom.servidores.ssh")
 local Servicos = require("custom.servidores.servicos")
-local Tuneis = require("custom.servidores.tuneis")
+local Tuneis = require("custom.servidores.tuneis_ssh")
 local O = H.O
 Dados.config.ssh_options = { "-o", "UserKnownHostsFile=" .. known }
 

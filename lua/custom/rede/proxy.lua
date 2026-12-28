@@ -13,9 +13,9 @@
 -- proxychains.conf temporário e abre um terminal já embrulhado.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local ui = require("custom.base.ui")
-local Lista = require("custom.base.lista")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local ui = require("custom.base.avisos_e_perguntas")
+local Lista = require("custom.base.janela_de_lista")
 local notify = ui.notifier("Proxy")
 
 local function state_file()
@@ -188,7 +188,7 @@ function M.proxychains_terminal(url)
     if cmd == "" then
       return
     end
-    require("custom.servidores.executar").terminal(
+    require("custom.servidores.executar_com_previa").terminal(
       { bin, "-f", conf, O.has("bash") and "bash" or "sh", "-c", cmd },
       "proxychains → " .. url
     )

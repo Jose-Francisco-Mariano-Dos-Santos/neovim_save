@@ -8,10 +8,10 @@
 -- Instala o binário se faltar: ~/.local/bin no Linux, Homebrew no macOS.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local ui = require("custom.base.ui")
-local Lista = require("custom.base.lista")
-local Exec = require("custom.servidores.executar")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local ui = require("custom.base.avisos_e_perguntas")
+local Lista = require("custom.base.janela_de_lista")
+local Exec = require("custom.servidores.executar_com_previa")
 local notify = ui.notifier("Chisel")
 
 local function state_file()

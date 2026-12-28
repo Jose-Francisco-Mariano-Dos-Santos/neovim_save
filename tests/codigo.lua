@@ -9,7 +9,7 @@ ok(
   "argumentos com aspas (debug = shell)",
   vim.inspect(CM.split_args([[a "b c" 'd e' f\ g ""]]))
 )
-local CPP = require("custom.codigo.cpp")
+local CPP = require("custom.codigo.cpp_gerar_funcao")
 ok(
   CPP.param_shape({ "int a", "const std::string& nome = x" }) == CPP.param_shape({ "int", "const std::string &s" }),
   "mesma assinatura com nomes diferentes"
@@ -19,7 +19,7 @@ ok(CPP.param_shape({ "int a" }) ~= CPP.param_shape({ "double a" }), "sobrecarga 
 section("Cenários: executar arquivo (<leader>rf / <leader>rr)")
 do
   local user = H.user
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   local ran
   _G.Snacks = _G.Snacks or {}
   local saved_term = Snacks.terminal
@@ -111,7 +111,7 @@ end
 
 section("Runner: quickfix, terminal único, projetos")
 do
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   local items, errors, warnings = R.parse_errors(
     table.concat({
       "[1/2] Building CXX object CMakeFiles/main.dir/src/main.cpp.o",
@@ -197,7 +197,7 @@ end
 
 section("Maven, Gradle e painel de Projeto (<leader>r)")
 do
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   -- erros de Maven, Kotlin e Go viram itens com arquivo e linha
   local items = R.parse_errors(table.concat({
     "[ERROR] /p/src/main/java/app/Main.java:[5,9] cannot find symbol",
@@ -259,7 +259,7 @@ do
   ok(ran and ran:find("exec:java") and ran:find("-Dexec.mainClass=com.ex.App", 1, true), "Maven: roda a classe achada", ran)
 
   -- painel: nenhuma linha passa da borda (projeto Maven, C++ avulso e sem projeto)
-  local P = require("custom.codigo.painel")
+  local P = require("custom.codigo.painel_do_projeto")
   local function fits(label)
     local ctx = P.context()
     local lines = P.lines(ctx, P.width)
@@ -394,7 +394,7 @@ end
 
 section("Windows e macOS simulados (rodam em qualquer sistema)")
 do
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   local CMK = require("custom.codigo.cmake")
   local was_win = O.is_win
   local good, err = pcall(function()
@@ -557,7 +557,7 @@ end
 
 section("Go: testar o pacote do arquivo atual numa pasta com espaço")
 do
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   local root = H.tmp .. "/go proj"
   vim.fn.mkdir(root .. "/meu pacote", "p")
   vim.fn.writefile({ "module x" }, root .. "/go.mod")
@@ -572,7 +572,7 @@ end
 
 section("Rust, Zig e Julia: projeto e arquivo sozinho")
 do
-  local R = require("custom.codigo.runner")
+  local R = require("custom.codigo.executar_projeto")
   local function project(name)
     for _, p in ipairs(R.projects) do
       if p.name == name then
@@ -614,8 +614,8 @@ end
 
 section("Perfis de compilação e assembly (painel <leader>r: P e A)")
 do
-  local R = require("custom.codigo.runner")
-  local P = require("custom.codigo.painel")
+  local R = require("custom.codigo.executar_projeto")
+  local P = require("custom.codigo.painel_do_projeto")
   local dir = tmp .. "/perfis"
   vim.fn.mkdir(dir, "p")
   local file = dir .. "/p.c"
@@ -707,7 +707,7 @@ end
 
 section("Banco de dados (<leader>D): conexões, telas e clientes")
 do
-  local B = require("custom.codigo.banco")
+  local B = require("custom.codigo.banco_de_dados")
   local saved_session = B.session
   B.session = {}
 
@@ -949,7 +949,7 @@ do
       got = x
     end,
   }, function()
-    require("custom.servidores.publicar.stack").registrar_no_editor(
+    require("custom.servidores.publicar.containers_do_servidor").registrar_no_editor(
       "vps · oracle · loja",
       "oracle://loja:pw@127.0.0.1:11521/FREEPDB1"
     )

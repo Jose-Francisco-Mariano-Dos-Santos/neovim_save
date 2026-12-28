@@ -11,9 +11,9 @@ if not env then
   return
 end
 local host, key, known = env:match("^([^:]+):([^:]+):(.+)$")
-local Dados = require("custom.servidores.dados")
+local Dados = require("custom.servidores.dados_salvos")
 local Ssh = require("custom.servidores.ssh")
-local Tuneis = require("custom.servidores.tuneis")
+local Tuneis = require("custom.servidores.tuneis_ssh")
 Dados.config.ssh_options = { "-o", "UserKnownHostsFile=" .. known, "-o", "ConnectTimeout=6" }
 
 local function run(server, sh)
@@ -75,7 +75,7 @@ end)
 
 -- link da internet (Cloudflare): usa a porta 7844, que redes assim bloqueiam
 if H.cloudflared() then
-  local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
+  local Cloudflare = require("custom.servidores.compartilhar.link_cloudflare")
   local url, why
   local proc = Cloudflare.quick_tunnel(8080, function(u, e)
     url, why = u, e or ""

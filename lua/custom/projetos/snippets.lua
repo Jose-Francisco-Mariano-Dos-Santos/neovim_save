@@ -168,7 +168,7 @@ end
 ---------------------------------------------------------------
 --- @param selection? string[] linhas selecionadas (modo visual)
 function M.new(selection)
-  local ui = require("custom.base.ui")
+  local ui = require("custom.base.avisos_e_perguntas")
   local ft = vim.bo.filetype ~= "" and vim.bo.filetype or "all"
   local known = {}
   for _, x in ipairs(vim.fn.getcompletion("", "filetype")) do

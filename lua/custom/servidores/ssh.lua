@@ -7,10 +7,10 @@
 -- tem "Copiar minha chave"). Ações com senha/sudo abrem num terminal.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
-local Dados = require("custom.servidores.dados")
+local O = require("custom.base.sistema_operacional") -- diferenças entre Linux, macOS e Windows
+local Dados = require("custom.servidores.dados_salvos")
 local Monitor = require("custom.servidores.monitor")
-local ui = require("custom.base.ui")
+local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Execução local / remota

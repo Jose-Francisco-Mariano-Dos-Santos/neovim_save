@@ -4,7 +4,55 @@
 
 [Índice](00-indice.md)
 
-## `lua/custom/base/cores.lua`
+## `lua/custom/base/arquivos_repetidos.lua`
+
+REPETIDOS: junta arquivos idênticos de pastas que trazem o mesmo conteúdo (hardlink: o arquivo continua em cada pasta, mas ocupa o disco uma vez só).
+
+- **Quem usa:** `lua/plugins/web.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/base.lua`
+- **Funções públicas:**
+  - `same_content(a, b)`: conteúdo igual? (lê aos pedaços: arquivo grande não vai inteiro para a memória)
+  - `link_same(ref, other)`: Troca cada arquivo de `other` que é igual ao de mesmo caminho em `ref` por um
+  - `run(dirs)`: junta as pastas `dirs[2..]` com a `dirs[1]` (as que não existem são ignoradas)
+  - `mason(name)`: Chamado quando o Mason instala/atualiza `name`: se ele faz parte de um grupo,
+
+## `lua/custom/base/avisos_e_perguntas.lua`
+
+UI: peças de tela usadas por vários módulos (avisos, perguntas, janela flutuante). Sem plugins: com o snacks.nvim, vim.ui.input/select já ficam iguais aos outros menus.
+
+- **Quem usa:** `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/banco_de_dados.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/codigo/placas.lua`, `lua/custom/interface/links_markdown.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/custom/projetos/executar_e_compactar.lua`, `lua/custom/projetos/snippets.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/analise_estatica.lua`, `lua/custom/reverso/arquivo_analisado.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/editor_hex.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/dados_salvos.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/este_pc/receber_chave.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/portas_e_rede_local.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/ssh.lua`, `lua/custom/servidores/tuneis_ssh.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/este_pc.lua`, `tests/publicar.lua`
+- **Funções públicas:**
+  - `notifier(title, extra)`: função notify(msg, nível) com o título da área
+  - `input(prompt, default, cb, completion)`: pede um texto; cb(texto sem espaços nas pontas). Esc não chama cb.
+  - `valid_port(text, min)`: número de porta válido (min..65535) ou nil
+  - `input_port(prompt, default, cb, opts)`: pede uma porta; se vier errada ("abc", 70000, vazio), explica e pergunta de
+  - `input_valid(prompt, default, check, cb, opts, _retry)`: pede um texto que precisa passar em `check(texto) → ok, motivo`; se não
+  - `select(items, prompt, format, cb)`: escolhe um item; cb(item). Esc não chama cb.
+  - `ask_yes(prompt, cb, default_no)`: pergunta sim/não; cb() só no "Sim". default_no: "Não" vem primeiro (Enter = não)
+  - `float(title, lines, ft, footer)`: janela flutuante centralizada (q/Esc fecham) → buf, close
+
+## `lua/custom/base/inicializacao.lua`
+
+Setup antecipado (chamado de lua/config/options.lua, antes dos plugins).
+
+- **Quem usa:** `lua/config/options.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/painel_do_projeto.lua`, `lua/custom/codigo/placas.lua`, `lua/custom/interface/contador_de_busca.lua`, `lua/custom/interface/guias.lua`, `lua/custom/interface/links_markdown.lua`, `lua/custom/interface/tabelas_markdown.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/custom/projetos/snippets.lua`, `lua/custom/projetos/templates.lua`, `lua/custom/rede/init.lua`, `lua/custom/reverso/init.lua`, `lua/custom/servidores/init.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`, `lua/custom/web/live_server.lua`, `lua/custom/web/requisicoes_http.lua`
+- **Testes que citam:** nenhum pelo nome
+
+## `lua/custom/base/janela_de_lista.lua`
+
+LISTA: janela flutuante genérica com itens, teclas e atualização. Usada pelas telas de servidores, painel, segurança e chaves.
+
+- **Quem usa:** `lua/custom/codigo/painel_do_projeto.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/init.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/portas_e_rede_local.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/tuneis_ssh.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** nenhum pelo nome
+- **Funções públicas:**
+  - `view(opts)`
+
+## `lua/custom/base/nucleos_cpu.lua`
 
 Núcleos de CPU para tarefas pesadas (indexação do clangd, build do CMake). Usa todos quando há 1-2 núcleos (o clangd já indexa em prioridade baixa); acima disso deixa 1 livre para o editor continuar responsivo.
 
@@ -16,21 +64,11 @@ Núcleos de CPU para tarefas pesadas (indexação do clangd, build do CMake). Us
   - `jobs()`
   - `describe()`
 
-## `lua/custom/base/lista.lua`
+## `lua/custom/base/sistema_operacional.lua`
 
-LISTA: janela flutuante genérica com itens, teclas e atualização. Usada pelas telas de servidores, painel, segurança e chaves.
+OS: tudo o que muda entre Linux, macOS e Windows fica aqui. Os outros módulos (servidores/, executar_projeto, cmake, executar_e_compactar, devcheck) só chamam estas funções.
 
-- **Quem usa:** `lua/custom/codigo/painel.lua`, `lua/custom/manutencao/espaco.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/saida.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/init.lua`, `lua/custom/servidores/este_pc/chaves.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/painel.lua`, `lua/custom/servidores/rede.lua`, `lua/custom/servidores/remotos.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/tuneis.lua`
-- **Depende de:** nenhum módulo da config
-- **Testes que citam:** nenhum pelo nome
-- **Funções públicas:**
-  - `view(opts)`
-
-## `lua/custom/base/os.lua`
-
-OS: tudo o que muda entre Linux, macOS e Windows fica aqui. Os outros módulos (servers, painel, segurança, compartilhar, deploy, runner, cmake, uteis, devcheck) só chamam estas funções.
-
-- **Quem usa:** `lua/config/lazy.lua`, `lua/custom/base/setup.lua`, `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/esp.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/interface/dashboard.lua`, `lua/custom/manutencao/espaco.lua`, `lua/custom/projetos/templates.lua`, `lua/custom/projetos/uteis.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/saida.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/estatico.lua`, `lua/custom/reverso/lab.lua`, `lua/custom/reverso/processo.lua`, `lua/custom/servidores/compartilhar/cloudflare.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/servidor_pasta.lua`, `lua/custom/servidores/este_pc/acesso_onion.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/este_pc/ponte_tls.lua`, `lua/custom/servidores/este_pc/receber_chave.lua`, `lua/custom/servidores/este_pc/sistema.lua`, `lua/custom/servidores/executar.lua`, `lua/custom/servidores/painel.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle.lua`, `lua/custom/servidores/rede.lua`, `lua/custom/servidores/remotos.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`, `lua/custom/servidores/seguranca/varredura.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/ssh.lua`, `lua/custom/web/liveserver.lua`
+- **Quem usa:** `lua/config/lazy.lua`, `lua/custom/base/inicializacao.lua`, `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/executar_projeto.lua`, `lua/custom/codigo/placas.lua`, `lua/custom/interface/tela_inicial.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/custom/projetos/executar_e_compactar.lua`, `lua/custom/projetos/templates.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/analise_estatica.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/compartilhar/servidor_pasta.lua`, `lua/custom/servidores/este_pc/acesso_onion.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/este_pc/ponte_tls.lua`, `lua/custom/servidores/este_pc/receber_chave.lua`, `lua/custom/servidores/este_pc/servidor_ssh.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/portas_e_rede_local.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`, `lua/custom/servidores/seguranca/procurar_portas_abertas.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/ssh.lua`, `lua/custom/web/live_server.lua`
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/compartilhar.lua`, `tests/devcheck.lua`, `tests/helpers.lua`
 - **Funções públicas:**
@@ -59,41 +97,3 @@ OS: tudo o que muda entre Linux, macOS e Windows fica aqui. Os outros módulos (
   - `parse_etime(s)`: Idade dos processos (segundos desde que começaram)
   - `process_ages(pids, cb)`
   - `firewall_allow_lan(port)`: Firewall deste PC
-
-## `lua/custom/base/repetidos.lua`
-
-REPETIDOS: junta arquivos idênticos de pastas que trazem o mesmo conteúdo (hardlink: o arquivo continua em cada pasta, mas ocupa o disco uma vez só).
-
-- **Quem usa:** `lua/plugins/web.lua`
-- **Depende de:** nenhum módulo da config
-- **Testes que citam:** `tests/base.lua`
-- **Funções públicas:**
-  - `same_content(a, b)`: conteúdo igual? (lê aos pedaços: arquivo grande não vai inteiro para a memória)
-  - `link_same(ref, other)`: Troca cada arquivo de `other` que é igual ao de mesmo caminho em `ref` por um
-  - `run(dirs)`: junta as pastas `dirs[2..]` com a `dirs[1]` (as que não existem são ignoradas)
-  - `mason(name)`: Chamado quando o Mason instala/atualiza `name`: se ele faz parte de um grupo,
-
-## `lua/custom/base/setup.lua`
-
-Setup antecipado (chamado de lua/config/options.lua, antes dos plugins).
-
-- **Quem usa:** `lua/config/options.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/esp.lua`, `lua/custom/codigo/painel.lua`, `lua/custom/interface/guias.lua`, `lua/custom/interface/links.lua`, `lua/custom/interface/searchcount.lua`, `lua/custom/interface/tabelas.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/manutencao/espaco.lua`, `lua/custom/projetos/snippets.lua`, `lua/custom/projetos/templates.lua`, `lua/custom/rede/init.lua`, `lua/custom/reverso/init.lua`, `lua/custom/servidores/init.lua`, `lua/custom/servidores/seguranca/vigia.lua`, `lua/custom/web/liveserver.lua`, `lua/custom/web/requests.lua`
-- **Testes que citam:** nenhum pelo nome
-
-## `lua/custom/base/ui.lua`
-
-UI: peças de tela usadas por vários módulos (avisos, perguntas, janela flutuante). Sem plugins: com o snacks.nvim, vim.ui.input/select já ficam iguais aos outros menus.
-
-- **Quem usa:** `lua/custom/codigo/aprender.lua`, `lua/custom/codigo/banco.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/codigo/esp.lua`, `lua/custom/interface/links.lua`, `lua/custom/manutencao/espaco.lua`, `lua/custom/projetos/snippets.lua`, `lua/custom/projetos/uteis.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_livre.lua`, `lua/custom/rede/saida.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/alvo.lua`, `lua/custom/reverso/descompilar.lua`, `lua/custom/reverso/estatico.lua`, `lua/custom/reverso/hex.lua`, `lua/custom/reverso/lab.lua`, `lua/custom/reverso/processo.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/dados.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/este_pc/receber_chave.lua`, `lua/custom/servidores/executar.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/painel.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle.lua`, `lua/custom/servidores/publicar/preparar.lua`, `lua/custom/servidores/publicar/stack.lua`, `lua/custom/servidores/rede.lua`, `lua/custom/servidores/remotos.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/registro.lua`, `lua/custom/servidores/seguranca/vigia.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/ssh.lua`, `lua/custom/servidores/tuneis.lua`
-- **Depende de:** nenhum módulo da config
-- **Testes que citam:** `tests/este_pc.lua`, `tests/publicar.lua`
-- **Funções públicas:**
-  - `notifier(title, extra)`: função notify(msg, nível) com o título da área
-  - `input(prompt, default, cb, completion)`: pede um texto; cb(texto sem espaços nas pontas). Esc não chama cb.
-  - `valid_port(text, min)`: número de porta válido (min..65535) ou nil
-  - `input_port(prompt, default, cb, opts)`: pede uma porta; se vier errada ("abc", 70000, vazio), explica e pergunta de
-  - `input_valid(prompt, default, check, cb, opts, _retry)`: pede um texto que precisa passar em `check(texto) → ok, motivo`; se não
-  - `select(items, prompt, format, cb)`: escolhe um item; cb(item). Esc não chama cb.
-  - `ask_yes(prompt, cb, default_no)`: pergunta sim/não; cb() só no "Sim". default_no: "Não" vem primeiro (Enter = não)
-  - `float(title, lines, ft, footer)`: janela flutuante centralizada (q/Esc fecham) → buf, close

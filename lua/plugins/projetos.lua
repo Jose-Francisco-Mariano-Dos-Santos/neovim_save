@@ -34,12 +34,12 @@ return {
         desc = "Pasta de Snippets",
       },
       -- Uteis
-      { "<leader>Ux", call("custom.projetos.uteis", "prompt_run_command"), desc = "Executar comando" },
-      { "<leader>Uv", call("custom.projetos.uteis", "prompt_check_dependency"), desc = "Verificar dependência" },
-      { "<leader>Ucz", call("custom.projetos.uteis", "compress_zip"), desc = "Compactar (.zip)" },
-      { "<leader>Ucg", call("custom.projetos.uteis", "compress_targz"), desc = "Compactar (.tar.gz)" },
-      { "<leader>Ud", call("custom.projetos.uteis", "decompress"), desc = "Descompactar" },
-      { "<leader>Ue", call("custom.projetos.uteis", "send_file"), desc = "Enviar (scp/cp)" },
+      { "<leader>Ux", call("custom.projetos.executar_e_compactar", "prompt_run_command"), desc = "Executar comando" },
+      { "<leader>Uv", call("custom.projetos.executar_e_compactar", "prompt_check_dependency"), desc = "Verificar dependência" },
+      { "<leader>Ucz", call("custom.projetos.executar_e_compactar", "compress_zip"), desc = "Compactar (.zip)" },
+      { "<leader>Ucg", call("custom.projetos.executar_e_compactar", "compress_targz"), desc = "Compactar (.tar.gz)" },
+      { "<leader>Ud", call("custom.projetos.executar_e_compactar", "decompress"), desc = "Descompactar" },
+      { "<leader>Ue", call("custom.projetos.executar_e_compactar", "send_file"), desc = "Enviar (scp/cp)" },
       { "<leader>Ug", call("custom.interface.guias", "open"), desc = "Guias (como fazer)" },
     },
     opts = {

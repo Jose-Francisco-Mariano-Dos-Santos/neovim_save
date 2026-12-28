@@ -15,7 +15,7 @@
 --   * um pacote que falha não derruba os outros (lote → um por vez) e no fim
 --     sai a lista do que falhou;
 --   * programa instalado fora do PATH (~/.local/bin, /usr/sbin...) é achado e
---     avisado (lua/custom/base/os.lua põe essas pastas no PATH do Neovim).
+--     avisado (lua/custom/base/sistema_operacional.lua põe essas pastas no PATH do Neovim).
 --
 -- Sistema novo (antes mesmo dos plugins existirem):
 --     nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua          interativo
@@ -741,7 +741,7 @@ local function serial_pending()
 end
 
 --- Windows: o bash que vem com o Git (o script bin/esp é bash). O bash.exe do
---- System32 é o WSL e não serve. A mesma busca de lua/custom/codigo/esp.lua (M.bash).
+--- System32 é o WSL e não serve. A mesma busca de lua/custom/codigo/placas.lua (M.bash).
 local function git_bash()
   local found = {}
   local git = vim.fn.exepath("git")
@@ -1638,7 +1638,7 @@ end
 --- programas e que muitas vezes NÃO estão no PATH: ~/.local/bin só entra no
 --- PATH no próximo login, /usr/sbin não está no PATH de usuário comum no Debian
 --- (ufw, ss), o winget põe atalhos em WinGet\Links, o Git traz xxd/file em usr\bin.
---- A mesma lista de lua/custom/base/os.lua (M.extra_bin_dirs), que põe as
+--- A mesma lista de lua/custom/base/sistema_operacional.lua (M.extra_bin_dirs), que põe as
 --- pastas que existem no PATH do Neovim.
 function M.extra_dirs()
   local home = vim.fs.normalize(vim.uv.os_homedir() or "~")

@@ -114,8 +114,8 @@ if pio and gbash and serial and link then
   ok(visible("windows") == "platformio,bash (Git)", "Windows vê: platformio, bash do Git", visible("windows"))
 
   ok(vim.fn.filereadable(DC.config_dir .. "/bin/esp") == 1 and vim.fs.normalize(DC.config_dir) == vim.fs.normalize(root), "o bin/esp que o DevCheck liga existe nesta config", DC.config_dir)
-  -- o DevCheck (que roda sem módulos) e o esp.lua procuram o bash do Git do mesmo jeito
-  local Esp = require("custom.codigo.esp")
+  -- o DevCheck (que roda sem módulos) e o placas.lua procuram o bash do Git do mesmo jeito
+  local Esp = require("custom.codigo.placas")
   if O.is_win then
     ok((gbash.check() ~= nil) == (Esp.bash() ~= nil), "Windows: DevCheck e <leader>E concordam se há bash do Git", tostring(gbash.check()) .. " / " .. tostring(Esp.bash()))
     ok(gbash.check() == nil or #gbash.check() <= 13, "Windows: o nome achado cabe na coluna da lista", gbash.check())
@@ -338,7 +338,7 @@ do
   DC.extra_dirs = saved
   ok(found == "ferramenta-de-teste" and off == dir, "achada fora do PATH (e diz a pasta)", tostring(found) .. " " .. tostring(off))
 end
-local Os = require("custom.base.os")
+local Os = require("custom.base.sistema_operacional")
 ok(vim.deep_equal(Os.extra_bin_dirs(), DC.extra_dirs()), "DevCheck e o PATH do Neovim usam as mesmas pastas extras")
 do
   local saved = vim.env.PATH

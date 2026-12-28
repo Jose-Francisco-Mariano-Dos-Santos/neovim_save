@@ -6,7 +6,7 @@
 -- com um certificado autoassinado próprio (quem protege é a chave SSH).
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 
 local script = vim.fs.joinpath(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)), "ponte_tls.py")
 

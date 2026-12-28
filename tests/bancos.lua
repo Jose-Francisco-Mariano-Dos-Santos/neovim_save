@@ -11,13 +11,13 @@ if not env then
   return
 end
 local host, port, key, known = env:match("^([^:]+):(%d+):([^:]+):(.+)$")
-local Dados = require("custom.servidores.dados")
+local Dados = require("custom.servidores.dados_salvos")
 local Ssh = require("custom.servidores.ssh")
 local Publicar = require("custom.servidores.publicar")
-local Stack = require("custom.servidores.publicar.stack")
-local Bancos = require("custom.servidores.publicar.bancos")
+local Stack = require("custom.servidores.publicar.containers_do_servidor")
+local Bancos = require("custom.servidores.publicar.bancos_do_servidor")
 local T = require("custom.projetos.templates")
-local uteis = require("custom.projetos.uteis")
+local uteis = require("custom.projetos.executar_e_compactar")
 Dados.config.ssh_options = { "-o", "UserKnownHostsFile=" .. known }
 local srv = { name = "teste", host = host, port = tonumber(port), user = "deploy", key = key }
 

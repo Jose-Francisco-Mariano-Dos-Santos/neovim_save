@@ -1,22 +1,22 @@
 ------------------------------------------------------------------
 -- ESTE PC (<leader>kh): deixar outro aparelho da REDE LOCAL entrar neste PC
 -- por SSH — só com chave, sem root, com prazo. Ligar/desligar/endurecer.
--- De outra rede: link temporário pela porta 443 (../compartilhar/pinggy.lua).
+-- De outra rede: link temporário pela porta 443 (../compartilhar/link_pinggy.lua).
 --
 -- Partes (lua/custom/servidores/este_pc/):
 --   init.lua           esta tela (ligar, desligar, prazo)
 --   receber_chave.lua  receber a chave do outro aparelho por curl e conferir
---   chaves.lua         <leader>kA: quem pode entrar (~/.ssh/authorized_keys)
---   sistema.lua        o servidor SSH em Linux, macOS e Windows (scripts)
--- O prazo e o aviso ao vencer ficam em ../seguranca/registro.lua.
+--   chaves_ssh.lua     <leader>kA: quem pode entrar (~/.ssh/authorized_keys)
+--   servidor_ssh.lua   o servidor SSH em Linux, macOS e Windows (scripts)
+-- O prazo e o aviso ao vencer ficam em ../seguranca/acessos_abertos.lua.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local Sistema = require("custom.servidores.este_pc.sistema")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 local Receber = require("custom.servidores.este_pc.receber_chave")
-local Registro = require("custom.servidores.seguranca.registro")
-local Varredura = require("custom.servidores.seguranca.varredura")
-local notify = require("custom.base.ui").notifier("SSH deste PC")
+local Registro = require("custom.servidores.seguranca.acessos_abertos")
+local Varredura = require("custom.servidores.seguranca.procurar_portas_abertas")
+local notify = require("custom.base.avisos_e_perguntas").notifier("SSH deste PC")
 
 ---------------------------------------------------------------
 -- SSH deste PC (permitir que outro aparelho da rede acesse este PC)
@@ -63,7 +63,7 @@ local function key_for_script(key)
 end
 
 function M.ssh_disable(after)
-  local Exec = require("custom.servidores.executar")
+  local Exec = require("custom.servidores.executar_com_previa")
   if vim.env.SSH_CONNECTION then
     notify("Você está conectado por SSH agora: desligar derruba esta sessão", vim.log.levels.WARN)
   end
@@ -94,7 +94,7 @@ end
 
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
 function M.local_ssh()
-  local Exec = require("custom.servidores.executar")
+  local Exec = require("custom.servidores.executar_com_previa")
   Varredura.scan(function(r)
     if r.ssh and r.ssh.on then
       local extra = r.ssh.password and " — ACEITA SENHA (risco alto)" or " — só com chave"
@@ -113,7 +113,7 @@ function M.local_ssh()
         elseif choice == "Acesso de outra rede (link temporário, 1 h)" then
           M.remote_ssh(r.ssh)
         elseif choice == "Chaves autorizadas (ver, adicionar, remover)" then
-          require("custom.servidores.este_pc.chaves").open()
+          require("custom.servidores.este_pc.chaves_ssh").open()
         elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
           M.ask_key(function(key)
             if key then

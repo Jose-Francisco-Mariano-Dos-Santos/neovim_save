@@ -3,7 +3,7 @@ local H = ...
 local ok, section = H.ok, H.section
 
 section("Rede: todos os módulos carregam e têm open()")
-for _, name in ipairs({ "saida", "proxy", "vpn", "tor", "hotspot", "chisel", "publicar_livre" }) do
+for _, name in ipairs({ "conexao_atual", "proxy", "vpn", "tor", "hotspot", "chisel", "publicar_de_qualquer_rede" }) do
   local good, mod = pcall(require, "custom.rede." .. name)
   ok(good and type(mod.open) == "function", "custom.rede." .. name .. " carrega com open()", good and nil or mod)
 end
@@ -20,7 +20,7 @@ end
 ok(all_fn, "toda seção tem uma ação (função)")
 
 section("Rede · saída: detecção local (sem internet)")
-local Saida = require("custom.rede.saida")
+local Saida = require("custom.rede.conexao_atual")
 ok(type(Saida.vpn_interfaces()) == "table", "vpn_interfaces() devolve lista")
 ok(type(Saida.status()) == "string", "status() devolve texto para a lualine")
 -- com uma variável de proxy no ambiente, env_proxy() precisa achar
@@ -168,8 +168,8 @@ ok(
 )
 
 section("Busca e substituir: trecho literal para pré-filtrar (<leader>sr)")
--- a função de verdade (não uma cópia): lua/custom/projetos/busca.lua
-local seed = require("custom.projetos.busca").literal_seed
+-- a função de verdade (não uma cópia): lua/custom/projetos/buscar_e_substituir.lua
+local seed = require("custom.projetos.buscar_e_substituir").literal_seed
 ok(seed("minhaFuncao") == "minhaFuncao", "palavra inteira é o trecho literal")
 ok(seed("\\<set_env\\>") == "set_env", "ignora \\< \\> e pega o miolo")
 ok(seed("a.b") == nil, "sem trecho literal de 3+ letras → lê todos os arquivos")

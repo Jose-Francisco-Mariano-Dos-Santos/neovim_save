@@ -4,9 +4,9 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local Dados = require("custom.servidores.dados")
-local Lista = require("custom.base.lista")
-local ui = require("custom.base.ui")
+local Dados = require("custom.servidores.dados_salvos")
+local Lista = require("custom.base.janela_de_lista")
+local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Checagens (TCP host:porta ou URL http[s]) e monitor

@@ -1,7 +1,7 @@
 -- Segurança: prazos do que o Neovim abriu (lua/custom/servidores/seguranca/)
 local H = ...
 local ok, section, wait, user = H.ok, H.section, H.wait, H.user
-local Registro = require("custom.servidores.seguranca.registro")
+local Registro = require("custom.servidores.seguranca.acessos_abertos")
 section("Cenários: prazo vencido")
 
 local closed = {}
@@ -71,7 +71,7 @@ ok(vim.tbl_isempty(Registro.items), "registro vazio no fim")
 section("Porta temporária no ufw (pasta, Live Server, receber chave)")
 do
   local PT = require("custom.servidores.seguranca.porta_temporaria")
-  local Exec = require("custom.servidores.executar")
+  local Exec = require("custom.servidores.executar_com_previa")
   local shown, deleted = {}, {}
   local pending_cb
   H.with(PT, {
@@ -132,7 +132,7 @@ do
   end
   ok(#bad == 0, "nenhuma checagem depende do texto do 'ufw status'", table.concat(bad, ", "))
   if not H.O.is_win and not H.O.is_mac then
-    local script = require("custom.servidores.este_pc.sistema").ssh_enable_script("", "u", "1.2.3.4")
+    local script = require("custom.servidores.este_pc.servidor_ssh").ssh_enable_script("", "u", "1.2.3.4")
     -- roda o trecho do firewall com um ufw.conf de mentira e um sudo que só anota
     local fw = script:match("(if command %-v ufw.-\nfi)")
     local bin = H.tmp .. "/fakesudo"

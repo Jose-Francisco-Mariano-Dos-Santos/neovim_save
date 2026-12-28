@@ -1,7 +1,7 @@
 ------------------------------------------------------------------
 -- ATALHOS · GRUPOS: fonte única dos nomes/ícones/cores dos grupos de atalho
 -- e da tradução dos rótulos. Usado pelo painel próprio (init.lua). É o mesmo
--- conteúdo que antes vivia na configuração do which-key (lua/plugins/ui.lua).
+-- conteúdo que antes vivia na configuração do which-key (lua/plugins/aparencia.lua).
 ------------------------------------------------------------------
 local M = {}
 
@@ -76,7 +76,7 @@ function M.label(desc)
   if not desc or desc == "" then
     return ""
   end
-  return require("custom.interface.wk_labels")(desc)
+  return require("custom.interface.atalhos.rotulos")(desc)
 end
 
 return M

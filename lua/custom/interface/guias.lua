@@ -4,7 +4,7 @@
 --
 --   :Guias [arquivo] · <leader>Ug · h na tela inicial   → abre numa aba
 --
--- Os links entre os guias seguem com <CR> (links.lua) e as tabelas aparecem
+-- Os links entre os guias seguem com <CR> (links_markdown.lua) e as tabelas aparecem
 -- desenhadas (render-markdown). Os guias têm todo o detalhe; o README é só a
 -- vitrine + cola de atalhos. Estrutura de um guia: título → [← Índice] →
 -- "Você vai precisar / No fim você sabe" → atalhos → receitas → problemas

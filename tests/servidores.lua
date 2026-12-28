@@ -4,8 +4,8 @@ local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.ro
 local Publicar = require("custom.servidores.publicar")
 ---------------------------------------------------------------
 section("Cadastro e remoção de servidores")
-local Dados = require("custom.servidores.dados")
-local Remotos = require("custom.servidores.remotos")
+local Dados = require("custom.servidores.dados_salvos")
+local Remotos = require("custom.servidores.gerenciar_servidores")
 local Ssh = require("custom.servidores.ssh")
 local hs = { host = "10.99.1.5", port = 22 }
 ok(
@@ -116,7 +116,7 @@ H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } } }, function(Dd)
 end)
 
 section("Cenários: túneis e monitor")
-local Tuneis = require("custom.servidores.tuneis")
+local Tuneis = require("custom.servidores.tuneis_ssh")
 local Monitor = require("custom.servidores.monitor")
 H.with_data({ servers = { { name = "vps", host = "127.0.0.1" } } }, function(Dd)
   local r = user({ "http", "5432", ESC }, function()

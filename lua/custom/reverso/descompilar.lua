@@ -14,9 +14,9 @@
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
-local Alvo = require("custom.reverso.alvo")
-local O = require("custom.base.os")
-local ui = require("custom.base.ui")
+local Alvo = require("custom.reverso.arquivo_analisado")
+local O = require("custom.base.sistema_operacional")
+local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Descompilar", { id = "reverso_descompilar" })
 
 M.cache = vim.fn.stdpath("cache") .. "/reverso"

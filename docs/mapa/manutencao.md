@@ -8,7 +8,7 @@
 
 DEVCHECK — tudo o que esta config precisa fora do Neovim
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/custom/rede/chisel.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/rede/chisel.lua`
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/devcheck.lua`, `tests/placas.lua`
 - **Funções públicas:**
@@ -34,12 +34,12 @@ DEVCHECK — tudo o que esta config precisa fora do Neovim
   - `run_install(chosen, pm, flags)`: mostra o script, pergunta e roda; depois confere de novo
   - `cli(args)`
 
-## `lua/custom/manutencao/espaco.lua`
+## `lua/custom/manutencao/espaco_em_disco.lua`
 
 ESPAÇO (:Espaco): quanto cada parte do ambiente ocupa no disco, com remoção item a item. Nada é apagado sem confirmar.
 
-- **Quem usa:** `lua/custom/base/setup.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`
 - **Testes que citam:** `tests/espaco.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `human(bytes)`: 1536 → "1,5 KB" (vírgula decimal; uma casa só a partir de GB e abaixo de 10)

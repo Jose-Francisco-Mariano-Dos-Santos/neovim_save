@@ -3,25 +3,25 @@
 -- Mostra o arquivo em análise (tipo, tamanho, proteções) e uma letra para
 -- cada ação. Aqui só a tela; a lógica fica nos arquivos da pasta:
 --
---   alvo.lua         qual arquivo, de que tipo; rodar ferramenta e mostrar a saída
---   estatico.lua     programa PARADO: resumo, proteções, seções, símbolos, strings, desmontagem
---   descompilar.lua  radare2, Ghidra, CFR/javap, pycdc/dis, jadx, wasm
---   hex.lua          editor hexadecimal (xxd) e patchelf
---   processo.lua     programa RODANDO: gdb, strace, ltrace, valgrind, /proc, memória
---   lab.lua          laboratório Linux (container) para o que não existe neste sistema
+--   arquivo_analisado.lua     qual arquivo, de que tipo; rodar ferramenta e mostrar a saída
+--   analise_estatica.lua      programa PARADO: resumo, proteções, seções, símbolos, strings, desmontagem
+--   descompilar.lua           radare2, Ghidra, CFR/javap, pycdc/dis, jadx, wasm
+--   editor_hex.lua            editor hexadecimal (xxd) e patchelf
+--   programa_em_execucao.lua  programa RODANDO: gdb, strace, ltrace, valgrind, /proc, memória
+--   laboratorio_linux.lua     laboratório Linux (container) para o que não existe neste sistema
 --
 -- As ações de "Parado" nunca executam o arquivo; as de "Rodando" que iniciam
--- o programa perguntam antes (processo.lua, confirm_exec).
+-- o programa perguntam antes (programa_em_execucao.lua, confirm_exec).
 -- Ferramentas: grupo "Engenharia reversa" do :DevCheck.
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
-local Alvo = require("custom.reverso.alvo")
-local Estatico = require("custom.reverso.estatico")
+local Alvo = require("custom.reverso.arquivo_analisado")
+local Estatico = require("custom.reverso.analise_estatica")
 local Descompilar = require("custom.reverso.descompilar")
-local Hex = require("custom.reverso.hex")
-local Processo = require("custom.reverso.processo")
-local Lab = require("custom.reverso.lab")
+local Hex = require("custom.reverso.editor_hex")
+local Processo = require("custom.reverso.programa_em_execucao")
+local Lab = require("custom.reverso.laboratorio_linux")
 
 M.width = 68
 
@@ -164,7 +164,7 @@ function M.open(path)
         }
       end
     end
-    local view = require("custom.base.lista").view({
+    local view = require("custom.base.janela_de_lista").view({
       title = "Engenharia reversa",
       width = M.width,
       fit = true,
@@ -172,7 +172,7 @@ function M.open(path)
       footer = { "letra = ação" },
       keys = keys,
       render = function(set)
-        -- terminal estreito: a janela encolhe (lista.lua) e o conteúdo acompanha
+        -- terminal estreito: a janela encolhe (janela_de_lista.lua) e o conteúdo acompanha
         local lines, hl = M.lines(ctx, math.min(M.width, vim.o.columns - 4))
         set(lines, nil, hl)
       end,

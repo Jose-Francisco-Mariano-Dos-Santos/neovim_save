@@ -5,19 +5,19 @@
 -- Tudo entra na tela de Segurança (<leader>kz).
 --
 -- Partes (lua/custom/servidores/compartilhar/):
---   init.lua            este fluxo (o que, para quem, por quanto tempo)
---   servidor_pasta.lua  servidor HTTP só leitura da pasta
---   cloudflare.lua      link temporário da internet
---   pinggy.lua          link reserva pela porta 443 (rede que bloqueia a Cloudflare)
+--   init.lua             este fluxo (o que, para quem, por quanto tempo)
+--   servidor_pasta.lua   servidor HTTP só leitura da pasta
+--   link_cloudflare.lua  link temporário da internet
+--   link_pinggy.lua      link reserva pela porta 443 (rede que bloqueia a Cloudflare)
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local ui = require("custom.base.ui")
-local Registro = require("custom.servidores.seguranca.registro")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local ui = require("custom.base.avisos_e_perguntas")
+local Registro = require("custom.servidores.seguranca.acessos_abertos")
 local Pasta = require("custom.servidores.compartilhar.servidor_pasta")
-local Cloudflare = require("custom.servidores.compartilhar.cloudflare")
-local Pinggy = require("custom.servidores.compartilhar.pinggy")
+local Cloudflare = require("custom.servidores.compartilhar.link_cloudflare")
+local Pinggy = require("custom.servidores.compartilhar.link_pinggy")
 local PortaTemp = require("custom.servidores.seguranca.porta_temporaria")
 local notify = ui.notifier("Compartilhar")
 
@@ -336,7 +336,7 @@ function M.open()
       elseif x[1] == "sec" then
         require("custom.servidores.seguranca").open()
       else
-        require("custom.servidores.executar").explain("Compartilhar", help)
+        require("custom.servidores.executar_com_previa").explain("Compartilhar", help)
       end
     end
   )

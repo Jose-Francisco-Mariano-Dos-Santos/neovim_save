@@ -1,10 +1,10 @@
 -- Publicar/deploy em servidor
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
-local Preparar = require("custom.servidores.publicar.preparar")
+local Preparar = require("custom.servidores.publicar.preparar_servidor")
 local Publicar = require("custom.servidores.publicar")
-local Stack = require("custom.servidores.publicar.stack")
-local ui = require("custom.base.ui")
+local Stack = require("custom.servidores.publicar.containers_do_servidor")
+local ui = require("custom.base.avisos_e_perguntas")
 local files = Stack.stack_files(
   { server = "vps", proxy = "caddy", email = "", postgres = true, redis = true, cloudflared = false },
   {
@@ -17,7 +17,7 @@ ok(
 )
 section("Stack: outros bancos e banco por app")
 do
-  local Bancos = require("custom.servidores.publicar.bancos")
+  local Bancos = require("custom.servidores.publicar.bancos_do_servidor")
   local antigo = { name = "api", mode = "docker", port = 3000 }
   local so_pg = Stack.stack_files({ server = "vps", postgres = true, redis = true }, { antigo })["compose.yaml"]
   ok(

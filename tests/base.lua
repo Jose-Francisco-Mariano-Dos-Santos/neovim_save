@@ -1,11 +1,11 @@
--- Base: módulos carregam e diferenças entre sistemas (lua/custom/base/os.lua)
+-- Base: módulos carregam e diferenças entre sistemas (lua/custom/base/sistema_operacional.lua)
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
-local Sistema = require("custom.servidores.este_pc.sistema")
+local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 
 ---------------------------------------------------------------
 section("Todos os módulos carregam")
--- inclui as subpastas: lua/custom/servidores/tuneis.lua → custom.servidores.tuneis
+-- inclui as subpastas: lua/custom/servidores/tuneis_ssh.lua → custom.servidores.tuneis_ssh
 local base = vim.fs.normalize(root .. "/lua") .. "/"
 local mods = vim.fn.glob(base .. "custom/**/*.lua", false, true)
 ok(#mods > 20, "módulos encontrados em lua/custom/", #mods)
@@ -23,7 +23,7 @@ section("Referências entre arquivos (nada aponta para módulo/função que não
 --   call("custom.x", "f")          idem (atalhos e comandos: qualquer f("custom.x", "nome"))
 --   local X = require("custom.x") … X.f   idem
 -- Campos que só existem enquanto algo roda (ex.: porta do Live Server) ficam em `runtime`.
-local runtime = { ["custom.web.liveserver"] = { port = true, root = true, server = true } }
+local runtime = { ["custom.web.live_server"] = { port = true, root = true, server = true } }
 local broken = {}
 local function field_ok(mod, name)
   if (runtime[mod] or {})[name] then
@@ -172,7 +172,7 @@ ok(type(en) == "string" and #en > 50 and (fw == nil or type(fw) == "string"), "s
 ---------------------------------------------------------------
 section("Arquivos repetidos viram hardlink (Mason: eslint/css/json/html-lsp)")
 do
-  local R = require("custom.base.repetidos")
+  local R = require("custom.base.arquivos_repetidos")
   local d = tmp .. "/repetidos"
   local ref, outra = d .. "/ref", d .. "/outra"
   for _, p in ipairs({ ref .. "/sub", outra .. "/sub" }) do
@@ -207,7 +207,7 @@ do
   -- o mesmo pelo processo separado que o Mason dispara
   put(outra .. "/novo.js", "z")
   put(ref .. "/novo.js", "z")
-  local res = vim.system({ vim.v.progpath, "-l", root .. "/lua/custom/base/repetidos.lua", ref, outra }, { text = true }):wait()
-  ok(res.code == 0 and res.stdout:find("arquivos=1 bytes=1", 1, true), "nvim -l repetidos.lua ref pasta (o que roda depois do Mason)", res.stdout .. res.stderr)
+  local res = vim.system({ vim.v.progpath, "-l", root .. "/lua/custom/base/arquivos_repetidos.lua", ref, outra }, { text = true }):wait()
+  ok(res.code == 0 and res.stdout:find("arquivos=1 bytes=1", 1, true), "nvim -l arquivos_repetidos.lua ref pasta (o que roda depois do Mason)", res.stdout .. res.stderr)
   ok(vim.tbl_contains(R.mason_groups[1], "css-lsp") and #R.mason_groups[1] == 4, "grupo do Mason: eslint, css, json e html-lsp")
 end

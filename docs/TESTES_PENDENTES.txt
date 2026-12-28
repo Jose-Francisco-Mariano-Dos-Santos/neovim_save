@@ -35,7 +35,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
             O gh usa um token fine-grained com acesso a este repositório
             (Actions/Contents/Metadata: Read). "gh run watch" falha porque o
             token não lê anotações (Checks): acompanhe com gh run view.
-  Se falhar: corrigir em lua/custom/base/os.lua (diferenças de sistema) ou
+  Se falhar: corrigir em lua/custom/base/sistema_operacional.lua (diferenças de sistema) ou
             no teste; nunca "pular" o teste só no sistema que falha sem
             explicar o motivo no próprio teste.
   Cuidado : pasta temporária do macOS é /var → /private/var (use realpath);
@@ -45,7 +45,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 --------------------------------------------------------------------------------
  2. Link temporário da Cloudflare (compartilhar pela internet, <leader>ke)  [x]
 --------------------------------------------------------------------------------
-  O quê   : compartilhar/cloudflare.lua abre um "quick tunnel"
+  O quê   : compartilhar/link_cloudflare.lua abre um "quick tunnel"
             (https://<aleatório>.trycloudflare.com) sem conta.
   Como    : NVIM_TESTE_INTERNET=1 ... tests/run.lua compartilhar
             (sem cloudflared no PATH, o teste baixa um para a pasta
@@ -58,7 +58,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 --------------------------------------------------------------------------------
  3. "Preparar servidor" completo (<leader>kb)                       [x]
 --------------------------------------------------------------------------------
-  O quê   : publicar/preparar.lua — 1 usuário com sudo + chave, 2 endurecer
+  O quê   : publicar/preparar_servidor.lua — 1 usuário com sudo + chave, 2 endurecer
             SSH, 3 firewall (ufw), 4 fail2ban, 5 Docker + Compose.
   Como    : bash tests/vps.sh preparar
             (container ubuntu:24.04 com systemd, entrando como root igual a
@@ -71,7 +71,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 --------------------------------------------------------------------------------
  4. SSH deste PC ligando/desligando de verdade (<leader>kh)         [x]
 --------------------------------------------------------------------------------
-  O quê   : este_pc/sistema.lua gera os scripts de ligar/desligar;
+  O quê   : este_pc/servidor_ssh.lua gera os scripts de ligar/desligar;
             este_pc/init.lua é a tela.
   Como (sem tocar no PC): bash tests/vps.sh preparar também roda os scripts
             de ligar/desligar do Linux dentro do container com systemd e confere
@@ -107,13 +107,13 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 
 
 --------------------------------------------------------------------------------
- 7. Oracle Cloud (<leader>kv, publicar/oracle.lua)                   [ ]
+ 7. Oracle Cloud (<leader>kv, publicar/oracle_cloud.lua)                   [ ]
 --------------------------------------------------------------------------------
   QUEM    : oci CLI configurado (~/.oci/config), conta Free Tier, e
             autorização explícita para CRIAR uma VM real (gera recurso na
             conta). Sem autorização: testar só até a prévia do comando.
   Conferir: criação da VM, abrir portas na Security List, iptables da
-            imagem Ubuntu da Oracle (preparar.lua, firewall "iptables").
+            imagem Ubuntu da Oracle (preparar_servidor.lua, firewall "iptables").
 
 
 --------------------------------------------------------------------------------
@@ -158,9 +158,9 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 --------------------------------------------------------------------------------
   - lazydocker, k9s/kubectl (<leader>kk/kd): só abrem o programa; testar
     com um cluster/containers reais.
-  - clangd + "implementar função no .cpp" (codigo/cpp.lua): testar num
+  - clangd + "implementar função no .cpp" (codigo/cpp_gerar_funcao.lua): testar num
     projeto real com compile_commands.json.
-  - debug no navegador (web/browser.lua): precisa de Chrome/Chromium.
+  - debug no navegador (web/depurar_no_navegador.lua): precisa de Chrome/Chromium.
   - DevCheck no Windows/macOS: o CI só roda --list (não instala).
   QUEM    : relatar o que estranhar no uso do dia a dia (tela, mensagem,
             atalho) com o passo a passo.
@@ -169,7 +169,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
 --------------------------------------------------------------------------------
  11. Placas: ESP32, Arduino… (<leader>E)                             [~]
 --------------------------------------------------------------------------------
-  O quê   : bin/esp (script) + codigo/esp.lua + grupo "Placas" do DevCheck.
+  O quê   : bin/esp (script) + codigo/placas.lua + grupo "Placas" do DevCheck.
   Feito   : PlatformIO de verdade nos três sistemas (workflow "placas":
             Uno e ESP32 criados e compilados, biblioteca, importar .ino,
             renomear) e DevCheck instalando de verdade em apt, dnf, pacman
@@ -325,7 +325,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       - macOS (bash 3.2): "$nome”" lia a aspa como parte do nome da
         variável → usar ${nome}; e sed -i é diferente → função trocar.
       - Windows: script bash não é executável → roda pelo bash do Git
-        (esp.lua M.cmd), nunca o bash.exe do WSL.
+        (placas.lua M.cmd), nunca o bash.exe do WSL.
       - openSUSE mínimo não tem awk → o script não usa mais awk.
       - cd "$(raiz_ou_erro)" não parava o script fora de um projeto.
       - sem grupo dialout/uucp o instalador falhava calado → agora explica.

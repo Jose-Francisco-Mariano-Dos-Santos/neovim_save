@@ -4,10 +4,10 @@
 -- Firewall do Windows) têm versões próprias no fim do arquivo.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- diferenças entre Linux, macOS e Windows
-local Lista = require("custom.base.lista")
+local O = require("custom.base.sistema_operacional") -- diferenças entre Linux, macOS e Windows
+local Lista = require("custom.base.janela_de_lista")
 local Ssh = require("custom.servidores.ssh")
-local ui = require("custom.base.ui")
+local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Serviços (systemd), Docker e firewall (ufw) — locais ou remotos

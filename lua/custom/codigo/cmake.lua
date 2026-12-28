@@ -37,10 +37,10 @@ local function read_json(path)
   return ok and data or nil
 end
 
-local notify = require("custom.base.ui").notifier("CMake", { id = "custom_cmake" })
+local notify = require("custom.base.avisos_e_perguntas").notifier("CMake", { id = "custom_cmake" })
 
 local function jobs()
-  return require("custom.base.cores").jobs()
+  return require("custom.base.nucleos_cpu").jobs()
 end
 
 ---------------------------------------------------------------
@@ -365,7 +365,7 @@ end
 
 local function show_errors(title, res, root)
   -- "CMake Error at CMakeLists.txt:6" vira item com arquivo e linha (relativo à raiz)
-  require("custom.codigo.runner").quickfix(title, (res.stdout or "") .. "\n" .. (res.stderr or ""), root, true)
+  require("custom.codigo.executar_projeto").quickfix(title, (res.stdout or "") .. "\n" .. (res.stderr or ""), root, true)
   notify(title .. ": erro (veja a quickfix)", vim.log.levels.ERROR)
 end
 
@@ -409,7 +409,7 @@ function M.link_compile_commands(root)
   elseif not lst and vim.fs.normalize(dir) == vim.fs.normalize(root .. "/build") then
     return false
   end
-  if require("custom.base.os").is_win then
+  if require("custom.base.sistema_operacional").is_win then
     -- link simbólico no Windows exige permissão de admin: copia (e lembra que a cópia é nossa)
     uv.fs_copyfile(src, dst)
     st.cc_copy = true
@@ -548,7 +548,7 @@ end
 
 --- compila fora do terminal: erros vão para a quickfix; depois chama on_ok
 local function compile(root, target, on_ok)
-  require("custom.codigo.runner").compile(
+  require("custom.codigo.executar_projeto").compile(
     M.build_args(root, target),
     root,
     "CMake build" .. (target and (" (" .. target .. ")") or ""),
@@ -704,8 +704,8 @@ end)
 --- Linha que roda o executável do alvo (na raiz): argumentos + entrada do painel.
 --- Linux/macOS: './build/app' · Windows (cmd.exe não aceita "./" nem "/"): "build\app.exe"
 function M.run_cmd(root, t)
-  local O = require("custom.base.os")
-  local R = require("custom.codigo.runner")
+  local O = require("custom.base.sistema_operacional")
+  local R = require("custom.codigo.executar_projeto")
   local rel = vim.fs.relpath(root, t.path)
   local exe = rel and ("./" .. rel) or t.path
   if O.is_win then
@@ -721,7 +721,7 @@ M.run = with_root(function(root)
     current_target(root, function(t)
       compile(root, t.name, function()
         -- no terminal só o programa (a compilação já passou)
-        local R = require("custom.codigo.runner")
+        local R = require("custom.codigo.executar_projeto")
         R.exec(M.run_cmd(root, t), root, { focus = not t.gui })
         R.last.redo = M.run -- <leader>rl recompila antes de rodar
       end)
@@ -733,7 +733,7 @@ M.test = with_root(function(root)
   M.ensure(root, false, function()
     compile(root, nil, function()
       local cmd = ("ctest --test-dir %s --output-on-failure -j %d%s"):format(bdir(root), jobs(), config_flag(root, "-C"))
-      local R = require("custom.codigo.runner")
+      local R = require("custom.codigo.executar_projeto")
       R.exec(cmd, root)
       R.last.redo = M.test
     end)
@@ -869,7 +869,7 @@ M.info = with_root(function(root)
     "Tipo:       " .. (st.preset and (cache_value(root, "CMAKE_BUILD_TYPE") or "?") .. " (do preset)" or st.build_type),
     "Alvo:       " .. (st.target or "(nenhum escolhido)"),
     "Argumentos: " .. (st.args ~= "" and st.args or "(nenhum)"),
-    "Núcleos:    " .. require("custom.base.cores").describe(),
+    "Núcleos:    " .. require("custom.base.nucleos_cpu").describe(),
   }
   notify(table.concat(lines, "\n"))
 end)

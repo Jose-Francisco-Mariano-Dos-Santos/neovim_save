@@ -4,25 +4,12 @@
 
 [Índice](00-indice.md)
 
-## `lua/custom/codigo/ai.lua`
-
-Pedidos prontos para o Claude Code (claudecode.nvim). Monta o texto com a referência @arquivo#Lx-y do trecho atual e envia ao terminal do Claude (abre e espera conectar se ainda não estiver rodando).
-
-- **Quem usa:** `lua/plugins/ai.lua`
-- **Depende de:** nenhum módulo da config
-- **Testes que citam:** nenhum pelo nome
-- **Funções públicas:**
-  - `send(text)`
-  - `ask(kind)`: Pedido pronto (explain/review/tests/doc) sobre a seleção ou o arquivo
-  - `fix()`: Corrigir os diagnósticos da seleção / da linha atual (ou do arquivo, se a linha não tiver)
-  - `prompt()`: Pergunta livre sobre a seleção / o arquivo
-
 ## `lua/custom/codigo/aprender.lua`
 
 APRENDER: curso completo de um assunto com o Claude como professor. :Aprender [assunto] / \<leader>aL
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/ai.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/claude.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`
 - **Testes que citam:** `tests/codigo.lua`
 - **Funções públicas:**
   - `desktop_in(home, roots)`: Primeira pasta de Área de trabalho que existe: no perfil, depois nas pastas do OneDrive
@@ -43,12 +30,12 @@ APRENDER: curso completo de um assunto com o Claude como professor. :Aprender [a
   - `start(name, dir)`: Abre o curso: aba própria, aula em cima, Claude embaixo.
   - `open(name)`: :Aprender [assunto] — sem assunto, lista os cursos começados e oferece um novo
 
-## `lua/custom/codigo/banco.lua`
+## `lua/custom/codigo/banco_de_dados.lua`
 
 BANCO DE DADOS (\<leader>D): acha as conexões do projeto e abre cada uma na tela (TUI) do tipo dela ou no cliente do próprio banco, e roda um arquivo .sql (ou a seleção) numa conexão.
 
-- **Quem usa:** `lua/custom/servidores/publicar/stack.lua`, `lua/plugins/banco.lua`
-- **Depende de:** `lua/custom/base/ui.lua`
+- **Quem usa:** `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/plugins/banco_de_dados.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`
 - **Testes que citam:** `tests/codigo.lua`
 - **Funções públicas:**
   - `parse_url(url, name)`: "postgresql://u:p@h:5432/db?x=1" (também jdbc:…, sqlite:arquivo, caminho .db) → BancoConn
@@ -86,8 +73,8 @@ BANCO DE DADOS (\<leader>D): acha as conexões do projeto e abre cada uma na tel
 
 CMAKE: configurar / compilar / executar / depurar / testar sem plugin. (substitui o cmake-tools.nvim)
 
-- **Quem usa:** `lua/custom/codigo/painel.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/reverso/processo.lua`, `lua/plugins/cmake.lua`, `lua/plugins/ui.lua`
-- **Depende de:** `lua/custom/base/cores.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`
+- **Quem usa:** `lua/custom/codigo/executar_projeto.lua`, `lua/custom/codigo/painel_do_projeto.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/plugins/aparencia.lua`, `lua/plugins/cmake.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/nucleos_cpu.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/executar_projeto.lua`
 - **Testes que citam:** `tests/codigo.lua`
 - **Funções públicas:**
   - `root(buf)`: Projeto e estado salvo
@@ -110,7 +97,7 @@ CMAKE: configurar / compilar / executar / depurar / testar sem plugin. (substitu
   - `run_cmd(root, t)`: Linha que roda o executável do alvo (na raiz): argumentos + entrada do painel.
   - `tasks(root)`: Tarefas para \<leader>rs (comandos de shell, rodam na raiz)
 
-## `lua/custom/codigo/cpp.lua`
+## `lua/custom/codigo/cpp_gerar_funcao.lua`
 
 C++: gerar a implementação de uma função declarada no header.
 
@@ -126,8 +113,8 @@ C++: gerar a implementação de uma função declarada no header.
 
 CÓDIGO · DOCKER (local): gestão de containers deste PC fora do Kubernetes — Compose (up/down/logs/ps/build), build de um Dockerfile e limpeza (prune). O painel de containers em si (logs, start/stop/remover) fica em custom/servidores/servicos.lua (docker); aqui ficam as ações de projeto. Atalhos em…
 
-- **Quem usa:** `lua/plugins/cloud.lua`
-- **Depende de:** `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/servidores/executar.lua`
+- **Quem usa:** `lua/plugins/kubernetes.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/codigo/executar_projeto.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** nenhum pelo nome
 - **Funções públicas:**
   - `compose()`
@@ -135,12 +122,80 @@ CÓDIGO · DOCKER (local): gestão de containers deste PC fora do Kubernetes —
   - `images()`: imagens locais: o painel kdd é só de containers; aqui lista e remove imagens
   - `prune()`
 
-## `lua/custom/codigo/esp.lua`
+## `lua/custom/codigo/executar_projeto.lua`
+
+RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
+
+- **Quem usa:** `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/codigo/painel_do_projeto.lua`, `lua/custom/codigo/placas.lua`, `lua/custom/reverso/arquivo_analisado.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/plugins/cmake.lua`, `lua/plugins/codigo.lua`, `lua/plugins/kubernetes.lua`, `lua/plugins/web.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/placas.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `settings(key)`
+  - `save_settings()`
+  - `apply_io(cmd, s, style)`: Argumentos e entrada no fim do comando, no jeito de cada ferramenta
+  - `java_mains(root)`: Classes com main() em src/main/java: {"pacote.Classe", ...}
+  - `purge_broken_classes(root)`: O jdtls (LSP do Java) compila no mesmo target/classes do Maven. Arquivo com erro
+  - `choose_main(root, cb, force)`: Maven sem classe no pom: acha a classe com main (uma → usa; várias → pergunta
+  - `profile(file)`: perfil do arquivo (sem escolha = o primeiro, que compila como sempre compilou)
+  - `compile_args(ft, f, flags)`: mesma compilação como lista de argumentos (vim.system, sem shell)
+  - `focus_code()`: Atalho usado com o foco no terminal/quickfix/explorer: volta para a janela de
+  - `close_term()`: Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
+  - `exec(cmd, cwd, opts)`: `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado.
+  - `parse_errors(text, cwd)`: Saída de gcc/clang/ld/CMake → itens da quickfix. Linhas de contexto ficam
+  - `quickfix(title, text, cwd, open)`: Preenche a quickfix com a saída do compilador; `open` abre a janela
+  - `system_cmd(cmd, cwd, resolve)`: Acha o programa de cmd[1] → (lista pronta para vim.system, ou nil se não existe).
+  - `compile(cmd, cwd, title, on_ok)`: Compila com vim.system (lista de argumentos, sem shell). Erro → quickfix
+  - `detect(buf)`: Projeto do buffer atual: a raiz mais profunda vence; empate -> ordem de M.projects.
+  - `action(action)`
+  - `run_file(from_action)`: Rodar só o arquivo. C/C++ de um projeto CMake: pergunta antes (sozinho, o
+  - `input_file(file, create)`: Arquivo de entrada para o programa: \<nome>.in, input.txt, in.txt ou entrada.txt
+  - `run_file_input()`: Executa o arquivo com a entrada vinda de um arquivo (stdin \< input.txt)
+  - `run_file_sanitize(thread)`: C/C++: compila com AddressSanitizer + UBSan + STL de debug (vazamentos, acesso inválido,
+  - `debug_file()`: C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
+  - `show_asm()`: C/C++: o assembly que o compilador gera para o arquivo atual (sintaxe Intel em
+  - `clangd_single(client, buf)`
+  - `test_file()`
+  - `tasks()`
+  - `custom()`
+  - `rerun()`
+
+## `lua/custom/codigo/painel_do_projeto.lua`
+
+PAINEL DE PROJETO (\<leader>r, :Projeto): que projeto é, como vai rodar (argumentos, entrada, classe/alvo), o resultado da última vez e uma letra para cada ação. As letras repetem os atalhos antigos: \<leader>r + r = executar (o antigo \<leader>rr), + b = compilar, + f = só o arquivo... A lógica fica…
+
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/codigo.lua`
+- **Depende de:** `lua/custom/base/janela_de_lista.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/executar_projeto.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `context()`
+  - `last_line()`: "Última": resultado da última compilação e da última execução
+  - `actions(ctx)`
+  - `lines(ctx, width)`: Monta as linhas (duas colunas de ações, mesma margem dos dois lados)
+  - `set_args(ctx)`: Argumentos do programa (CMake guarda os dele; o resto fica em projetos.json)
+  - `set_profile(ctx)`: Perfil de compilação do arquivo C/C++ avulso (R.profiles); vale para f, i e A
+  - `input_candidates(dir)`: Arquivos candidatos a entrada: *.in e *.txt da pasta do projeto/arquivo
+  - `set_input(ctx)`: Escolhe o arquivo que vira a entrada (stdin) do programa
+  - `open()`
+
+## `lua/custom/codigo/pedidos_ao_claude.lua`
+
+Pedidos prontos para o Claude Code (claudecode.nvim). Monta o texto com a referência @arquivo#Lx-y do trecho atual e envia ao terminal do Claude (abre e espera conectar se ainda não estiver rodando).
+
+- **Quem usa:** `lua/plugins/claude.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** nenhum pelo nome
+- **Funções públicas:**
+  - `send(text)`
+  - `ask(kind)`: Pedido pronto (explain/review/tests/doc) sobre a seleção ou o arquivo
+  - `fix()`: Corrigir os diagnósticos da seleção / da linha atual (ou do arquivo, se a linha não tiver)
+  - `prompt()`: Pergunta livre sobre a seleção / o arquivo
+
+## `lua/custom/codigo/placas.lua`
 
 Placas (PlatformIO, sem interface gráfica): \<leader>E / :Esp ESP32, ESP8266, Arduino (Uno, Nano, Mega…), Pico, STM32, Teensy.
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/custom/codigo/runner.lua`, `lua/plugins/esp.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/codigo/executar_projeto.lua`, `lua/plugins/placas.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/executar_projeto.lua`
 - **Testes que citam:** `tests/atalhos.lua`, `tests/devcheck.lua`, `tests/esp.lua`, `tests/placas.lua`
 - **Funções públicas:**
   - `bin()`: caminho do script: PATH, ~/.local/bin ou o bin/esp desta config (máquina nova)
@@ -173,58 +228,3 @@ Placas (PlatformIO, sem interface gráfica): \<leader>E / :Esp ESP32, ESP8266, A
   - `placas(filter)`: :Esp placas [filtro]; sem filtro, as mais usadas
   - `lib(action, ...)`: :Esp lib [buscar|instalar|remover|listar] [nome]
   - `command(opts)`: :Esp \<subcomando> [args]
-
-## `lua/custom/codigo/painel.lua`
-
-PAINEL DE PROJETO (\<leader>r, :Projeto): que projeto é, como vai rodar (argumentos, entrada, classe/alvo), o resultado da última vez e uma letra para cada ação. As letras repetem os atalhos antigos: \<leader>r + r = executar (o antigo \<leader>rr), + b = compilar, + f = só o arquivo... A lógica fica…
-
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/codigo.lua`
-- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/runner.lua`
-- **Testes que citam:** `tests/codigo.lua`
-- **Funções públicas:**
-  - `context()`
-  - `last_line()`: "Última": resultado da última compilação e da última execução
-  - `actions(ctx)`
-  - `lines(ctx, width)`: Monta as linhas (duas colunas de ações, mesma margem dos dois lados)
-  - `set_args(ctx)`: Argumentos do programa (CMake guarda os dele; o resto fica em projetos.json)
-  - `set_profile(ctx)`: Perfil de compilação do arquivo C/C++ avulso (R.profiles); vale para f, i e A
-  - `input_candidates(dir)`: Arquivos candidatos a entrada: *.in e *.txt da pasta do projeto/arquivo
-  - `set_input(ctx)`: Escolhe o arquivo que vira a entrada (stdin) do programa
-  - `open()`
-
-## `lua/custom/codigo/runner.lua`
-
-RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
-
-- **Quem usa:** `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/codigo/esp.lua`, `lua/custom/codigo/painel.lua`, `lua/custom/reverso/alvo.lua`, `lua/custom/reverso/processo.lua`, `lua/plugins/cloud.lua`, `lua/plugins/cmake.lua`, `lua/plugins/codigo.lua`, `lua/plugins/web.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/esp.lua`
-- **Testes que citam:** `tests/codigo.lua`
-- **Funções públicas:**
-  - `settings(key)`
-  - `save_settings()`
-  - `apply_io(cmd, s, style)`: Argumentos e entrada no fim do comando, no jeito de cada ferramenta
-  - `java_mains(root)`: Classes com main() em src/main/java: {"pacote.Classe", ...}
-  - `purge_broken_classes(root)`: O jdtls (LSP do Java) compila no mesmo target/classes do Maven. Arquivo com erro
-  - `choose_main(root, cb, force)`: Maven sem classe no pom: acha a classe com main (uma → usa; várias → pergunta
-  - `profile(file)`: perfil do arquivo (sem escolha = o primeiro, que compila como sempre compilou)
-  - `compile_args(ft, f, flags)`: mesma compilação como lista de argumentos (vim.system, sem shell)
-  - `focus_code()`: Atalho usado com o foco no terminal/quickfix/explorer: volta para a janela de
-  - `close_term()`: Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
-  - `exec(cmd, cwd, opts)`: `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado.
-  - `parse_errors(text, cwd)`: Saída de gcc/clang/ld/CMake → itens da quickfix. Linhas de contexto ficam
-  - `quickfix(title, text, cwd, open)`: Preenche a quickfix com a saída do compilador; `open` abre a janela
-  - `system_cmd(cmd, cwd, resolve)`: Acha o programa de cmd[1] → (lista pronta para vim.system, ou nil se não existe).
-  - `compile(cmd, cwd, title, on_ok)`: Compila com vim.system (lista de argumentos, sem shell). Erro → quickfix
-  - `detect(buf)`: Projeto do buffer atual: a raiz mais profunda vence; empate -> ordem de M.projects.
-  - `action(action)`
-  - `run_file(from_action)`: Rodar só o arquivo. C/C++ de um projeto CMake: pergunta antes (sozinho, o
-  - `input_file(file, create)`: Arquivo de entrada para o programa: \<nome>.in, input.txt, in.txt ou entrada.txt
-  - `run_file_input()`: Executa o arquivo com a entrada vinda de um arquivo (stdin \< input.txt)
-  - `run_file_sanitize(thread)`: C/C++: compila com AddressSanitizer + UBSan + STL de debug (vazamentos, acesso inválido,
-  - `debug_file()`: C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
-  - `show_asm()`: C/C++: o assembly que o compilador gera para o arquivo atual (sintaxe Intel em
-  - `clangd_single(client, buf)`
-  - `test_file()`
-  - `tasks()`
-  - `custom()`
-  - `rerun()`

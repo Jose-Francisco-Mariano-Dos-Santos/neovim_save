@@ -8,13 +8,13 @@
 --   :Rede tuneis | compartilhar | local | firewall   (vêm de servidores/)
 --
 -- Onde fica cada coisa (lua/custom/rede/):
---   saida.lua          como esta máquina sai (IP, VPN/proxy/Tor, vazamento)
---   proxy.lua          proxy do terminal (http/socks5, ssh -D, proxychains)
---   vpn.lua            WireGuard / OpenVPN / Tailscale
---   tor.lua            Tor (SOCKS 9050, torsocks, identidade nova)
---   hotspot.lua        internet do celular / criar hotspot (nmcli)
---   chisel.lua         túnel TCP sobre HTTP(S) (fura SSH bloqueado)
---   publicar_livre.lua cascata para publicar de qualquer rede
+--   conexao_atual.lua              como esta máquina sai (IP, VPN/proxy/Tor, vazamento)
+--   proxy.lua                      proxy do terminal (http/socks5, ssh -D, proxychains)
+--   vpn.lua                        WireGuard / OpenVPN / Tailscale
+--   tor.lua                        Tor (SOCKS 9050, torsocks, identidade nova)
+--   hotspot.lua                    internet do celular / criar hotspot (nmcli)
+--   chisel.lua                     túnel TCP sobre HTTP(S) (fura SSH bloqueado)
+--   publicar_de_qualquer_rede.lua  cascata para publicar de qualquer rede
 -- Os itens "movidos" (túneis, compartilhar, rede local, firewall) continuam
 -- em lua/custom/servidores/ — aqui só apontamos para eles.
 ------------------------------------------------------------------
@@ -25,7 +25,7 @@ M.sections = {
     "saida",
     "Saída: como esta máquina sai para a internet (+ vazamento)",
     function()
-      require("custom.rede.saida").open()
+      require("custom.rede.conexao_atual").open()
     end,
   },
   {
@@ -67,7 +67,7 @@ M.sections = {
     "publicar",
     "Publicar de qualquer rede (cascata)",
     function()
-      require("custom.rede.publicar_livre").open()
+      require("custom.rede.publicar_de_qualquer_rede").open()
     end,
   },
   -- movidos de servidores/ (apontam para o mesmo código)
@@ -75,7 +75,7 @@ M.sections = {
     "tuneis",
     "Túneis SSH (porta remota → local)",
     function()
-      require("custom.servidores.tuneis").tunnels_view()
+      require("custom.servidores.tuneis_ssh").tunnels_view()
     end,
   },
   {
@@ -89,7 +89,7 @@ M.sections = {
     "local",
     "Rede local (IPs, gateway, DNS, IP público)",
     function()
-      require("custom.servidores.rede").network()
+      require("custom.servidores.portas_e_rede_local").network()
     end,
   },
   {

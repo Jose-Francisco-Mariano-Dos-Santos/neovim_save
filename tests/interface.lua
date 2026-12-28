@@ -1,8 +1,8 @@
--- Interface: tabelas em comentários e links markdown (lua/custom/interface/{tabelas,links}.lua)
+-- Interface: tabelas em comentários e links markdown (lua/custom/interface/{tabelas_markdown,links_markdown}.lua)
 local H = ...
 local ok, section, tmp = H.ok, H.section, H.tmp
-local T = require("custom.interface.tabelas")
-local L = require("custom.interface.links")
+local T = require("custom.interface.tabelas_markdown")
+local L = require("custom.interface.links_markdown")
 
 ---------------------------------------------------------------
 section("Tabelas em comentários (funções puras)")

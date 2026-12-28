@@ -7,7 +7,7 @@ local T = require("custom.projetos.templates")
 vim.fn.input = function()
   return "demo"
 end
-require("custom.projetos.uteis").run_async = function() end
+require("custom.projetos.executar_e_compactar").run_async = function() end
 local f = io.open(root .. "/templates/cpp/projeto-cmake.tree")
 local created = T.process_structure(f:read("*a"), tmp .. "/tpl")
 f:close()
@@ -190,7 +190,7 @@ end
 section("Cenários: úteis (compactar, descompactar, dependência)")
 do
   local user = H.user
-  local U = require("custom.projetos.uteis")
+  local U = require("custom.projetos.executar_e_compactar")
   local dir = tmp .. "/uteis"
   vim.fn.mkdir(dir, "p")
   vim.fn.writefile({ "conteudo" }, dir .. "/a.txt")

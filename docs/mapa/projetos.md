@@ -4,7 +4,7 @@
 
 [Índice](00-indice.md)
 
-## `lua/custom/projetos/busca.lua`
+## `lua/custom/projetos/buscar_e_substituir.lua`
 
 PROJETOS · BUSCA: pré-filtro do buscar-e-substituir (\<leader>sr, lua/plugins/editor.lua). A busca usa a regex do Vim, arquivo por arquivo; em projeto grande isso trava. O pré-filtro acha um trecho LITERAL que toda linha casada tem de conter e pede ao rg só os arquivos com esse trecho.
 
@@ -14,12 +14,20 @@ PROJETOS · BUSCA: pré-filtro do buscar-e-substituir (\<leader>sr, lua/plugins/
 - **Funções públicas:**
   - `literal_seed(pattern)`: O trecho literal mais longo (3+ letras/dígitos/_) que TODA linha casada pela
 
+## `lua/custom/projetos/executar_e_compactar.lua`
+
+UTEIS.NVIM Execução de comandos, verificação de dependências e empacotamento (zip/tar/scp). Templates ficam em custom/projetos/templates.lua.
+
+- **Quem usa:** `lua/custom/projetos/templates.lua`, `lua/plugins/projetos.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`
+- **Testes que citam:** `tests/bancos.lua`, `tests/linguagens.lua`, `tests/projetos.lua`, `tests/servidores_prontos.lua`
+
 ## `lua/custom/projetos/snippets.lua`
 
 SNIPPETS PERSONALIZADOS: Arquivos: ~/.config/nvim/snippets/\<filetype>.json (formato VS Code) ~/.config/nvim/snippets/all.json (vale em qualquer arquivo) O blink.cmp já lê essa pasta: digite o prefixo e o snippet aparece no autocomplete. Depois de salvar/remover, o blink é recarregado na hora.
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/projetos.lua`
-- **Depende de:** `lua/custom/base/ui.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/projetos.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`
 - **Testes que citam:** `tests/web.lua`
 - **Funções públicas:**
   - `load(ft)`
@@ -33,8 +41,8 @@ SNIPPETS PERSONALIZADOS: Arquivos: ~/.config/nvim/snippets/\<filetype>.json (for
 
 TEMPLATES: Pasta: ~/.config/nvim/templates/\<categoria>/\<nome> * arquivo comum (ex: cpp/main_hello.cpp) -> template de ARQUIVO * arquivo .tree (ex: projects/react.tree) -> template de ESTRUTURA (manifesto)
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/custom/interface/dashboard.lua`, `lua/plugins/projetos.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/projetos/uteis.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/interface/tela_inicial.lua`, `lua/plugins/projetos.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/projetos/executar_e_compactar.lua`
 - **Testes que citam:** `tests/bancos.lua`, `tests/codigo.lua`, `tests/graficos.lua`, `tests/linguagens.lua`, `tests/projetos.lua`, `tests/servidores_prontos.lua`
 - **Funções públicas:**
   - `list()`
@@ -46,11 +54,3 @@ TEMPLATES: Pasta: ~/.config/nvim/templates/\<categoria>/\<nome> * arquivo comum 
   - `to_manifest(paths)`: Gera o texto do manifesto para uma lista de caminhos
   - `save_manifest(paths)`: Salva o manifesto: no buffer atual (se vazio) ou em templates/\<categoria>/\<nome>.tree
   - `export(root)`: :TemplateExport — seletor de pastas e arquivos (Tab marca vários)
-
-## `lua/custom/projetos/uteis.lua`
-
-UTEIS.NVIM Execução de comandos, verificação de dependências e empacotamento (zip/tar/scp). Templates ficam em custom/projetos/templates.lua.
-
-- **Quem usa:** `lua/custom/projetos/templates.lua`, `lua/plugins/projetos.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`
-- **Testes que citam:** `tests/bancos.lua`, `tests/linguagens.lua`, `tests/projetos.lua`, `tests/servidores_prontos.lua`

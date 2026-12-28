@@ -16,7 +16,7 @@
 -- na 9150). O endereço só responde depois do Tor DESTE PC chegar a 100%.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 local uv = vim.uv
 
 local function base_dir()

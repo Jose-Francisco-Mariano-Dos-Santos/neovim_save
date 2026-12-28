@@ -5,7 +5,7 @@
 local H = dofile(vim.env.CFG .. "/tests/helpers.lua")
 local ok, section = H.ok, H.section
 local T = require("custom.projetos.templates")
-local uteis = require("custom.projetos.uteis")
+local uteis = require("custom.projetos.executar_e_compactar")
 
 -- { template, porta, rota que grava, corpo JSON (nil = só GET), rota que lista (nil = a mesma),
 --   bancos = opções do "# @escolha banco" do template, na ordem (nil = o template não pergunta) }

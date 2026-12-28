@@ -8,7 +8,7 @@
 --   h.close()                                       -- apaga a regra (se houver)
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 
 --- /etc/ufw/ufw.conf dá para ler sem sudo (ufw status não)
 function M.ufw_on()
@@ -32,7 +32,7 @@ function M.open(port, ip, why)
   local h, rule, closed = {}, nil, false
   local r = M.ufw_on() and M.rule(port, ip)
   if r then
-    local Exec = require("custom.servidores.executar")
+    local Exec = require("custom.servidores.executar_com_previa")
     Exec.confirm_run(nil, "Liberar porta " .. port .. " (ufw)", "sudo ufw " .. r, function(c)
       if c ~= 0 then
         return
@@ -56,7 +56,7 @@ function M.open(port, ip, why)
     end
     closed = true
     if rule then
-      require("custom.servidores.executar").run_script(
+      require("custom.servidores.executar_com_previa").run_script(
         nil,
         "sudo ufw delete " .. rule,
         "Fechar porta temporária " .. port

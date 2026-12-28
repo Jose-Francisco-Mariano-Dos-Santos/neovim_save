@@ -4,10 +4,10 @@
 -- celular) ou criar um hotspot deste PC. Usa o NetworkManager (nmcli).
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local ui = require("custom.base.ui")
-local Lista = require("custom.base.lista")
-local Exec = require("custom.servidores.executar")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local ui = require("custom.base.avisos_e_perguntas")
+local Lista = require("custom.base.janela_de_lista")
+local Exec = require("custom.servidores.executar_com_previa")
 local notify = ui.notifier("Hotspot")
 
 local NEED_NMCLI = O.is_linux and "Precisa do nmcli (NetworkManager): :DevCheck"
@@ -17,7 +17,7 @@ local NEED_NMCLI = O.is_linux and "Precisa do nmcli (NetworkManager): :DevCheck"
 local function default_route(cb)
   local ok = pcall(
     vim.system,
-    O.default_route_cmd(), -- muda por sistema: lua/custom/base/os.lua
+    O.default_route_cmd(), -- muda por sistema: lua/custom/base/sistema_operacional.lua
     { text = true },
     vim.schedule_wrap(function(res)
       -- no macOS vêm duas linhas (gateway / interface): mostra numa só

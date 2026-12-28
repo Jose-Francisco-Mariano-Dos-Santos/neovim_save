@@ -1,7 +1,7 @@
 -- SSH deste PC: chave recebida e tela de chaves autorizadas
 local H = ...
 local ok, section, wait, tmp, root, O, uv = H.ok, H.section, H.wait, H.tmp, H.root, H.O, vim.uv
-local Sistema = require("custom.servidores.este_pc.sistema")
+local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 ---------------------------------------------------------------
 section("Chave SSH: conferida antes de gravar")
 -- chave ed25519 de teste (32 bytes 0x01..0x20)
@@ -43,7 +43,7 @@ ok(vim.deep_equal(again, lines) and #removed2 == 0 and present2, "chave já auto
 ---------------------------------------------------------------
 section("Chaves SSH autorizadas")
 do
-  local CH = require("custom.servidores.este_pc.chaves")
+  local CH = require("custom.servidores.este_pc.chaves_ssh")
   local good_line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYli3ADvIELA6NOW2LubNEZlW5U+irqwA4fawWYKTsF u0_a423@localhost"
   local broken = "ssh-ed25519 AAAAC#NzaC1lZDI1NTE5AAAAKYli3ADvIELA6NOW2LubNEZlW5U+irqwA4fawWYKTsF u0_a423@localhost"
   local restricted = 'from="192.168.0.0/16" ' .. good_line
@@ -266,8 +266,8 @@ H.ok(
 H.section("Acesso de outra rede: chisel fica registrado, com prazo e a porta certa do sshd")
 do
   local Chisel = require("custom.rede.chisel")
-  local Reg = require("custom.servidores.seguranca.registro")
-  local Ui = require("custom.base.ui")
+  local Reg = require("custom.servidores.seguranca.acessos_abertos")
+  local Ui = require("custom.base.avisos_e_perguntas")
   local saved = {
     server = Chisel.server,
     ensure = Chisel.ensure,
@@ -330,7 +330,7 @@ end
 
 H.section("Acesso de outra rede: porta do sshd (link 443 e .onion usam a mesma)")
 do
-  local Sis = require("custom.servidores.este_pc.sistema")
+  local Sis = require("custom.servidores.este_pc.servidor_ssh")
   H.ok(Sis.parse_sshd_port("#Port 22\nPort 2222\nPort 9\n") == 2222, "sshd_config: 1ª linha Port vale; comentário não")
   H.ok(Sis.parse_sshd_port("  port 2200\r\n") == 2200, "aceita minúsculas, espaço e CRLF")
   H.ok(Sis.parse_sshd_port("PermitRootLogin no\n") == nil, "sem Port → nil (padrão 22)")

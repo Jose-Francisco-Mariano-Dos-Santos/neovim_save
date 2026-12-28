@@ -157,16 +157,16 @@ local function spec_keys(arquivo)
   end
   return out
 end
-local esp_keys, ed_keys = spec_keys("esp"), spec_keys("editor")
+local esp_keys, ed_keys = spec_keys("placas"), spec_keys("editor")
 ok(ed_keys["<leader>E"] and ed_keys["<leader>E"][2] == false, "editor.lua desliga o Explorer em <leader>E")
 for _, lhs in ipairs({ "<leader>E", "<leader>Ed", "<leader>Ev" }) do
-  ok(lhs == "<leader>E" and not esp_keys[lhs] or esp_keys[lhs], "esp.lua: " .. lhs .. (lhs == "<leader>E" and " solto não existe" or " existe"))
+  ok(lhs == "<leader>E" and not esp_keys[lhs] or esp_keys[lhs], "placas.lua: " .. lhs .. (lhs == "<leader>E" and " solto não existe" or " existe"))
 end
-local Esp = require("custom.codigo.esp")
+local Esp = require("custom.codigo.placas")
 ok(type(Esp.detectar) == "function" and type(Esp.usb) == "function", "esp tem detectar() e usb()")
 -- nenhuma tecla de placa repete outra
 local vistos, rep = {}, {}
-for _, s in ipairs(dofile(H.root .. "/lua/plugins/esp.lua")) do
+for _, s in ipairs(dofile(H.root .. "/lua/plugins/placas.lua")) do
   for _, k in ipairs(s.keys or {}) do
     if vistos[k[1]] then
       table.insert(rep, k[1])
@@ -174,4 +174,4 @@ for _, s in ipairs(dofile(H.root .. "/lua/plugins/esp.lua")) do
     vistos[k[1]] = true
   end
 end
-ok(#rep == 0, "esp.lua sem tecla repetida", table.concat(rep, " "))
+ok(#rep == 0, "placas.lua sem tecla repetida", table.concat(rep, " "))

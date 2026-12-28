@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # esp: projetos de placas (ESP32, ESP8266, Arduino, Pico, STM32, Teensy…) pelo
 # terminal, com o PlatformIO CLI e sem interface gráfica.
-# Também usado pelo Neovim (~/.config/nvim/lua/custom/codigo/esp.lua).
+# Também usado pelo Neovim (~/.config/nvim/lua/custom/codigo/placas.lua).
 #
 #   esp novo <nome> [placa]        cria ./<nome>/ (placa padrão: esp32dev)
 #   esp importar <sketch.ino> [placa] [nome]   sketch da Arduino IDE vira projeto
@@ -35,7 +35,7 @@ export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 PLACA_PADRAO="${ESP_PLACA:-esp32dev}"
 MARCA="; projeto:"
 
-# plataforma  id  nome   (a mesma lista do Neovim: M.boards em esp.lua)
+# plataforma  id  nome   (a mesma lista do Neovim: M.boards em lua/custom/codigo/placas.lua)
 PLACAS="\
 espressif32 esp32dev ESP32 DevKit (a mais comum)
 espressif32 esp32-s3-devkitc-1 ESP32-S3 DevKitC

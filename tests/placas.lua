@@ -99,7 +99,7 @@ for _, t in ipairs(wanted) do
   end
 end
 -- 4) e o <leader>E consegue chamar o script
-local cmd, why = require("custom.codigo.esp").cmd({ "ajuda" })
+local cmd, why = require("custom.codigo.placas").cmd({ "ajuda" })
 local res = cmd and vim.system(cmd, { text = true }):wait()
 ok(res and res.code == 0 and res.stdout:find("esp novo", 1, true), "o Neovim roda o script esp (" .. (cmd and cmd[1] or "?") .. ")", why or (res and res.stderr))
 

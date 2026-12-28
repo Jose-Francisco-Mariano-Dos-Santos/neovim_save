@@ -5,13 +5,13 @@
 -- se responde de verdade.
 --
 -- Partes (lua/custom/servidores/publicar/):
---   init.lua      este fluxo: projeto atual → servidor (deploy, remover)
---   preparar.lua  1) preparar um servidor novo (segurança + Docker)
---   stack.lua     2) containers do servidor (bancos, proxy/HTTPS)
---   bancos.lua    os bancos da stack e o banco próprio de cada app
---   oracle.lua    criar VPS grátis na Oracle Cloud / abrir portas
---   comum.lua     dados de stack/deploy no servers.json
--- Prévia editável + terminal: ../executar.lua
+--   init.lua                    este fluxo: projeto atual → servidor (deploy, remover)
+--   preparar_servidor.lua       1) preparar um servidor novo (segurança + Docker)
+--   containers_do_servidor.lua  2) containers do servidor (bancos, proxy/HTTPS)
+--   bancos_do_servidor.lua      os bancos da stack e o banco próprio de cada app
+--   oracle_cloud.lua            criar VPS grátis na Oracle Cloud / abrir portas
+--   dados_de_publicacao.lua     dados de stack/deploy no servers.json
+-- Prévia editável + terminal: ../executar_com_previa.lua
 --
 -- servers.json ganha:
 --   "deploys": [{ "name": "api", "server": "vps", "dir": "/home/eu/api", "mode": "docker",
@@ -22,17 +22,17 @@
 ------------------------------------------------------------------
 local M = {}
 local api = vim.api
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local ui = require("custom.base.ui")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local ui = require("custom.base.avisos_e_perguntas")
 local ask_yes, input, select = ui.ask_yes, ui.input, ui.select
-local Dados = require("custom.servidores.dados")
-local Remotos = require("custom.servidores.remotos")
+local Dados = require("custom.servidores.dados_salvos")
+local Remotos = require("custom.servidores.gerenciar_servidores")
 local Ssh = require("custom.servidores.ssh")
-local Exec = require("custom.servidores.executar")
-local Comum = require("custom.servidores.publicar.comum")
-local Bancos = require("custom.servidores.publicar.bancos")
+local Exec = require("custom.servidores.executar_com_previa")
+local Comum = require("custom.servidores.publicar.dados_de_publicacao")
+local Bancos = require("custom.servidores.publicar.bancos_do_servidor")
 local sh, where = Comum.sh, Comum.where
-local notify = require("custom.base.ui").notifier("Deploy")
+local notify = require("custom.base.avisos_e_perguntas").notifier("Deploy")
 
 -- 3) PUBLICAR / DEPLOY do projeto atual
 ---------------------------------------------------------------
@@ -334,7 +334,7 @@ local function choose_publish(d, server, cb)
           M.check_domain,
           function(domain)
             domain = domain:gsub("^%a+://", ""):gsub("/.*$", ""):lower()
-            require("custom.servidores.publicar.stack").choose_proxy(st, function()
+            require("custom.servidores.publicar.containers_do_servidor").choose_proxy(st, function()
               check_dns(domain, server, function()
                 cb({ mode = mode, domain = domain })
               end)
@@ -349,7 +349,7 @@ local function choose_publish(d, server, cb)
             vim.log.levels.ERROR
           )
         end
-        require("custom.servidores.publicar.stack").choose_proxy(st, function()
+        require("custom.servidores.publicar.containers_do_servidor").choose_proxy(st, function()
           cb({ mode = mode, domain = domain })
         end)
       elseif mode == "cloudflare" then
@@ -361,7 +361,7 @@ local function choose_publish(d, server, cb)
         if st.cloudflared then
           return done()
         end
-        Exec.explain("Cloudflare Tunnel", require("custom.servidores.publicar.stack").cf_explain)
+        Exec.explain("Cloudflare Tunnel", require("custom.servidores.publicar.containers_do_servidor").cf_explain)
         input("Token do túnel (Enter = cancelar): ", "", function(token)
           if token == "" then
             return
@@ -382,12 +382,15 @@ local function choose_publish(d, server, cb)
           local port = ui.valid_port(p, 1)
           if not port then
             return false, "Porta inválida: “" .. p .. "” — use um número de 1 a 65535 (ex: 8080)"
-          elseif port == require("custom.servidores.publicar.preparar").ssh_port(server) then
+          elseif port == require("custom.servidores.publicar.preparar_servidor").ssh_port(server) then
             return false, ("A porta %d é a do SSH deste servidor: escolha outra (ex: 8080)"):format(port)
           elseif
             (port == 80 or port == 443)
             and st.proxy
-            and #require("custom.servidores.publicar.stack").proxied_sites(Comum.deploys_of(server.name)) > 0
+            and #require("custom.servidores.publicar.containers_do_servidor").proxied_sites(
+                Comum.deploys_of(server.name)
+              )
+              > 0
           then
             return false, ("A porta %d já é do proxy (%s) deste servidor: escolha outra"):format(port, st.proxy)
           end
@@ -541,7 +544,7 @@ end
 function M.check_public(d, server, cb)
   cb = cb or function() end
   local p = d.publish or {}
-  local url = require("custom.servidores.publicar.stack").url(d, server)
+  local url = require("custom.servidores.publicar.containers_do_servidor").url(d, server)
   if p.mode == "privado" or not url:match("^https?://") then
     notify(("%s rodando no servidor (conferido lá). Acesso: %s"):format(d.name, url))
     return cb(true)
@@ -603,9 +606,13 @@ function M.deploy(d)
       -- o stack continua cuidando do proxy/HTTPS das apps systemd
       remote = M.systemd_script(d)
         .. "\n\n# proxy / stack\n"
-        .. require("custom.servidores.publicar.stack").stack_script(st, apps, { cf_token = M._cf_token, check = d })
+        .. require("custom.servidores.publicar.containers_do_servidor").stack_script(
+          st,
+          apps,
+          { cf_token = M._cf_token, check = d }
+        )
     else
-      remote = require("custom.servidores.publicar.stack").stack_script(
+      remote = require("custom.servidores.publicar.containers_do_servidor").stack_script(
         st,
         apps,
         { build = d.name, cf_token = M._cf_token, check = d }
@@ -616,7 +623,10 @@ function M.deploy(d)
       title = "Deploy " .. d.name .. where(server),
       script = remote,
       note = {
-        "Deploy de " .. d.name .. " → " .. require("custom.servidores.publicar.stack").url(d, server),
+        "Deploy de " .. d.name .. " → " .. require("custom.servidores.publicar.containers_do_servidor").url(
+          d,
+          server
+        ),
         ("1) no seu PC: %s de %s para ~/apps/%s"):format(
           (O.has("rsync") and not O.is_win) and "rsync" or "tar | ssh",
           vim.fn.fnamemodify(d.dir, ":~"),
@@ -835,7 +845,10 @@ function M._new_deploy_rest(dir, kind, port, name, server)
             d.publish = publish
             Comum.save_deploy(d)
             notify(
-              ("Deploy de %s salvo → %s"):format(name, require("custom.servidores.publicar.stack").url(d, server))
+              ("Deploy de %s salvo → %s"):format(
+                name,
+                require("custom.servidores.publicar.containers_do_servidor").url(d, server)
+              )
             )
             ask_yes("Fazer o primeiro deploy agora?", function()
               M.deploy(d)
@@ -956,7 +969,7 @@ function M.remove(d, done)
         forget()
         if proxied then
           ask_yes("Atualizar o proxy do servidor (tirar o endereço de " .. d.name .. ")?", function()
-            require("custom.servidores.publicar.stack").apply_stack(server)
+            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server)
           end)
         end
       end),
@@ -1023,7 +1036,7 @@ function M.deploy_menu(d)
       end
     )
   end
-  local url = require("custom.servidores.publicar.stack").url(d, server)
+  local url = require("custom.servidores.publicar.containers_do_servidor").url(d, server)
   -- sudo: o usuário criado no "Preparar" não está no grupo que lê o journal
   local logs = d.mode == "systemd" and ('$([ "$(id -u)" = 0 ] || echo sudo) journalctl -u %s -f -n 200'):format(d.name)
     or ("cd ~/stack && { docker compose logs -f --tail 200 %s 2>/dev/null || sudo docker compose logs -f --tail 200 %s; }"):format(
@@ -1088,7 +1101,7 @@ function M.deploy_menu(d)
           d.publish = publish
           Comum.save_deploy(d)
           ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
-            require("custom.servidores.publicar.stack").apply_stack(server, { cf_token = M._cf_token })
+            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server, { cf_token = M._cf_token })
             M._cf_token = nil
           end)
         end)

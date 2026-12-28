@@ -4,12 +4,12 @@
 
 [Índice](00-indice.md)
 
-## `lua/custom/web/browser.lua`
+## `lua/custom/web/depurar_no_navegador.lua`
 
 Apoio ao debug no navegador (configurações do nvim-dap em plugins/web.lua)
 
 - **Quem usa:** `lua/plugins/web.lua`
-- **Depende de:** `lua/custom/web/liveserver.lua`
+- **Depende de:** `lua/custom/web/live_server.lua`
 - **Testes que citam:** nenhum pelo nome
 - **Funções públicas:**
   - `chrome()`: Caminho de um navegador baseado em Chromium, se houver
@@ -18,12 +18,12 @@ Apoio ao debug no navegador (configurações do nvim-dap em plugins/web.lua)
   - `default_url()`: URL provável do servidor de desenvolvimento do projeto
   - `ask_url()`: Pergunta a URL (valor padrão detectado); usado como função no dap
 
-## `lua/custom/web/liveserver.lua`
+## `lua/custom/web/live_server.lua`
 
 LIVE SERVER (clone do "Live Server" do VS Code, sem npm)
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/web/browser.lua`, `lua/plugins/web.lua`
-- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/servidor_pasta.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`, `lua/custom/servidores/seguranca/registro.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/web/depurar_no_navegador.lua`, `lua/plugins/web.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/servidor_pasta.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`
 - **Testes que citam:** `tests/base.lua`, `tests/celular.lua`, `tests/web.lua`
 - **Funções públicas:**
   - `serve_client(client, remote)`
@@ -38,11 +38,11 @@ LIVE SERVER (clone do "Live Server" do VS Code, sem npm)
   - `open()`
   - `status()`: Componente para a lualine
 
-## `lua/custom/web/requests.lua`
+## `lua/custom/web/requisicoes_http.lua`
 
 Coleção de requisições HTTP por projeto (arquivos .http do kulala)
 
-- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/web.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/web.lua`
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/web.lua`
 - **Funções públicas:**

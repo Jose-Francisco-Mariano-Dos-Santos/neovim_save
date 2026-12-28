@@ -3,14 +3,14 @@
 -- Compose (up/down/logs/ps/build), build de um Dockerfile e limpeza (prune).
 -- O painel de containers em si (logs, start/stop/remover) fica em
 -- custom/servidores/servicos.lua (docker); aqui ficam as ações de projeto.
--- Atalhos em <leader>kd* (lua/plugins/cloud.lua).
+-- Atalhos em <leader>kd* (lua/plugins/kubernetes.lua).
 ------------------------------------------------------------------
 local M = {}
-local ui = require("custom.base.ui")
+local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Docker")
 
 local function runner()
-  return require("custom.codigo.runner")
+  return require("custom.codigo.executar_projeto")
 end
 
 -- `docker compose` (plugin novo) ou `docker-compose` (antigo), o que existir
@@ -112,7 +112,7 @@ function M.images()
               vim.fn.setreg("+", c.id)
               return notify("Copiado: " .. c.id)
             end
-            require("custom.servidores.executar").confirm_run(nil, "Docker " .. a[1], a[3], function(code)
+            require("custom.servidores.executar_com_previa").confirm_run(nil, "Docker " .. a[1], a[3], function(code)
               if code == 0 then
                 notify("Removida: " .. c.name)
               end
@@ -138,7 +138,7 @@ function M.prune()
       end,
       function(x)
         ui.ask_yes("Isso remove containers parados, redes e imagens sem uso. Continuar?", function()
-          require("custom.servidores.executar").confirm_run(nil, "Docker prune", x[3], function(code)
+          require("custom.servidores.executar_com_previa").confirm_run(nil, "Docker prune", x[3], function(code)
             if code == 0 then
               notify("Limpeza concluída")
             end

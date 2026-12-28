@@ -7,9 +7,9 @@
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local Sistema = require("custom.servidores.este_pc.sistema")
-local notify = require("custom.base.ui").notifier("SSH deste PC")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local Sistema = require("custom.servidores.este_pc.servidor_ssh")
+local notify = require("custom.base.avisos_e_perguntas").notifier("SSH deste PC")
 
 ---------------------------------------------------------------
 -- Chave do outro aparelho: receber por curl (sem digitar), conferir, gravar
@@ -283,18 +283,23 @@ end
 --- Colar a chave (conteúdo do .pub). Chave quebrada: explica o motivo e
 --- pergunta de novo com o texto colado (dá para corrigir). → confirm_key
 function M.paste_key(cb, where)
-  require("custom.base.ui").input_valid("Chave pública (ssh-ed25519 AAAA... nome): ", "", function(text)
-    local key, why = Sistema.parse_pubkey(text)
-    if key then
-      return true
+  require("custom.base.avisos_e_perguntas").input_valid(
+    "Chave pública (ssh-ed25519 AAAA... nome): ",
+    "",
+    function(text)
+      local key, why = Sistema.parse_pubkey(text)
+      if key then
+        return true
+      end
+      return false,
+        ("Chave recusada: %s — cole a linha inteira do arquivo .pub (começa com ssh-ed25519 ou ssh-rsa; no outro aparelho: cat ~/.ssh/id_ed25519.pub)"):format(
+          why
+        )
+    end,
+    function(text)
+      M.confirm_key(Sistema.parse_pubkey(text), nil, cb, where)
     end
-    return false,
-      ("Chave recusada: %s — cole a linha inteira do arquivo .pub (começa com ssh-ed25519 ou ssh-rsa; no outro aparelho: cat ~/.ssh/id_ed25519.pub)"):format(
-        why
-      )
-  end, function(text)
-    M.confirm_key(Sistema.parse_pubkey(text), nil, cb, where)
-  end)
+  )
 end
 
 return M

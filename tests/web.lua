@@ -3,7 +3,7 @@ local H = ...
 local ok, section, wait, tmp, user = H.ok, H.section, H.wait, H.tmp, H.user
 section("Cenários: Live Server")
 do
-  local L = require("custom.web.liveserver")
+  local L = require("custom.web.live_server")
   local site = tmp .. "/ls/Área de trabalho/meu site" -- pasta com espaço e acento
   vim.fn.mkdir(site, "p")
   vim.fn.writefile({ "espaco" }, site .. "/pagina ção.txt")
@@ -51,7 +51,7 @@ do
   if ip then
     vim.fn.writefile({ "SEGREDO" }, site .. "/.env")
     local linked = pcall(vim.uv.fs_symlink, tmp .. "/ls/fora.txt", site .. "/atalho.txt")
-    local Registro = require("custom.servidores.seguranca.registro")
+    local Registro = require("custom.servidores.seguranca.acessos_abertos")
     local r = user({ "15 minutos" }, function()
       L.lan_toggle()
     end)
@@ -124,7 +124,7 @@ end
 
 section("Cenários: requisições e snippets")
 do
-  local Rq = require("custom.web.requests")
+  local Rq = require("custom.web.requisicoes_http")
   local cwd = vim.fn.getcwd()
   vim.cmd.enew()
   vim.cmd.cd(vim.fn.fnameescape(vim.fn.expand("~")))

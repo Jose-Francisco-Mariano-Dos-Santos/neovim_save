@@ -4,7 +4,7 @@
 local H = dofile("/cfg/tests/helpers.lua")
 local ok, section = H.ok, H.section
 local T = require("custom.projetos.templates")
-local uteis = require("custom.projetos.uteis")
+local uteis = require("custom.projetos.executar_e_compactar")
 
 --- passos "make <alvo>" (o 1º make de cada projeto Python cria o .venv e instala as dependências)
 local function make(...)

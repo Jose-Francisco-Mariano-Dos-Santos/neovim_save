@@ -19,8 +19,8 @@
 --                  ponta, então é confiável; parece tráfego web.
 ------------------------------------------------------------------
 local M = {}
-local O = require("custom.base.os") -- Linux / macOS / Windows
-local notify = require("custom.base.ui").notifier("SSH de outra rede")
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local notify = require("custom.base.avisos_e_perguntas").notifier("SSH de outra rede")
 
 -- prazo dos caminhos sem limite próprio (.onion, chisel): igual ao do link 443.
 -- Vencido, o <leader>kz pergunta se mantém; sem resposta, fecha.
@@ -104,7 +104,7 @@ end
 
 --- menu principal
 function M.open(ssh_info)
-  local Registro = require("custom.servidores.seguranca.registro")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
   if ssh_info and ssh_info.password then
     return notify(
       "O SSH deste PC ainda aceita SENHA: pela internet qualquer um tentaria adivinhar."
@@ -119,24 +119,29 @@ function M.open(ssh_info)
   M.methods(function(methods)
     local items = vim.deepcopy(methods)
     items[#items + 1] = { id = "help", label = "Como escolher? (bloqueios e qual método usar)" }
-    require("custom.base.ui").select(items, "Acesso de outra rede — do que passa em mais bloqueio", function(x)
-      local mark = x.ready == true and "● " or (x.ready == false and "○ " or "  ")
-      return mark .. x.label .. (x.hint and ("  —  " .. x.hint) or "")
-    end, function(x)
-      if not x then
-        return
-      elseif x.id == "help" then
-        require("custom.servidores.executar").explain("Acesso de outra rede", M.help_text())
-      elseif x.id == "tailscale" then
-        M.tailscale()
-      elseif x.id == "pinggy" then
-        M.pinggy()
-      elseif x.id == "onion" then
-        M.onion()
-      elseif x.id == "chisel" then
-        M.chisel()
+    require("custom.base.avisos_e_perguntas").select(
+      items,
+      "Acesso de outra rede — do que passa em mais bloqueio",
+      function(x)
+        local mark = x.ready == true and "● " or (x.ready == false and "○ " or "  ")
+        return mark .. x.label .. (x.hint and ("  —  " .. x.hint) or "")
+      end,
+      function(x)
+        if not x then
+          return
+        elseif x.id == "help" then
+          require("custom.servidores.executar_com_previa").explain("Acesso de outra rede", M.help_text())
+        elseif x.id == "tailscale" then
+          M.tailscale()
+        elseif x.id == "pinggy" then
+          M.pinggy()
+        elseif x.id == "onion" then
+          M.onion()
+        elseif x.id == "chisel" then
+          M.chisel()
+        end
       end
-    end)
+    )
   end, ssh_info)
 end
 
@@ -148,7 +153,7 @@ function M.tailscale()
     if ts and ts.up and ts.ip then
       local cmd = ("ssh %s@%s"):format(user(), ts.ip)
       vim.fn.setreg("+", cmd)
-      return require("custom.servidores.executar").explain("Tailscale: entrar neste PC", {
+      return require("custom.servidores.executar_com_previa").explain("Tailscale: entrar neste PC", {
         "# Pronto — este PC está na sua malha Tailscale",
         "",
         "No OUTRO computador (com Tailscale ligado na MESMA conta), rode (copiado):",
@@ -160,7 +165,7 @@ function M.tailscale()
         "entre com a mesma conta. `tailscale ssh` dispensa até a chave, se você ligar.",
       })
     end
-    require("custom.servidores.executar").explain("Tailscale (ainda não ligado)", {
+    require("custom.servidores.executar_com_previa").explain("Tailscale (ainda não ligado)", {
       "# Deixar este PC acessível de qualquer rede com o Tailscale",
       "",
       O.has("tailscale") and "O Tailscale está instalado, mas desligado." or "O Tailscale ainda não está instalado.",
@@ -179,8 +184,8 @@ end
 -- Método 2: link pela porta 443 (pinggy + ponte TLS)
 ---------------------------------------------------------------
 function M.pinggy()
-  local Pinggy = require("custom.servidores.compartilhar.pinggy")
-  local Registro = require("custom.servidores.seguranca.registro")
+  local Pinggy = require("custom.servidores.compartilhar.link_pinggy")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
   notify("Criando o link temporário pela porta 443 (uns 5 a 10 segundos)...")
   M.sshd_port(function(sshd)
     require("custom.servidores.este_pc.ponte_tls").start(
@@ -242,20 +247,20 @@ end
 --- aparece quando o sistema mostra o dono do processo: sem root, o Linux e o
 --- macOS escondem o do sshd), depois o `Port` do sshd_config, depois 22.
 function M.sshd_port(cb)
-  require("custom.base.os").listening_ports(function(list)
+  require("custom.base.sistema_operacional").listening_ports(function(list)
     for _, e in ipairs(list or {}) do
       if e.proc and e.proc:find("sshd") then
         return cb(e.port)
       end
     end
-    cb(require("custom.servidores.este_pc.sistema").sshd_config_port() or 22)
+    cb(require("custom.servidores.este_pc.servidor_ssh").sshd_config_port() or 22)
   end)
 end
 
 function M.onion()
   local Onion = require("custom.servidores.este_pc.acesso_onion")
-  local Registro = require("custom.servidores.seguranca.registro")
-  if not require("custom.base.os").has("tor") then
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
+  if not require("custom.base.sistema_operacional").has("tor") then
     return notify("Para o .onion é preciso o pacote tor neste PC (:DevCheck).", vim.log.levels.WARN)
   end
   notify("Subindo o serviço oculto Tor. A 1ª vez leva 1-2 min (o Tor precisa conectar)...")
@@ -279,7 +284,7 @@ function M.onion()
         end,
       })
       vim.fn.setreg("+", cmd)
-      require("custom.servidores.executar").explain("Acesso por .onion aberto", {
+      require("custom.servidores.executar_com_previa").explain("Acesso por .onion aberto", {
         "# Entrar neste PC pelo Tor (passa onde quase nada passa)",
         "",
         "O serviço já está PUBLICADO (o Tor deste PC conectou 100%). Endereço (copiado):",
@@ -336,7 +341,7 @@ function M.chisel()
   local Chisel = require("custom.rede.chisel")
   local server = Chisel.server()
   if not server then
-    return require("custom.servidores.executar").explain("Chisel (sem servidor ainda)", {
+    return require("custom.servidores.executar_com_previa").explain("Chisel (sem servidor ainda)", {
       "# Entrar neste PC pela sua VPS, com o chisel",
       "",
       "O chisel tunela o SSH por cima de HTTP(S) a partir de um servidor SEU, o que",
@@ -348,8 +353,8 @@ function M.chisel()
       "3. No outro computador: `ssh -p <porta da VPS> " .. user() .. "@<IP da VPS>`.",
     })
   end
-  local Registro = require("custom.servidores.seguranca.registro")
-  require("custom.base.ui").input_port("Porta na sua VPS onde o SSH vai aparecer: ", 2222, function(rp)
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
+  require("custom.base.avisos_e_perguntas").input_port("Porta na sua VPS onde o SSH vai aparecer: ", 2222, function(rp)
     Chisel.ensure(function()
       -- a porta de verdade do sshd deste PC (nem sempre é a 22), como no .onion
       M.sshd_port(function(port)

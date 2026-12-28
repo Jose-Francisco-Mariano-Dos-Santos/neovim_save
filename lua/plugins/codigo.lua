@@ -1,16 +1,16 @@
--- Código: painel de Projeto (<leader>r; lógica em lua/custom/codigo/runner.lua), GoogleTest e clangd (C/C++).
+-- Código: painel de Projeto (<leader>r; lógica em lua/custom/codigo/executar_projeto.lua), GoogleTest e clangd (C/C++).
 return {
-  -- Runner (lua/custom/codigo/runner.lua)
+  -- Runner (lua/custom/codigo/executar_projeto.lua)
   {
     "folke/snacks.nvim",
-    -- <leader>r abre direto o painel de Projeto (lua/custom/codigo/painel.lua). As letras
+    -- <leader>r abre direto o painel de Projeto (lua/custom/codigo/painel_do_projeto.lua). As letras
     -- do painel são as mesmas de antes: <leader>r r = executar, b = compilar, t = testar,
     -- T = testar arquivo, f/i/x/X/d = arquivo avulso, s = tarefas, c = comando, l = repetir.
     keys = {
       {
         "<leader>r",
         function()
-          require("custom.codigo.painel").open()
+          require("custom.codigo.painel_do_projeto").open()
         end,
         desc = "Projeto: Executar/Compilar (painel)",
       },
@@ -36,7 +36,7 @@ return {
       {
         "<leader>ci",
         function()
-          require("custom.codigo.cpp").implement()
+          require("custom.codigo.cpp_gerar_funcao").implement()
         end,
         ft = { "c", "cpp" },
         desc = "Implementar no .cpp (declaração sob o cursor)",
@@ -55,11 +55,11 @@ return {
   },
 
   -- C++: clangd com mais informação útil (o extra lang.clangd já configura o resto).
-  -- -j = núcleos detectados (custom/base/cores.lua); avisa quantos na 1ª vez que o clangd sobe.
+  -- -j = núcleos detectados (custom/base/nucleos_cpu.lua); avisa quantos na 1ª vez que o clangd sobe.
   {
     "neovim/nvim-lspconfig",
     opts = function(_, opts)
-      local cores = require("custom.base.cores")
+      local cores = require("custom.base.nucleos_cpu")
       opts.servers = opts.servers or {}
       opts.servers.clangd = opts.servers.clangd or {}
       opts.servers.clangd.cmd = {
@@ -72,7 +72,7 @@ return {
         "--fallback-style=llvm",
         "-j=" .. cores.jobs(),
         "--pch-storage=memory",
-        -- ESP32/PlatformIO: deixa o clangd perguntar ao xtensa/riscv-gcc onde estão os headers (lua/custom/codigo/esp.lua)
+        -- ESP32/PlatformIO: deixa o clangd perguntar ao xtensa/riscv-gcc onde estão os headers (lua/custom/codigo/placas.lua)
         "--query-driver=**/.platformio/packages/toolchain-*/bin/*",
       }
       -- arquivo C/C++ avulso: o clangd usa as mesmas flags do <leader>rf (C++20)
@@ -81,7 +81,7 @@ return {
         callback = function(ev)
           local client = vim.lsp.get_client_by_id(ev.data.client_id)
           if client and client.name == "clangd" then
-            require("custom.codigo.runner").clangd_single(client, ev.buf)
+            require("custom.codigo.executar_projeto").clangd_single(client, ev.buf)
           end
         end,
       })

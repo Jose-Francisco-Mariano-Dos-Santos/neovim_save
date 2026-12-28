@@ -7,20 +7,20 @@
 --   ✔        nada exposto
 --
 -- Partes (lua/custom/servidores/seguranca/):
---   registro.lua   o que o NEOVIM abriu, com prazo (compartilhar, SSH deste PC)
---   varredura.lua  o que está aberto POR FORA (apps, containers, SSH do sistema)
---   vigia.lua      avisos em segundo plano (prazo vencido, aberto há muito tempo)
---   init.lua       esta tela
+--   acessos_abertos.lua          o que o NEOVIM abriu, com prazo (compartilhar, SSH deste PC)
+--   procurar_portas_abertas.lua  o que está aberto POR FORA (apps, containers, SSH do sistema)
+--   verificacao_automatica.lua   avisos em segundo plano (prazo vencido, aberto há muito tempo)
+--   init.lua                     esta tela
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
-local Lista = require("custom.base.lista")
-local Tuneis = require("custom.servidores.tuneis")
-local Registro = require("custom.servidores.seguranca.registro")
-local Varredura = require("custom.servidores.seguranca.varredura")
-local Vigia = require("custom.servidores.seguranca.vigia")
+local Lista = require("custom.base.janela_de_lista")
+local Tuneis = require("custom.servidores.tuneis_ssh")
+local Registro = require("custom.servidores.seguranca.acessos_abertos")
+local Varredura = require("custom.servidores.seguranca.procurar_portas_abertas")
+local Vigia = require("custom.servidores.seguranca.verificacao_automatica")
 local EstePC = require("custom.servidores.este_pc")
-local notify = require("custom.base.ui").notifier("Segurança")
+local notify = require("custom.base.avisos_e_perguntas").notifier("Segurança")
 
 local HIGH, MED, LOW, OK = "✖", "▲", "●", "✔"
 local HL = { alto = "DiagnosticError", medio = "DiagnosticWarn", baixo = "DiagnosticInfo" }
@@ -114,9 +114,9 @@ function M.open()
         lows[#lows + 1] =
           { label = "túnel " .. (t.tunnel.name or key), url = ("localhost:%d"):format(t.tunnel["local"]) }
       end
-      if package.loaded["custom.web.liveserver"] and require("custom.web.liveserver").port then
+      if package.loaded["custom.web.live_server"] and require("custom.web.live_server").port then
         lows[#lows + 1] =
-          { label = "Live Server", url = ("localhost:%d"):format(require("custom.web.liveserver").port) }
+          { label = "Live Server", url = ("localhost:%d"):format(require("custom.web.live_server").port) }
       end
 
       local function draw(scan)
@@ -350,7 +350,7 @@ function M.open()
       {
         "?",
         function()
-          require("custom.servidores.executar").explain("Segurança — ajuda", HELP)
+          require("custom.servidores.executar_com_previa").explain("Segurança — ajuda", HELP)
         end,
         "ajuda",
       },

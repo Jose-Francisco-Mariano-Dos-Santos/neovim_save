@@ -19,7 +19,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | `lua/custom/` | a **lógica** própria; cada módulo só é carregado quando você usa um atalho ou comando dele |
 | `templates/`, `snippets/` | conteúdo seu, editável à mão |
 | `docs/guias/` | estes guias |
-| `ts/`, `queries/` | consultas do tree-sitter (desempenho e refatoração em Go) |
+| `treesitter/`, `queries/` | consultas do tree-sitter (desempenho e refatoração em Go) |
 | `bin/` | scripts usados fora do Neovim (`esp`) |
 | `tests/` | testes automáticos |
 
@@ -32,20 +32,25 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 │   ├── guias/                   guias "como fazer" (:Guias, <leader>Ug)
 │   └── TESTES_PENDENTES.txt     o que ainda falta testar
 ├── lua/
-│   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/setup.lua)
-│   ├── plugins/                 ui, editor, disable, noice, refactor, ai, codigo, cmake, esp,
-│   │                            java, cloud, servidores, web, projetos, banco, markdown, reverso
-│   └── custom/
-│       ├── base/                os (Linux/macOS/Windows), ui (perguntas/avisos), lista (telas), setup, cores
-│       ├── interface/           dashboard, wk_labels, searchcount, tabelas, links, guias
-│       ├── codigo/              painel, runner, cmake, esp, cpp, ai, aprender, banco
-│       ├── projetos/            templates, snippets, uteis
-│       ├── web/                 liveserver, browser, requests
+│   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/inicializacao.lua)
+│   ├── plugins/                 aparencia, atalhos, banco_de_dados, claude, cmake, codigo, desativados,
+│   │                            editor, formatacao, java, kubernetes, markdown, mensagens, placas,
+│   │                            projetos, rede, refatorar, reverso, servidores, web
+│   └── custom/                  (resumo de cada arquivo em docs/mapa/)
+│       ├── base/                sistema_operacional, avisos_e_perguntas, janela_de_lista,
+│       │                        inicializacao, nucleos_cpu, arquivos_repetidos
+│       ├── interface/           tela_inicial, atalhos/, contador_de_busca, tabelas_markdown,
+│       │                        links_markdown, guias
+│       ├── codigo/              painel_do_projeto, executar_projeto, cmake, cpp_gerar_funcao, placas,
+│       │                        docker, banco_de_dados, pedidos_ao_claude, aprender
+│       ├── projetos/            templates, snippets, buscar_e_substituir, executar_e_compactar
+│       ├── web/                 live_server, depurar_no_navegador, requisicoes_http
 │       ├── reverso/             engenharia reversa (índice no init.lua)
-│       ├── manutencao/          devcheck (dependências do sistema, script avulso), espaco (disco)
-│       ├── rede/                VPN, Tor, hotspot, chisel, saída para a internet
-│       └── servidores/          painel, ssh, rede, monitor, túneis, este_pc/, seguranca/,
-│                                compartilhar/, publicar/
+│       ├── manutencao/          devcheck (dependências do sistema, script avulso), espaco_em_disco
+│       ├── rede/                VPN, Tor, hotspot, chisel, saída para a internet (índice no init.lua)
+│       └── servidores/          painel_geral, ssh, tuneis_ssh, monitor... (índice no init.lua),
+│                                este_pc/, seguranca/, compartilhar/, publicar/
+├── treesitter/                  consultas do tree-sitter usadas por base/inicializacao.lua
 ├── templates/<categoria>/       templates de arquivo e de projeto (.tree)
 ├── snippets/<filetype>.json     snippets (formato VS Code)
 └── tests/                       run.lua + um arquivo por área; vps.sh = servidor de teste
@@ -55,21 +60,21 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 
 | Quero… | Onde |
 |---|---|
-| reativar um plugin desligado | apagar a linha dele em `lua/plugins/disable.lua` |
-| voltar o `vim-dadbod` | em `lua/plugins/banco.lua`, apagar os três `enabled = false` e o spec do blink.cmp |
-| fundo sólido no tema | `transparent = false` em `lua/plugins/ui.lua` |
-| outro tema | `<leader>uC` para experimentar; fixe em `lua/plugins/ui.lua` |
+| reativar um plugin desligado | apagar a linha dele em `lua/plugins/desativados.lua` |
+| voltar o `vim-dadbod` | em `lua/plugins/banco_de_dados.lua`, apagar os três `enabled = false` e o spec do blink.cmp |
+| fundo sólido no tema | `transparent = false` em `lua/plugins/aparencia.lua` |
+| outro tema | `<leader>uC` para experimentar; fixe em `lua/plugins/aparencia.lua` |
 | nome, ícone ou cor de um grupo de atalhos | tabela `M.groups` em `lua/custom/interface/atalhos/grupos.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow) |
-| texto de um atalho no painel | `lua/custom/interface/wk_labels.lua` (até ~29 colunas para caber); apagar a linha volta ao original |
+| texto de um atalho no painel | `lua/custom/interface/atalhos/rotulos.lua` (até ~29 colunas para caber); apagar a linha volta ao original |
 | trocar o painel de atalhos pelo which-key (padrão do LazyVim) | apagar `lua/plugins/atalhos.lua` e o bloco do painel em `lua/config/autocmds.lua` |
-| voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `ui.lua` |
-| mudar uma seção da tela inicial | a função dela (`M.project`, `M.menu`, `M.recent`, `M.projects`, `M.machine`) em `lua/custom/interface/dashboard.lua`; a ordem é a lista `sections` em `ui.lua` |
-| tirar LSPs/CMake da barra | bloco `lualine` em `ui.lua` |
-| contador de busca no canto (padrão) | apagar `lua/plugins/noice.lua` e a linha do `searchcount` em `lua/custom/base/setup.lua` |
-| voltar as cores completas do C++ | apagar a chamada `slim_cpp_highlights()` em `setup.lua` |
-| voltar as consultas originais do tree-sitter | apagar o bloco "Tree-sitter: queries de injeção enxutas" em `setup.lua` |
+| voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `lua/plugins/aparencia.lua` |
+| mudar uma seção da tela inicial | a função dela (`M.project`, `M.menu`, `M.recent`, `M.projects`, `M.machine`) em `lua/custom/interface/tela_inicial.lua`; a ordem é a lista `sections` em `lua/plugins/aparencia.lua` |
+| tirar LSPs/CMake da barra | bloco `lualine` em `lua/plugins/aparencia.lua` |
+| contador de busca no canto (padrão) | apagar `lua/plugins/mensagens.lua` e a linha do `contador_de_busca` em `lua/custom/base/inicializacao.lua` |
+| voltar as cores completas do C++ | apagar a chamada `slim_cpp_highlights()` em `inicializacao.lua` |
+| voltar as consultas originais do tree-sitter | apagar o bloco "Tree-sitter: queries de injeção enxutas" em `inicializacao.lua` |
 | religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
-| núcleos usados pelo clangd/CMake | `lua/custom/base/cores.lua` |
+| núcleos usados pelo clangd/CMake | `lua/custom/base/nucleos_cpu.lua` |
 | autor e e-mail dos templates | criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
 | um atalho seu | `lua/config/keymaps.lua` (ex.: `vim.keymap.set("n", "<leader>Uh", "<cmd>echo 'oi'<cr>", { desc = "Diz oi" })`) |
 
@@ -112,7 +117,7 @@ Tempos numa máquina de 2 núcleos: tempo até a tela aparecer, mais a "travada"
 
 **O que foi feito:**
 - consultas do tree-sitter compiladas só no primeiro uso (o LazyVim compilava tudo para saber se existia);
-- consultas mais leves para C++ e JS/TS (`ts/*.scm`);
+- consultas mais leves para C++ e JS/TS (`treesitter/*.scm`);
 - todos os plugins próprios carregam por atalho, comando ou tipo de arquivo;
 - comandos externos rodam em segundo plano, e a busca tem limite de tempo;
 - linguagens condicionais (só ligam com o programa instalado); verificação de atualizações 1× por dia;

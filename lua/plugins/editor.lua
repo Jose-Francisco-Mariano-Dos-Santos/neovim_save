@@ -1,4 +1,4 @@
--- Substitutos leves para plugins removidos em disable.lua.
+-- Substitutos leves para plugins removidos em desativados.lua.
 
 --- Arquivos do projeto (rg --files respeita o .gitignore; sem rg, glob)
 local function project_files()
@@ -29,7 +29,7 @@ local function vim_grep(pattern)
   end
   -- pré-filtro: só abre os arquivos que já têm o trecho literal da busca
   -- (nil quando a regex não garante trecho nenhum: aí lê todos os arquivos)
-  local files = files_with(require("custom.projetos.busca").literal_seed(pattern)) or project_files()
+  local files = files_with(require("custom.projetos.buscar_e_substituir").literal_seed(pattern)) or project_files()
   local items = {}
   for _, file in ipairs(files) do
     local stat = vim.uv.fs_stat(file)
@@ -89,7 +89,7 @@ return {
   {
     "folke/snacks.nvim",
     keys = {
-      -- <leader>E é o grupo das placas (lua/plugins/esp.lua): o Explorer (cwd) do LazyVim
+      -- <leader>E é o grupo das placas (lua/plugins/placas.lua): o Explorer (cwd) do LazyVim
       -- ali fazia o Neovim esperar a próxima tecla. Continua em <leader>fE.
       { "<leader>E", false },
       -- trouble -> snacks picker

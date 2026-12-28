@@ -4,12 +4,12 @@ local has_php = vim.fn.executable("php") == 1
 
 local function live(fn)
   return function()
-    require("custom.web.liveserver")[fn]()
+    require("custom.web.live_server")[fn]()
   end
 end
 
 return {
-  -- Live Server (lua/custom/web/liveserver.lua) — carregado só ao usar
+  -- Live Server (lua/custom/web/live_server.lua) — carregado só ao usar
   {
     "folke/snacks.nvim",
     keys = {
@@ -19,7 +19,7 @@ return {
       {
         "<leader>Wn",
         function()
-          require("custom.codigo.runner").tasks()
+          require("custom.codigo.executar_projeto").tasks()
         end,
         desc = "Scripts npm / tarefas",
       },
@@ -31,7 +31,7 @@ return {
             -- sem isso o npm install rodaria na pasta atual e criaria package-lock.json/node_modules nela
             return vim.notify("Nenhum package.json acima deste arquivo", vim.log.levels.WARN, { title = "npm" })
           end
-          require("custom.codigo.runner").exec("npm install", root)
+          require("custom.codigo.executar_projeto").exec("npm install", root)
         end,
         desc = "npm install",
       },
@@ -42,10 +42,10 @@ return {
     opts = function(_, opts)
       table.insert(opts.sections.lualine_x, 1, {
         function()
-          return require("custom.web.liveserver").status()
+          return require("custom.web.live_server").status()
         end,
         cond = function()
-          return package.loaded["custom.web.liveserver"] ~= nil and require("custom.web.liveserver").port ~= nil
+          return package.loaded["custom.web.live_server"] ~= nil and require("custom.web.live_server").port ~= nil
         end,
         color = function()
           return { fg = Snacks.util.color("String") }
@@ -64,15 +64,15 @@ return {
           return { fg = Snacks.util.color("DiagnosticError") }
         end,
       })
-      -- saída da rede (lua/custom/rede/saida.lua): "󰖂 wg0" / "󰖟 proxy" quando a
+      -- saída da rede (lua/custom/rede/conexao_atual.lua): "󰖂 wg0" / "󰖟 proxy" quando a
       -- saída NÃO é direta (VPN/proxy/Tor ativos). A detecção é barata (lê as
       -- interfaces e as variáveis de ambiente), então pode avaliar no redraw.
       table.insert(opts.sections.lualine_x, 1, {
         function()
-          return require("custom.rede.saida").status()
+          return require("custom.rede.conexao_atual").status()
         end,
         cond = function()
-          return require("custom.rede.saida").status() ~= ""
+          return require("custom.rede.conexao_atual").status() ~= ""
         end,
         color = function()
           return { fg = Snacks.util.color("DiagnosticWarn") }
@@ -122,21 +122,21 @@ return {
     ft = { "html", "javascriptreact", "typescriptreact", "svelte", "vue", "htmlangular", "php", "blade", "xml" },
   },
 
-  -- Coleção de requisições HTTP (lua/custom/web/requests.lua) sobre o kulala
+  -- Coleção de requisições HTTP (lua/custom/web/requisicoes_http.lua) sobre o kulala
   {
     "folke/snacks.nvim",
     keys = {
       {
         "<leader>Ro",
         function()
-          require("custom.web.requests").open()
+          require("custom.web.requisicoes_http").open()
         end,
         desc = "Coleção de Requisições (.http)",
       },
       {
         "<leader>Ra",
         function()
-          require("custom.web.requests").generate()
+          require("custom.web.requisicoes_http").generate()
         end,
         desc = "Gerar Requisições das Rotas",
       },
@@ -149,7 +149,7 @@ return {
   {
     "mason-org/mason.nvim",
     opts = function(_, opts)
-      if require("custom.web.browser").firefox() then
+      if require("custom.web.depurar_no_navegador").firefox() then
         opts.ensure_installed = opts.ensure_installed or {}
         table.insert(opts.ensure_installed, "firefox-debug-adapter")
       end
@@ -157,7 +157,7 @@ return {
   },
   -- eslint/css/json/html-lsp trazem cada um a mesma cópia do pacote npm (~95 MB):
   -- depois que o Mason instala ou atualiza um deles, os arquivos iguais viram
-  -- hardlink (lua/custom/base/repetidos.lua). `init` não mescla entre specs; por
+  -- hardlink (lua/custom/base/arquivos_repetidos.lua). `init` não mescla entre specs; por
   -- isso o registro vai no `opts` (roda quando o Mason carrega) e espera o setup.
   {
     "mason-org/mason.nvim",
@@ -166,7 +166,7 @@ return {
         local ok, registry = pcall(require, "mason-registry")
         if ok then
           registry:on("package:install:success", function(pkg)
-            require("custom.base.repetidos").mason(pkg.name)
+            require("custom.base.arquivos_repetidos").mason(pkg.name)
           end)
         end
       end)
@@ -177,7 +177,7 @@ return {
     optional = true,
     opts = function()
       local dap = require("dap")
-      local browser = require("custom.web.browser")
+      local browser = require("custom.web.depurar_no_navegador")
 
       if not dap.adapters.firefox then
         dap.adapters.firefox = { type = "executable", command = "firefox-debug-adapter" }
@@ -292,7 +292,7 @@ return {
     end,
   },
 
-  -- Laravel: parser Blade, só com PHP instalado (filetype em custom/base/setup.lua).
+  -- Laravel: parser Blade, só com PHP instalado (filetype em custom/base/inicializacao.lua).
   -- Artisan fica em <leader>rs (tarefas).
   {
     "nvim-treesitter/nvim-treesitter",

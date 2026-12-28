@@ -12,7 +12,7 @@
 ------------------------------------------------------------------
 local M = {}
 local uv = vim.uv
-local O = require("custom.base.os") -- Linux / macOS / Windows
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 
 local mime = {
   html = "text/html; charset=utf-8",
