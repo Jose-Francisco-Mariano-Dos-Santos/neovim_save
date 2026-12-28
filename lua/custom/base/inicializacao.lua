@@ -196,20 +196,20 @@ cmd(
   end,
   { nargs = "?", complete = "file", desc = "Engenharia reversa: desmontar, descompilar, hex, processos (<leader>B)" }
 )
-cmd("RedTeam", function(o)
-  local rt = require("custom.red_team")
-  if o.args == "report" then
-    rt.show_report()
-  else
-    rt.open()
-  end
-end, {
-  nargs = "?",
-  complete = function()
-    return { "report" }
-  end,
-  desc = "Red Team: ferramentas de pentest (<leader>H); :RedTeam report = relatório",
-})
+for name, team in pairs({
+  RedTeam = { "red_team", "Red Team: ferramentas de pentest (<leader>H)" },
+  BlueTeam = { "blue_team", "Blue Team: ferramentas de defesa (<leader>A)" },
+}) do
+  cmd(name, function(o)
+    require("custom.arsenal").command(team[1], o.args)
+  end, {
+    nargs = "?",
+    complete = function()
+      return { "report" }
+    end,
+    desc = team[2] .. "; :" .. name .. " report = relatório",
+  })
+end
 cmd("Aprender", function(o)
   require("custom.codigo.aprender").open(o.args)
 end, {

@@ -37,7 +37,7 @@ local areas = {
   "devcheck",
   "espaco",
   "reverso",
-  "red_team",
+  "arsenal",
 }
 local only = arg and arg[1]
 for _, area in ipairs(areas) do

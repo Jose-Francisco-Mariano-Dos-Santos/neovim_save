@@ -99,6 +99,26 @@ function M.shell(cmd)
   return { "sh", "-c", cmd }
 end
 
+--- roda `cmd` e deixa um shell interativo aberto no mesmo terminal
+function M.shell_and_stay(cmd)
+  if M.is_win then
+    return { "cmd.exe", "/d", "/s", "/k", cmd }
+  end
+  return { "sh", "-c", cmd .. '; echo; exec "${SHELL:-sh}"' }
+end
+
+local apt_names -- pacotes que a distribuição oferece (lidos uma vez por sessão)
+--- O apt desta distribuição tem o pacote? (Debian/Ubuntu e derivados)
+function M.apt_has(package)
+  if not apt_names then
+    apt_names = {}
+    for name in (vim.fn.system({ "apt-cache", "pkgnames" }) or ""):gmatch("[^\n]+") do
+      apt_names[name] = true
+    end
+  end
+  return apt_names[package] == true
+end
+
 --- aspas para o shell local (sh: '...' · cmd: "...")
 function M.quote(arg)
   arg = tostring(arg)

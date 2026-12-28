@@ -46,6 +46,7 @@ anterior e o próximo.
 | Programar em C/C++, CMake, programação competitiva, jogos | [C e C++](03-cpp.md) |
 | Entender o que um programa faz por dentro (binário, memória, chamadas) | [Analisar programas](04-analisar-programas.md) |
 | Testar a segurança de um alvo que você pode atacar (recon, web, senhas, Wi‑Fi) | [Red Team](19-red-team.md) |
+| Defender: auditar o PC, vigiar a rede, investigar, achar falhas no meu código | [Blue Team](20-blue-team.md) |
 | Fazer um site ou uma API e ver no navegador/celular | [Web e APIs](05-web-e-apis.md) |
 | Colocar algo na internet (link temporário ou servidor fixo) | [Publicar](06-publicar.md) |
 | Cuidar do que já está no ar: logs, banco, monitor, segurança | [Gerenciar servidores e apps](07-gerenciar.md) |
@@ -69,6 +70,7 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 |---|---|---|
 | `<leader>r` | Projeto | rodar, compilar, testar, argumentos, entrada |
 | `<leader>B` | Engenharia reversa | analisar um binário parado ou rodando |
+| `<leader>H` / `<leader>A` | Red Team / Blue Team | ferramentas de ataque e de defesa: abrir e instalar |
 | `<leader>ks` | Servidores | o que existe, o que está no ar, o que este PC mostra na rede |
 | `<leader>kw` | Publicar | deploy do projeto atual num servidor |
 | `<leader>kz` | Segurança | tudo que este PC está expondo, com prazo |

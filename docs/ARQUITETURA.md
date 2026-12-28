@@ -99,19 +99,23 @@ Regras desta pasta:
 - JSON de fora (`tailscale status --json`) traz `null` como `vim.NIL`: confira com `type(x) == "table"` antes de indexar.
 - Leitores de saída (`parse_*`, `is_vpn_name`, `merge_wg`) são funções puras, testadas com texto gravado em `tests/rede.lua`.
 
-### Red Team: `lua/custom/red_team/` (`<leader>H`, `:RedTeam`)
+### Arsenal, Red Team e Blue Team: `lua/custom/arsenal/` (`<leader>H`, `<leader>A`, `:RedTeam`, `:BlueTeam`)
 
-Painel de ferramentas de teste de intrusão (TUIs e consoles) agrupadas por
-objetivo (recon, web+crawling, interceptação de rede, senhas/cripto, Wi-Fi,
-exploração/AD, wordlists). `M.tools` descreve cada uma (executável, repositório
-no GitHub, como abrir e como instalar); `M.sections` é a ordem na tela. A
-instalação sai **sempre de fonte oficial**: `METHODS`/`ORDER` escolhem, por
-sistema, entre o gerenciador de pacotes, `go`/`cargo`/`pipx`/`npm` ou o
-instalador do próprio projeto (`script`) — nunca um repositório clonado às
-cegas; a tecla `g` abre o repositório para conferir o código. Pacote de dados
-(SecLists) tem `data=true`+`paths` e é detectado por pasta, não por executável.
-No Windows, o que não tem `choco`/`cargo`/`pipx`/`npm` fica como "via WSL".
-Lista nova: edite `M.tools` e `M.sections` (o teste `tests/red_team.lua` cobra).
+| Assunto | Arquivo |
+|---|---|
+| Painel (só a tela e as teclas), igual para os dois times | `init.lua` |
+| Lista de times, campos de cada ferramenta (documentados no topo), `each` e `lint` | `catalogo.lua` |
+| Ferramentas de ataque / de defesa (só dados) | `red_team.lua` / `blue_team.lua` |
+| Estado no PC e comando oficial por sistema (`METHODS`/`ORDER`) | `instalacao.lua` |
+| Contagem e relatório | `relatorio.lua` |
+
+Regras desta pasta:
+- **Instalação sempre de fonte oficial**: gerenciador de pacotes, `go`/`cargo`/`pipx`/`gem`/`npm` ou o instalador do próprio projeto (`script`), nunca `curl | sh`. Snap ou tap feito por terceiros não entra. `g` abre o repositório.
+- **O jeito de instalar é o primeiro que já funciona neste PC** (`Instalacao.options`): pacote `apt` só vale se a distribuição o tiver (`O.apt_has`), porque o Kali tem vários que o Debian não tem.
+- Ferramenta nova: um bloco em `M.tools` e o id em **uma** categoria de `M.sections` (o teste cobra). Time novo: um arquivo de dados e o id em `Catalogo.teams`.
+- Executável com nome comum: `native = true` ignora scripts homônimos (`httpx` do Python).
+
+Funções, histórico e pendências: `docs/HANDOFF_RED_TEAM.md`.
 
 ### Engenharia reversa: `lua/custom/reverso/` (`<leader>B`, `:Reverso`)
 

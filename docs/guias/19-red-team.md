@@ -14,8 +14,9 @@ e instalando as que faltam **de fonte oficial**. Abre com `<leader>H` ou
 ## Você vai precisar
 
 - Nada para abrir o painel. Para instalar as ferramentas, conforme a escolhida:
-  o gerenciador de pacotes do sistema (apt/brew/choco), ou `go`, `cargo` ou
-  `pipx` — o painel avisa qual falta e mostra o comando antes de rodar.
+  o gerenciador de pacotes do sistema (apt/brew/choco), ou `go`, `cargo`,
+  `pipx` ou `gem`. O painel escolhe o caminho que já funciona neste PC, avisa
+  quando falta algo e mostra o comando antes de rodar.
 - No **Windows**, a maioria roda pela WSL (Linux); o painel marca essas com `◌`.
 
 ## No fim você sabe
@@ -30,32 +31,38 @@ Dentro do painel (`<leader>H`):
 
 | Tecla | O que faz |
 |---|---|
-| `<CR>` | abre a ferramenta (ou instala, se faltar) |
-| `i` | instala de fonte oficial (mostra o comando antes) |
+| `<CR>` | abre a ferramenta (ou instala, se faltar). As que não têm tela própria mostram a ajuda e deixam o terminal aberto |
+| `i` | instala de fonte oficial (mostra o comando antes, e os outros caminhos) |
 | `g` | abre o repositório no GitHub para **ver o código** |
+| `y` | copia o comando de instalação |
+| `R` | relatório do que está instalado (também `:RedTeam report`) |
+| `f` | filtra: todas, só prontas, só as que faltam |
+| `<Tab>` | troca para o [Blue Team](20-blue-team.md) (defesa) |
 | `t` | abre um terminal com as ferramentas no PATH |
 | `r` | atualiza a lista (depois de instalar) |
 | `?` | lista todas as teclas · `q` fecha |
 
 O sinal na frente diz o estado: `✓` pronta · `○` dá para instalar aqui · `◌`
-só pela WSL.
+sem instalação neste sistema (no Windows, use a WSL). Ao lado de cada categoria, quantas já estão prontas (`2/7`).
 
 ## As ferramentas
 
-| Grupo | Ferramentas |
-|---|---|
-| Reconhecimento | nmap, masscan, naabu, subfinder, amass, dnsx, dnsrecon, httpx |
-| Web (varredura e crawling) | nuclei, OWASP ZAP, nikto, wpscan, sqlmap, ffuf, feroxbuster, gobuster, dirsearch, katana, hakrawler, gau, waybackurls, wuzz |
-| OSINT e vazamentos | trufflehog, gitleaks, whatweb, wafw00f, cloud_enum, s3scanner |
-| Interceptação (proxy e pacotes) | mitmproxy, termshark, tshark, tcpdump, bettercap, responder, proxychains‑ng |
-| Payloads e fuzzing | dalfox (XSS), httprobe |
-| Senhas e cripto | hashcat, john, hydra, hashID, CyberChef |
-| Wi‑Fi | aircrack‑ng, wifite2, hcxdumptool |
-| Exploração e Active Directory | metasploit, sliver, NetExec, impacket, BloodHound, smbmap, enum4linux‑ng, kerbrute, Evil‑WinRM, Certipy |
-| Alvos e listas | SecLists (wordlists) |
+As categorias seguem a ordem de um teste: reconhecer, entrar, avançar.
 
-São ~56 ferramentas. O painel mostra `✓`/`○`/`◌`; `R` gera um relatório do que
-está instalado, `y` copia o comando de instalação, `g` abre o repositório.
+| Categoria | Ferramentas |
+|---|---|
+| Reconhecimento: portas e DNS | Nmap, masscan, Naabu, RustScan, Subfinder, Amass, dnsx, dnsrecon |
+| Web: mapear o alvo | httpx, httprobe, gowitness, WhatWeb, wafw00f, katana, hakrawler, gau, waybackurls |
+| Web: descobrir conteúdo | ffuf, feroxbuster, Gobuster, dirsearch, Arjun |
+| Web: vulnerabilidades | Nuclei, OWASP ZAP, Nikto, WPScan, sqlmap, dalfox (XSS) |
+| OSINT, vazamentos e nuvem | TruffleHog, gitleaks, cloud_enum, S3Scanner, Sherlock |
+| Interceptação: proxy e pacotes | mitmproxy, wuzz, termshark, tshark, tcpdump, bettercap, Responder, proxychains‑ng |
+| Wi‑Fi | Aircrack‑ng, Wifite2, hcxdumptool |
+| Senhas, cripto e wordlists | hashcat, John the Ripper, Hydra, hashID, CyberChef, SecLists |
+| Active Directory | BloodHound, enum4linux‑ng, smbmap, kerbrute, Impacket, Certipy |
+| Exploração e pós-exploração | Metasploit, Sliver, NetExec, Evil‑WinRM |
+
+São 60 ferramentas. O CyberChef é um site: abre no navegador.
 
 ## Como a instalação é segura
 
@@ -71,7 +78,7 @@ está instalado, `y` copia o comando de instalação, `g` abre o repositório.
 ## Receitas
 
 **Mapear o que um alvo expõe (recon).** `<leader>H` → em "Reconhecimento",
-`<CR>` em `nmap` (ou instale com `i`). No terminal: `nmap -sV -p- <alvo>`.
+`<CR>` em Nmap (ou instale com `i`). No terminal: `nmap -sV -p- <alvo>`.
 Para subdomínios, `subfinder -d exemplo.com | httpx`.
 
 **Procurar vulnerabilidades conhecidas num site.** Instale `nuclei`, depois
@@ -89,6 +96,10 @@ repositório oficial no navegador.
 - **"Precisa de 'go' instalado"** (ou cargo/pipx): o painel avisa quando o
   instalador daquela ferramenta depende de algo que não está no PATH. Instale a
   dependência primeiro (Go, Rust/cargo, pipx).
+- **WPScan ou Evil-WinRM param ao compilar**: pela `gem`, no Debian/Ubuntu,
+  precisam de `sudo apt install ruby-dev build-essential`.
+- **O `httpx` aparece como faltando, mas o comando existe**: é o `httpx` do
+  Python, outro programa com o mesmo nome. O painel só conta o da ProjectDiscovery.
 - **No Windows aparece `◌`**: aquela ferramenta não tem instalação direta no
   Windows; use pela WSL (uma distro Linux dentro do Windows).
 - **`bettercap` pede root**: captura de rede precisa de administrador; o comando
@@ -104,4 +115,4 @@ repositório oficial no navegador.
 
 ---
 
-[← Analisar programas](04-analisar-programas.md) · [Índice](00-indice.md) · [Primeiros passos →](01-primeiros-passos.md)
+[← Analisar programas](04-analisar-programas.md) · [Índice](00-indice.md) · [Blue Team →](20-blue-team.md)

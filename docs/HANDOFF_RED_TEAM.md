@@ -1,113 +1,97 @@
-# Handoff para o Opus 5.6 — Red Team + estado da config
+# Red Team e Blue Team: o que existe, onde fica e o que falta
 
-> Escrito pelo Opus 4.8 em 2026-12-28. **Propósito:** você (5.6) vai assumir a
-> parte de **embelezar, organizar e categorizar**. Eu fiz a parte de *criar*
-> (ferramentas, lógica, testes). Aqui está o que mexi e o que cada coisa faz,
-> para você refinar sem reler tudo. Nada aqui é regra nova: é um mapa.
+> Mapa da área `arsenal`. O Red Team foi criado em 2026-12-28 pelo Opus 4.8;
+> no mesmo dia o Opus 5.6 organizou, corrigiu e acrescentou o Blue Team.
+> Para **usar**: guias do [Red Team](guias/19-red-team.md) e do
+> [Blue Team](guias/20-blue-team.md).
 
-## 1. O que está pronto e testado (não quebrar)
+## 1. Onde fica cada coisa
 
-Tudo passa em `tests/run.lua` (todas as áreas, Linux) e `stylua --check`. O painel
-de red team abre, instala e roda. **Antes de refatorar, rode os testes** e, se
-mexer no modelo de dados, veja `M.lint()` (abaixo).
+Tudo mora em `lua/custom/arsenal/`. O resto da config só tem a porta de entrada
+(seção 3).
 
-## 2. O recurso novo: painel Red Team
+| Arquivo | Responsabilidade | Mexa aqui para… |
+|---|---|---|
+| `red_team.lua` | 60 ferramentas de ataque em 10 categorias. Só dados | acrescentar, tirar ou mudar de categoria |
+| `blue_team.lua` | 43 ferramentas de defesa em 8 categorias. Só dados | idem |
+| `catalogo.lua` | Lista de times, significado dos campos, percorrer e conferir | criar um time ou um campo novo |
+| `instalacao.lua` | O que já está no PC e o comando oficial, por sistema | mudar a preferência entre apt, go, pipx… |
+| `relatorio.lua` | Contagem e relatório em markdown | mudar o `:RedTeam report` |
+| `init.lua` | O painel: tela e teclas | mudar aparência ou atalhos do painel |
 
-Pedido do usuário: um "campo novo" com ferramentas de hacking para red team,
-podendo puxar TUIs do GitHub, **desde que sem código malicioso que comprometa
-o usuário**. Minha interpretação de segurança (mantê-la): **só projetos
-conhecidos, instalados de fonte oficial** (gerenciador do sistema,
-`go`/`cargo`/`pipx`/`npm` do endereço oficial, ou o instalador do próprio
-projeto). Nada de clonar repositório aleatório. A tecla `g` abre o repositório
-no GitHub para o usuário conferir o código. Isso NÃO é auditoria linha a linha —
-deixei isso claro ao usuário.
+## 2. Funções
 
-### Arquivos novos
-| Arquivo | O que é |
+| Função | O que faz |
 |---|---|
-| `lua/custom/red_team/init.lua` | O módulo inteiro: dados + lógica + painel. ~56 ferramentas. |
-| `lua/plugins/red_team.lua` | Atalho `<leader>H` (anexado ao snacks, como `plugins/rede.lua`). |
-| `tests/red_team.lua` | 34 checagens; área `red_team` em `tests/run.lua`. |
-| `docs/guias/19-red-team.md` | Guia do usuário (no índice `00-indice.md`). |
+| `catalogo.get(id)` | catálogo de um time: `id, title, key, notice, sections, tools` |
+| `catalogo.each(time, fn)` | percorre na ordem da tela: `fn(categoria, ferramenta, id)` |
+| `catalogo.lint(time)` | problemas do catálogo (lista vazia = tudo certo) |
+| `instalacao.find(t)` | caminho do executável (considera `alt` e `native`) |
+| `instalacao.status(t)` | `installed`, `missing` ou `unsupported` |
+| `instalacao.options(t)` | todos os jeitos de instalar aqui, do preferido ao último |
+| `instalacao.install_cmd(t)` | o comando escolhido e o programa de que depende |
+| `instalacao.run_cmd(t)` / `only_help(t)` | linha que abre / se só mostra a ajuda |
+| `instalacao.repo_url(t)` | endereço do repositório no GitHub |
+| `relatorio.counts(time)` | prontas, total e o mesmo por categoria |
+| `relatorio.report(time)` / `show(time)` | linhas do relatório / numa janela |
+| `init.open(id)` / `command(id, arg)` | abre o painel / comandos `:RedTeam` e `:BlueTeam` |
 
-### Arquivos tocados
-| Arquivo | Mudança |
+Em `base/sistema_operacional.lua` entraram `apt_has(pacote)` e
+`shell_and_stay(cmd)` (roda e deixa o shell aberto).
+
+## 3. O que toca o resto da config
+
+| Arquivo | O que tem |
 |---|---|
-| `lua/custom/base/inicializacao.lua` | Comando `:RedTeam [report]`. |
-| `lua/custom/interface/atalhos/grupos.lua` | `H` entrou na seção "Projeto" de `M.sections["<leader>"]`. |
-| `README.md` | Linha `<leader>H` na cola de atalhos. |
-| `docs/ARQUITETURA.md` | Seção "Red Team" antes de "Engenharia reversa". |
-| `tests/run.lua` | Área `red_team`. |
+| `lua/plugins/arsenal.lua` | atalhos `<leader>H` e `<leader>A` |
+| `lua/custom/base/inicializacao.lua` | comandos `:RedTeam` e `:BlueTeam [report]` |
+| `lua/custom/interface/atalhos/grupos.lua` | seção "Segurança" do menu de atalhos |
+| `tests/arsenal.lua` | testes (área `arsenal` do `tests/run.lua`) |
+| `docs/guias/19-*`, `docs/guias/20-*`, `README.md`, `docs/ARQUITETURA.md` | guias, cola de atalhos e resumo técnico |
 
-## 3. Como o módulo `red_team/init.lua` está organizado
+## 4. Regras que não mudam
 
-Ordem no arquivo, de cima para baixo:
+- **Só projetos conhecidos, de fonte oficial.** Nada de pacote de terceiro nem de
+  `curl | sh`.
+- **A pessoa confere antes**: `g` abre o repositório e `i` mostra o comando
+  editável. Isso não é auditoria do código, e o usuário sabe disso.
+- **Linux, macOS e Windows**: o que não tem instalação aparece com `◌`.
+- Toda ferramenta fica em exatamente uma categoria (o teste cobra).
 
-1. **`M.tools`** — mapa `id → spec`. Cada spec: `bin` (executável que diz se
-   está instalado), `name`, `desc`, `repo` (`dono/projeto` no GitHub), `run`
-   (como abrir: console interativo quando tem, senão `--help`), e métodos de
-   instalação: `apt`/`brew`/`choco`/`go`/`cargo`/`pipx`/`npm`/`script`
-   (instalador do projeto, `{linux=,mac=}`). Opcionais: `note`, e para pacote de
-   dados `data=true`+`paths` (SecLists; detectado por pasta, não por executável).
-2. **`M.sections`** — `{ título, { ids... } }`, **a ordem e as categorias da
-   tela**. Toda ferramenta aparece em exatamente uma seção (o lint cobra).
-3. **`METHODS` / `ORDER`** — como cada método vira comando e a preferência por
-   sistema (win / mac / linux_apt / linux). `install_cmd` percorre `ORDER` e
-   devolve `(cmd, needs)` — `needs` é a dependência (go, pipx...) para o painel
-   avisar se faltar.
-4. **`M.status(t)`** → `installed` | `missing` | `unsupported` (este = sem
-   caminho de instalação no sistema atual; no Windows, "via WSL").
-5. **`M.each(fn)`** — fonte única de iteração (fn recebe `section, tool, id`).
-   `counts`, `report`, `render` e `lint` usam isto. **Se for reorganizar
-   categorias, mexa só em `M.sections`** — o resto segue.
-6. **`M.report()`** — relatório markdown (checklist por seção). `show_report()`
-   mostra numa janela; `:RedTeam report` também.
-7. **Painel `M.open()`** — usa `custom.base.janela_de_lista`. Teclas:
-   `<CR>` abre/instala · `i` instala · `y` copia o comando · `g` repositório ·
-   `R` relatório · `t` terminal · `r` atualiza · `?` ajuda.
-8. **`M.lint()`** — valida o modelo (ids soltos, campos faltando, repo fora do
-   formato). Devolve lista de problemas (vazia = ok). Use antes/depois de mexer.
+## 5. Erros corrigidos em 2026-12-28
 
-## 4. Categorias atuais (ponto de partida para você reorganizar)
+- **SecLists sempre "instalado"**, com o nome `false` (o executável dele era o
+  `false` do Linux).
+- **Pacotes que o Debian 13 não tem**: Amass, ZAP, WPScan, Responder, SecLists,
+  Impacket, mitmproxy e Evil-WinRM falhavam. Agora vale o primeiro caminho que
+  funciona neste PC.
+- **`httpx` do Python** contava como o da ProjectDiscovery.
+- **Endereços quebrados**: Sliver (404), TruffleHog (`go install` recusa),
+  enum4linux-ng e Wifite2 (não estão no PyPI), WhatWeb, WPScan e hcxdumptool no
+  brew. O pacote npm do CyberChef não traz executável: agora ele abre no navegador.
+- **Instalação no Windows**: a prévia inteira ia para o `cmd`, que não entende as
+  linhas de comentário. Agora vai pelo PowerShell; o choco, como administrador.
+- **`sudo` não achava** o que o `pipx`/`go` instala na pasta do usuário: agora vai
+  o caminho completo.
+- O instalador do Metasploit usava um nome fixo em `/tmp`: agora é `mktemp`.
 
-Reconhecimento · Web (varredura e crawling) · OSINT e vazamentos ·
-Interceptação (proxy e pacotes) · Payloads e fuzzing · Senhas e cripto · Wi‑Fi ·
-Exploração e Active Directory · Alvos e listas.
+## 6. Em aberto
 
-**Ideias que deixei para você (organizar/categorizar/embelezar):**
-- As categorias cresceram desiguais ("Web" tem 14, "Payloads" tem 2). Talvez
-  fundir/rebalancear, ou ordenar por fluxo de ataque (recon → acesso → pós).
-- O painel é texto puro com sinais `✓ ○ ◌`. Combina com o visual JetBrains que
-  você vai aplicar (cores em `interface/tema_jetbrains.lua`): os grupos
-  `PainelSecao`, `DiagnosticOk/Warn` e `Comment` já pintam as linhas.
-- Campos opcionais que eu **não** criei mas que ajudariam a categorizar/filtrar:
-  `tags` (ex.: `root`, `gpu`, `wifi`, `ad`, `intrusivo`), nível de risco, e
-  filtro por `/` no painel. O `janela_de_lista` não tem busca embutida ainda.
-- `install_cmd` escolhe UM método; poderia oferecer alternativas (ex.: Kali tem
-  metapacotes `kali-tools-*`). Hoje detecto `apt-get`, não "é Kali".
+- **Nenhuma instalação foi rodada de verdade.** Foi conferido na internet que os
+  pacotes e arquivos existem. Os que mais valem um teste, por serem caminhos
+  novos: Amass, TruffleHog, Chainsaw, Sliver, Responder, enum4linux-ng, Wifite2,
+  dnsrecon, WPScan e Evil-WinRM.
+- **Windows e macOS** só foram testados com sistema simulado.
+- **Fedora/Arch**: não há `dnf`/`pacman` no catálogo; valem `go`, `pipx`, `cargo`,
+  `gem` e brew.
+- **Ideias:** `tags` (`root`, `gpu`…) e instalar uma categoria inteira.
 
-## 5. Pendências de contexto (fora do red team)
+## 7. Ao mexer
 
-- **Commit/push:** a parte de red team + a **correção do CI** (ver abaixo) estão
-  **sem commit** no ramo `docs-mapa`. O usuário manda commitar; sempre **sem
-  `plugin/tunel.lua`** (fica fora do git).
-- **Correção do CI (já feita, sem commit):** `tests/config_completa.lua` forçava
-  carregar *todos* os plugins; num PC frio o `nvim-dap`/mason começava a instalar
-  e **travava** → o job "Config completa" falhou no CI (Linux/macOS) da push
-  anterior. Corrigi: agora carrega só os plugins próprios (`lua/plugins/*`),
-  pulando dap/mason/lspconfig. Validado em instalação do zero.
-- **A parte de aparência/otimização é sua.** O usuário disse explicitamente:
-  "a parte de embelezar e organizar fica para o opus 5.6". Base já no repo:
-  `tema_jetbrains.lua`, `paineis_ide.lua`, `abertura_rapida.lua`.
+```bash
+nvim --headless -u NONE -l scripts/mapa.lua
+nvim --headless -u NONE -l tests/run.lua arsenal
+~/.local/share/nvim/mason/bin/stylua --check lua/custom/arsenal tests/arsenal.lua
+```
 
-## 6. Convenções que segui (de `CLAUDE.md` e `docs/ARQUITETURA.md`)
-
-- Módulo novo começa com comentário dizendo o que faz (o mapa sai dele).
-- `require` direto do arquivo dono; telas por `base/janela_de_lista.lua`;
-  diferenças de sistema só em `base/sistema_operacional.lua`.
-- Tem de funcionar em Linux, macOS e Windows (no Windows, ferramentas sem
-  `choco`/`cargo`/`pipx`/`npm` ficam como "via WSL").
-- Ao mudar atalho/comportamento: atualizar `docs/guias/` e o README.
-- Ao terminar: `scripts/mapa.lua`, `tests/run.lua`, `stylua --check`.
-- Decisões importantes vão em `~/Documentos/ObsidianVault/Memoria/nvim-config.md`
-  (já registrei red team e a correção do CI lá).
+O `plugin/tunel.lua` não é desta área e fica fora do git.
