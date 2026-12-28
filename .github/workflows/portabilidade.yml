@@ -48,9 +48,15 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      # sem ele os testes do <leader>ci (gerar função C++) seriam pulados
+      - name: Leitor de C++ (tree-sitter)
+        shell: bash
+        run: bash tests/parser-cpp.sh
+
       - name: Testes (tests/run.lua)
         # no Linux o runner tem Docker: constrói o laboratório Linux e roda strace/ltrace/valgrind nele
         env:
+          NVIM_TESTE_CPP: "1"
           NVIM_TESTE_LAB: ${{ runner.os == 'Linux' && '1' || '' }}
         run: nvim --headless -u NONE -l tests/run.lua
 

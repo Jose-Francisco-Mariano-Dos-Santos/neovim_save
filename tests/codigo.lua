@@ -27,6 +27,10 @@ do
   if not have then
     io.stdout:write("  (pulado: sem o parser de C++)\n")
   end
+  if vim.env.NVIM_TESTE_CPP == "1" then -- CI: pular aqui esconderia o problema
+    ok(have, "CI: o leitor de C++ foi instalado (tests/parser-cpp.sh)")
+    ok(vim.fn.executable("g++") == 1, "CI: há g++ para compilar o que foi gerado")
+  end
   local dir = tmp .. "/gerar funcao"
   vim.fn.mkdir(dir, "p")
   --- <leader>ci na linha do header que contém cada texto → linhas do .cpp e avisos

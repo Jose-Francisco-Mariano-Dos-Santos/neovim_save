@@ -1,12 +1,13 @@
 # Teste leve do macOS: um job só, poucos minutos. Confere o que o Homebrew instala mas
 # não liga no PATH (psql, mysql, Java 21, Rust): tests/macos.lua.
+# Também roda os testes de código, com o gerador de função C++ (<leader>ci).
 # A suíte completa nos três sistemas é o portabilidade.yml.
 name: macos
 
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/macos.yml", "tests/macos.lua", "lua/custom/manutencao/devcheck.lua"]
+    paths: [".github/workflows/macos.yml", "tests/macos.lua", "tests/codigo.lua", "tests/parser-cpp.sh", "lua/custom/manutencao/devcheck.lua", "lua/custom/codigo/**"]
 
 permissions:
   contents: read
@@ -22,6 +23,13 @@ jobs:
         with:
           neovim: true
           version: stable
+
+      - name: Código e gerador de função C++
+        env:
+          NVIM_TESTE_CPP: "1"
+        run: |
+          bash tests/parser-cpp.sh
+          nvim --headless -u NONE -l tests/run.lua codigo
 
       # o runner já traz JDKs e Rust: sem escondê-los o teste não provaria nada
       - name: Deixa o Mac como um recém-instalado
