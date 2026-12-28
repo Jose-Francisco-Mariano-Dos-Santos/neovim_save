@@ -40,7 +40,7 @@ DEVCHECK — tudo o que esta config precisa fora do Neovim
 ESPAÇO (:Espaco): quanto cada parte do ambiente ocupa no disco, com remoção item a item. Nada é apagado sem confirmar.
 
 - **Quem usa:** `lua/custom/base/inicializacao.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/ferramentas_de_linguagem.lua`
 - **Testes que citam:** `tests/espaco.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `human(bytes)`: 1536 → "1,5 KB" (vírgula decimal; uma casa só a partir de GB e abaixo de 10)

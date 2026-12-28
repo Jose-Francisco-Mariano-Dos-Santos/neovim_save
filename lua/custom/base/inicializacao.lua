@@ -142,6 +142,15 @@ end
 if vim.fn.executable("php") == 1 then
   vim.filetype.add({ pattern = { [".*%.blade%.php"] = "blade" } })
 end
+-- o Neovim chama de "yaml" e o servidor do Compose só atende este nome
+vim.filetype.add({
+  pattern = {
+    [".*/compose%.ya?ml"] = "yaml.docker-compose",
+    [".*/compose%.[%w_-]+%.ya?ml"] = "yaml.docker-compose",
+    [".*/docker%-compose%.ya?ml"] = "yaml.docker-compose",
+    [".*/docker%-compose%.[%w_-]+%.ya?ml"] = "yaml.docker-compose",
+  },
+})
 
 ---------------------------------------------------------------
 -- Comandos
@@ -170,6 +179,35 @@ end, { range = true, desc = "Novo snippet (com range = seleção)" })
 cmd("Snippets", call("custom.projetos.snippets", "list"), { desc = "Listar snippets personalizados" })
 
 cmd("DevCheck", call("custom.manutencao.devcheck", "open"), { desc = "Ferramentas instaladas / como instalar" })
+-- 1º arquivo de cada linguagem: instala o que falta dela, depois de ele aparecer
+api.nvim_create_autocmd("FileType", {
+  group = api.nvim_create_augroup("custom_ferramentas", { clear = true }),
+  callback = function(ev)
+    if #api.nvim_list_uis() == 0 and vim.v.vim_did_enter == 1 then
+      return -- sem tela (scripts, CI): nada é baixado sem pedir
+    end
+    vim.defer_fn(function()
+      if #api.nvim_list_uis() > 0 then
+        require("custom.codigo.ferramentas_de_linguagem").on_open(ev.buf)
+      end
+    end, 1500)
+  end,
+})
+cmd("Ferramentas", function(o)
+  local F = require("custom.codigo.ferramentas_de_linguagem")
+  if o.bang then
+    F.install_now(o.args == "todas")
+  else
+    F.open()
+  end
+end, {
+  bang = true,
+  nargs = "?",
+  complete = function()
+    return { "todas" }
+  end,
+  desc = "LSP, formatador e linter de cada linguagem (! = instalar agora o que falta)",
+})
 cmd("Guias", function(o)
   require("custom.interface.guias").open(o.args)
 end, {

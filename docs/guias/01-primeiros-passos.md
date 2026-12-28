@@ -161,9 +161,12 @@ Exemplo: instalou o JDK hoje? Na próxima vez que abrir o Neovim, o suporte a Ja
 
 ### Formatação
 
-`<leader>cf` (e ao salvar) usa o formatador de cada linguagem: stylua, shfmt,
-prettier, gofumpt, sqlfluff, `ruff` (ou `black`) para Python, `rustfmt`, `zig fmt`,
-`gersemi`/`cmake-format`. O que não estiver instalado é ignorado, sem erro.
+`<leader>cf` (e ao salvar) usa o formatador preferido de cada linguagem. O que não
+estiver instalado é ignorado, sem erro. Se o projeto tiver o dele (`biome.json`, Pint do
+Laravel), vale o do projeto.
+
+`:Ferramentas` mostra, por linguagem, o servidor (LSP), o formatador e o linter em uso, as
+reservas e o que falta ([detalhes](15-instalacao-e-manutencao.md#servidores-formatadores-e-linters-ferramentas)).
 
 C e C++ seguem o `.clang-format` da pasta do projeto (sem ele, estilo LLVM).
 Modelos prontos: `<leader>Tn` → categoria `formato/` (`.clang-format` LLVM, Allman

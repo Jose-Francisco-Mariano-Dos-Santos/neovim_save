@@ -26,7 +26,30 @@ return {
   {
     "mfussenegger/nvim-jdtls",
     optional = true,
+    -- o LazyVim procura o jdtls ao montar estas opções: o Mason tem de estar no PATH antes
+    dependencies = { "mason-org/mason.nvim" },
     opts = function(_, opts)
+      require("custom.interface.atalhos.no_lugar_do_which_key").setup()
+      -- enquanto o jdtls não chega, o LazyVim tentaria ligá-lo (e avisaria) a cada pacote instalado
+      local jdtls = require("jdtls")
+      if not jdtls.custom_espera then
+        jdtls.custom_espera = true
+        local start = jdtls.start_or_attach
+        jdtls.start_or_attach = function(...)
+          if has("jdtls") then
+            return start(...)
+          end
+        end
+      end
+      -- e procura de novo a cada arquivo: na 1ª vez o jdtls ainda está sendo instalado
+      local full_cmd = opts.full_cmd
+      if full_cmd then
+        opts.full_cmd = function(o)
+          local exe = vim.fn.exepath("jdtls")
+          o.cmd[1] = exe ~= "" and exe or "jdtls"
+          return full_cmd(o)
+        end
+      end
       -- acrescenta os jars do Spring Boot aos bundles (debug/test) do LazyVim
       local prev = opts.jdtls
       opts.jdtls = function(config)

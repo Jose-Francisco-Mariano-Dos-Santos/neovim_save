@@ -185,6 +185,15 @@ function M.mason_wanted()
       end
     end
   end)
+  -- os que só são instalados ao abrir um arquivo da linguagem também voltam
+  pcall(function()
+    local F = require("custom.codigo.ferramentas_de_linguagem")
+    for _, lang in ipairs(F.enabled()) do
+      for _, pkg in ipairs(F.plan(lang).pacotes) do
+        wanted[pkg] = true
+      end
+    end
+  end)
   return wanted
 end
 

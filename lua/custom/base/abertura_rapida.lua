@@ -110,6 +110,8 @@ function M.reuse_mason_list()
     return -- o Mason mudou por dentro: fica o comportamento original
   end
   source.custom_reuse = true
+  local tools = require("custom.codigo.ferramentas_de_linguagem")
+  tools.read_java()
   local read = source.get_all_package_specs
   local cache = {} -- arquivo -> { marca, lista }
   source.get_all_package_specs = function(self)
@@ -120,7 +122,7 @@ function M.reuse_mason_list()
     local mark = ("%d.%d.%d"):format(st.mtime.sec, st.mtime.nsec, st.size)
     local hit = cache[self.data_file]
     if not hit or hit[1] ~= mark then
-      hit = { mark, read(self) }
+      hit = { mark, tools.adjust_catalog(read(self)) }
       cache[self.data_file] = hit
     end
     return vim.list_slice(hit[2]) -- lista nova: quem ordenar não mexe na guardada

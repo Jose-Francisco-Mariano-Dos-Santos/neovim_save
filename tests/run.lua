@@ -24,6 +24,7 @@ local areas = {
   "projetos",
   "publicar",
   "codigo",
+  "ferramentas",
   "esp",
   "servidores",
   "seguranca",

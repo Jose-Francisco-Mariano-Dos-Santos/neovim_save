@@ -169,6 +169,41 @@ RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
   - `destructive(cmd)`
   - `rerun()`
 
+## `lua/custom/codigo/ferramentas_de_linguagem.lua`
+
+FERRAMENTAS DE LINGUAGEM (:Ferramentas): qual servidor (LSP), formatador e linter cada linguagem usa, em ordem de preferência, e quando o Mason instala. Máquina nova: nada a fazer, tudo sai desta tabela.
+
+- **Quem usa:** `lua/custom/base/abertura_rapida.lua`, `lua/custom/base/inicializacao.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/plugins/formatacao.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`
+- **Testes que citam:** `tests/ferramentas.lua`
+- **Funções públicas:**
+  - `package(tool)`: Escolhas
+  - `installed(pkg)`
+  - `active(lang)`: a linguagem existe neste PC (ou é das que valem sempre)?
+  - `plan(lang)`: O que uma linguagem usa neste PC
+  - `enabled()`: linguagens ligadas (sem as que a pessoa desligou)
+  - `startup_packages()`: pacotes instalados na abertura: { [pacote] = true }
+  - `spare_packages()`: pacotes que são só reserva (de linguagens ligadas): não instalar sozinho
+  - `vtsls_vue()`: Ligação com os plugins (lua/plugins/formatacao.lua)
+  - `servers(servers)`: Servidores do nvim-lspconfig: liga o escolhido e desliga as reservas.
+  - `ensure(list)`: completa a lista do Mason; tira dela o que aqui é só reserva
+  - `formatters(opts)`: conform.nvim: formatadores por tipo de arquivo, na ordem da tabela
+  - `linters(opts)`: nvim-lint: linters por tipo de arquivo; o que não está instalado fica calado em vez de dar erro
+  - `parsers(list)`: parsers do tree-sitter das linguagens que existem neste PC
+  - `java_major()`: versão do Java que o jdtls vai usar (JAVA_HOME, depois o PATH); nil = não descobriu
+  - `read_java()`: Lê a versão do Java. Chamar ANTES de o Mason ler o catálogo: numa máquina nova ele o lê
+  - `adjust_catalog(specs)`: Catálogo do Mason, ao ser lido: num Java antigo o jdtls passa a ser o que roda nele
+  - `jdtls_too_new()`: o jdtls instalado é novo demais para o Java daqui?
+  - `jdtls_url(url, latest)`: A Eclipse apaga os builds do jdtls depois de algumas semanas, e o catálogo do Mason
+  - `rescue_jdtls(pkg, cb)`: jdtls falhou: tenta uma vez pelo endereço permanente → cb(deu_certo)
+  - `watch_mason()`: a mesma saída quando quem instala é o próprio Mason, na abertura
+  - `install(pkgs, cb)`: instala pelo Mason o que falta de `pkgs` → cb(instalados, falharam)
+  - `for_buffer(buf)`: linguagens de um buffer (o Angular é reconhecido pela pasta, não pelo tipo do arquivo)
+  - `on_open(buf)`: 1º arquivo de uma linguagem: instala o que falta dela
+  - `install_now(all)`: :Ferramentas! → instala agora o que falta e espera (bom para preparar uma máquina):
+  - `lines()`: Linhas de :Ferramentas
+  - `open()`
+
 ## `lua/custom/codigo/painel_do_projeto.lua`
 
 PAINEL DE PROJETO (\<leader>r, :Projeto): que projeto é, como vai rodar (argumentos, entrada, classe/alvo), o resultado da última vez e uma letra para cada ação. As letras repetem os atalhos antigos: \<leader>r + r = executar (o antigo \<leader>rr), + b = compilar, + f = só o arquivo... A lógica fica…

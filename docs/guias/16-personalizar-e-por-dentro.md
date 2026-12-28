@@ -80,6 +80,8 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
 | núcleos usados pelo clangd/CMake | `lua/custom/base/nucleos_cpu.lua` |
 | autor e e-mail dos templates | vêm do `git config`; para usar outros, criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
+| servidor, formatador ou linter de uma linguagem | `vim.g.ferramentas` em `lua/config/options.lua` ([como](15-instalacao-e-manutencao.md#servidores-formatadores-e-linters-ferramentas)) |
+| acrescentar uma linguagem | uma entrada em `M.languages`, em `lua/custom/codigo/ferramentas_de_linguagem.lua` |
 | um atalho seu | `lua/config/keymaps.lua` (ex.: `vim.keymap.set("n", "<leader>Uh", "<cmd>echo 'oi'<cr>", { desc = "Diz oi" })`) |
 
 ## Acrescentar uma ferramenta ao DevCheck

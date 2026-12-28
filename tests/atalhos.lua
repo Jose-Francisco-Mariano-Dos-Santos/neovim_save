@@ -227,3 +227,29 @@ do
     vim.keymap.del("n", "<leader>E" .. k)
   end
 end
+
+section("Atalhos: extras do LazyVim que chamam o which-key")
+do
+  local W = require("custom.interface.atalhos.no_lugar_do_which_key")
+  local buf = vim.api.nvim_create_buf(false, true)
+  local hit = 0
+  W.add({
+    {
+      mode = "n",
+      buffer = buf,
+      { "gzx", group = "grupo" },
+      {
+        "gzxa",
+        function()
+          hit = hit + 1
+        end,
+        desc = "Ação",
+      },
+    },
+  })
+  local maps = vim.api.nvim_buf_get_keymap(buf, "n")
+  ok(#maps == 1 and maps[1].desc == "Ação", "registra a ação no buffer; grupo não vira atalho")
+  maps[1].callback()
+  ok(hit == 1, "e o atalho funciona")
+  vim.api.nvim_buf_delete(buf, { force = true })
+end

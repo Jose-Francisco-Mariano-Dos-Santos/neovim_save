@@ -74,6 +74,13 @@ e formatadores, e o tree-sitter compila os parsers. **Espere terminar e reabra.*
 Depois, `:checkhealth` mostra se algo ficou faltando. No Windows, o tree-sitter
 precisa de um compilador C: o DevCheck instala o **WinLibs** (gcc/make/gdb).
 
+Para deixar tudo instalado antes de abrir o editor:
+
+```bash
+nvim --headless "+Lazy! restore" +qa
+nvim --headless "+Ferramentas!" +qa        # ou "+Ferramentas! todas"
+```
+
 ### 5. Terminal e fonte
 
 | Item | O que fazer |
@@ -195,6 +202,38 @@ a versão anterior fica em `servers.json.bak`.
 | atualizar LSPs e formatadores | `:Mason` → `U` |
 | ver o que falta depois de um `git pull` | `:DevCheck` |
 | liberar espaço | `:Espaco` ([Docker e Kubernetes](13-docker-e-kubernetes.md#liberar-espaço-em-disco-espaco)) |
+
+## Servidores, formatadores e linters (`:Ferramentas`)
+
+Cada linguagem já vem com a ferramenta escolhida; numa máquina nova o Mason instala
+sozinho, sem configurar nada. Quando ele instala depende do nível:
+
+| Nível | Quando instala | Linguagens |
+|---|---|---|
+| sempre | na 1ª abertura | Lua, Shell, JSON, YAML, TOML, JavaScript/TypeScript, HTML, CSS, Svelte, Angular, C/C++, CMake, SQL |
+| com a linguagem | na abertura, se ela existe no PC; senão, ao abrir um arquivo | Python, Go, Rust, Zig, Java, PHP, Docker, Terraform/OpenTofu, Helm, R, Julia |
+| ao abrir | no 1º arquivo desse tipo | Markdown, Vue, Blade, XML, Kotlin, Prisma, GLSL, Assembly |
+
+Qual ela usa: a do projeto, se ele tiver uma (`biome.json`, Pint, PHPStan, stylelint,
+markdownlint); depois a preferida; depois a reserva que der para instalar neste PC.
+As reservas ficam desligadas e não são baixadas.
+
+Na tela, `✓` está instalada, `○` ainda não e `✗` precisa de um programa que falta (o
+`:DevCheck` mostra como instalar). Teclas: `i` instala a da linha, `I` instala as deste PC,
+`m` abre o Mason.
+
+**Java:** do `jdtls` 1.62 em diante é preciso Java 25. Com um mais antigo (o 21, por exemplo),
+a config instala a 1.61, a última que roda nele, e troca a que for nova demais.
+
+**Trocar uma escolha:** em `lua/config/options.lua`, com os nomes que aparecem na tabela de
+`lua/custom/codigo/ferramentas_de_linguagem.lua`:
+
+```lua
+vim.g.ferramentas = {
+  python = { lsp = "basedpyright", fmt = "black" },
+  kotlin = false, -- desliga a linguagem
+}
+```
 
 ## GitHub bloqueando a porta 22
 

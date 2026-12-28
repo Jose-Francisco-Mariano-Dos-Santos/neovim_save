@@ -36,6 +36,26 @@ local function run()
     end
   end
   ok(#late == 0, "LSP, git, lint e Mason carregam depois de o arquivo aparecer", table.concat(late, " "))
+  local fmt = require("conform").formatters_by_ft
+  ok(
+    (fmt.go or {})[2] == "gofumpt" and (fmt.python or {})[1] == "ruff_format",
+    "a tabela de ferramentas chega ao conform"
+  )
+  ok(vim.lsp.config.ty and not vim.lsp.is_enabled("basedpyright"), "e ao LSP: reservas desligadas")
+  local java = plugins["nvim-jdtls"]
+  if java then -- só existe onde há Java
+    ok(vim.tbl_contains(java.dependencies or {}, "mason.nvim"), "Java: o Mason carrega antes de procurar o jdtls")
+  end
+  local function ft(name)
+    return vim.filetype.match({ filename = "/x/" .. name })
+  end
+  ok(
+    ft("compose.yaml") == "yaml.docker-compose"
+      and ft("docker-compose.yml") == "yaml.docker-compose"
+      and ft("compose.dev.yml") == "yaml.docker-compose"
+      and ft("meu-compose-antigo.yaml") == "yaml",
+    "arquivos do Compose reconhecidos (servidor próprio)"
+  )
   -- num computador limpo o Mason ainda está baixando o servidor: confere a configuração
   ok(((vim.lsp.config.lua_ls or {}).settings or {}).Lua ~= nil, "servidor de Lua configurado")
 

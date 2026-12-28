@@ -155,6 +155,18 @@ return {
       end
     end,
   },
+  -- estes já estão na lista do Mason: pedidos também aqui, na 1ª abertura de uma máquina
+  -- nova os dois instalavam ao mesmo tempo e o nvim-dap parava com erro
+  {
+    "jay-babu/mason-nvim-dap.nvim",
+    optional = true,
+    opts = function(_, opts)
+      local auto = type(opts.automatic_installation) == "table" and opts.automatic_installation or {}
+      auto.exclude =
+        vim.list_extend(auto.exclude or {}, { "firefox", "codelldb", "delve", "js", "javadbg", "javatest" })
+      opts.automatic_installation = auto
+    end,
+  },
   -- eslint/css/json/html-lsp trazem cada um a mesma cópia do pacote npm (~95 MB):
   -- depois que o Mason instala ou atualiza um deles, os arquivos iguais viram
   -- hardlink (lua/custom/base/arquivos_repetidos.lua). `init` não mescla entre specs; por

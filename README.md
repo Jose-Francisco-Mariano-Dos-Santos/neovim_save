@@ -136,8 +136,10 @@ o que muda em cada sistema e como levar seus dados para outra máquina:
 
 → [IA e estudo](docs/guias/08-ia-e-estudo.md) · [Ideias de projetos para portfólio](docs/guias/09-ideias-de-projetos.md)
 
-**Manutenção — `:DevCheck`, `:Espaco`**
+**Manutenção — `:DevCheck`, `:Ferramentas`, `:Espaco`**
 - `:DevCheck` mostra o que falta no sistema e instala, com prévia.
+- `:Ferramentas` mostra o servidor, o formatador e o linter de cada linguagem; numa máquina
+  nova o Mason instala os escolhidos sozinho.
 - `:Espaco` mostra o que ocupa o disco e limpa só o que dá para baixar de novo ou o que você confirmar.
 
 → [Instalação e manutenção](docs/guias/15-instalacao-e-manutencao.md) · [Quando algo dá errado](docs/guias/17-quando-algo-da-errado.md)
@@ -272,7 +274,7 @@ Em cada linha, o primeiro atalho vem inteiro e os seguintes sem o `<leader>`:
 
 | Tema | Comandos |
 |---|---|
-| Ajuda e manutenção | `:Guias` · `:DevCheck` · `:Espaco` |
+| Ajuda e manutenção | `:Guias` · `:DevCheck` · `:Ferramentas` · `:Espaco` |
 | Projetos | `:Projeto` · `:Template` `:TemplateApply` `:TemplateExport` · `:SnippetNew` `:Snippets` |
 | Web | `:LiveServer` `:LiveServerOpen` `:LiveServerRede` · `:Requests` `:RequestsFromRoutes` |
 | Servidores e rede | `:Servers` · `:Rede` · `:Kubectl` `:Kubectx` `:Kubens` |

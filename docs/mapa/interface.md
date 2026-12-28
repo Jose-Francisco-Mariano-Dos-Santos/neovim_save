@@ -28,6 +28,17 @@ ATALHOS · PAINEL PRÓPRIO (substitui o which-key para o menu do \<leader>). Em 
   - `_collect(prefix, mode)`: expostos para os testes (tests/atalhos.lua)
   - `setup(opts)`: Setup
 
+## `lua/custom/interface/atalhos/no_lugar_do_which_key.lua`
+
+Substituto mínimo do which-key (desligado em lua/plugins/atalhos.lua) para os extras do LazyVim que chamam `require("which-key").add` sem conferir se ele existe, como o de Java: sem isto, o erro interrompia o resto da preparação (debug e testes). Só registra os atalhos.
+
+- **Quem usa:** `lua/plugins/java.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/atalhos.lua`
+- **Funções públicas:**
+  - `add(spec, parent)`: aceita o mesmo formato: { "tecla", ação, desc=, mode=, buffer= }, com listas aninhadas
+  - `setup()`: entra só quando o which-key de verdade não está ligado
+
 ## `lua/custom/interface/atalhos/rotulos.lua`
 
 Rótulos do painel de atalhos (lua/custom/interface/atalhos/) em português e curtos (até ~29 colunas, para caber na coluna sem cortar). O nome do arquivo vem de quando o painel era o which-key. Só muda o TEXTO exibido no painel: os atalhos e as descrições originais (usadas no picker de keymaps, :map…
