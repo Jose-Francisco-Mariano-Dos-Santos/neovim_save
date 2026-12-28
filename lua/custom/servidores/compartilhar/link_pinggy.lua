@@ -37,8 +37,9 @@ end
 --- abre o túnel para <host>:port (padrão 127.0.0.1)
 --- mode "http" → cb("https://…"), "tls" → cb("tls://…"), "tcp" → cb("tcp://…:porta");
 --- ou cb(nil, erro)
---- explicado; retorna o processo
-function M.tunnel(port, mode, cb, host)
+--- explicado; retorna o processo.
+--- on_stop(código): o ssh do pinggy parou DEPOIS de o link estar no ar
+function M.tunnel(port, mode, cb, host, on_stop)
   local done = false
   local function finish(u, err)
     if not done then
@@ -85,6 +86,11 @@ function M.tunnel(port, mode, cb, host)
     ("0:%s:%d"):format(host or "127.0.0.1", port),
     target,
   }, { text = true, stdout = on_data, stderr = on_data }, function(res)
+    if done and on_stop then
+      vim.schedule(function()
+        on_stop(res.code)
+      end)
+    end
     finish(nil, "o túnel reserva (pinggy.io) terminou (código " .. tostring(res.code) .. ")")
   end)
   if not ok then

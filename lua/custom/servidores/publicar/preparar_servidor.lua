@@ -18,6 +18,7 @@ local notify = require("custom.base.avisos_e_perguntas").notifier("Deploy")
 ---------------------------------------------------------------
 local facts_script = [[
 . /etc/os-release 2>/dev/null
+if ! command -v sudo >/dev/null && [ "$(id -u)" = 0 ]; then sudo() { [ "$1" = -n ] && shift; env "$@"; }; fi
 echo "id=$ID"; echo "like=$ID_LIKE"; echo "ver=$VERSION_ID"
 echo "arch=$(uname -m)"; echo "user=$(id -un)"; echo "uid=$(id -u)"
 sudo -n true 2>/dev/null && echo "sudo=ok"
@@ -31,9 +32,6 @@ grep -q "^# endurecido pelo neovim" /etc/ssh/sshd_config 2>/dev/null && echo "ss
 sudo -n sshd -T 2>/dev/null | grep -qx "port 443" && echo "ssh443=1"
 sudo -n ss -tlnpH "sport = :443" 2>/dev/null | grep -v sshd | grep -q . && echo "p443_busy=1"
 docker compose version >/dev/null 2>&1 && echo "compose=1"
-sudo -n sudo -n sshd -T 2>/dev/null | grep -qx "port 443" && echo "ssh443=1"
-sudo -n ss -tlnpH "sport = :443" 2>/dev/null | grep -v sshd | grep -q . && echo "p443_busy=1"
-docker compose version >/dev/null 2>&1 && echo "compose=1"
 [ -s /etc/docker/daemon.json ] && echo "daemon_json=1"
 echo "containers=$(sudo -n docker ps -q 2>/dev/null | grep -c .)"
 { sudo -n ss -tulnpH 2>/dev/null || ss -tulnH 2>/dev/null; } | sed 's/^/ss=/'
@@ -41,6 +39,9 @@ curl -s -m 2 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer Oracle" ht
 getent passwd | awk -F: '$3>=1000 && $3<65000 {print "human="$1}'
 true
 ]]
+
+-- root sem sudo instalado: um "sudo" que só roda o comando ("env" aceita VAR=x na frente)
+local SUDO = 'command -v sudo >/dev/null || sudo() { env "$@"; }'
 
 --- Coleta informações do servidor (SO, sudo, firewall, docker...) → cb(facts)
 function M.facts(server, cb)
@@ -63,7 +64,7 @@ function M.facts(server, cb)
     local like = (f.id or "") .. " " .. (f.like or "")
     f.rhel = like:find("rhel") or like:find("fedora") or like:find("centos") or f.id == "ol"
     f.pm = f.has_dnf and f.rhel and "dnf" or (f.has_apt_get and "apt" or (f.has_dnf and "dnf" or "apt"))
-    f.firewall = (f.has_firewall_cmd and f.rhel) and "firewalld" or (f.oracle_iptables and "iptables" or "ufw")
+    f.firewall = f.rhel and "firewalld" or (f.oracle_iptables and "iptables" or "ufw")
     f.root = f.uid == "0"
     f.containers = tonumber(f.containers) or 0
     f.listening = O.parse_ss(table.concat(ss, "\n"))
@@ -113,10 +114,12 @@ function M.firewall_script(f, ports)
     local n, proto = tostring(p):match("^(%d+)/?(%a*)$")
     return tonumber(n), proto ~= "" and proto or "tcp"
   end
-  local lines = { "set -e", "# portas do SSH lidas do próprio sshd (além da porta usada para entrar)", SSHD_PORTS }
+  local lines =
+    { "set -e", SUDO, "# portas do SSH lidas do próprio sshd (além da porta usada para entrar)", SSHD_PORTS }
   if f.firewall == "firewalld" then
     vim.list_extend(lines, {
-      "# Oracle Linux / RHEL: firewalld",
+      "# Oracle Linux / RHEL / Fedora / Amazon Linux: firewalld",
+      "command -v firewall-cmd >/dev/null || sudo dnf install -y firewalld",
       "sudo systemctl enable --now firewalld",
     })
     for _, p in ipairs(ports) do
@@ -140,7 +143,7 @@ function M.firewall_script(f, ports)
   else
     vim.list_extend(lines, {
       "# ufw: bloqueia entrada por padrão e libera só as portas escolhidas",
-      "command -v ufw >/dev/null || { sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ufw; }",
+      "command -v ufw >/dev/null || { sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove ufw; }",
       "sudo ufw default deny incoming",
       "sudo ufw default allow outgoing",
     })
@@ -188,6 +191,8 @@ end
 
 M.harden_script = [[
 set -e
+]] .. SUDO .. [[
+
 CONF="PasswordAuthentication no
 KbdInteractiveAuthentication no
 ChallengeResponseAuthentication no
@@ -229,11 +234,15 @@ echo "SSH: só chave, sem root e sem senha"
 ]]
 
 function M.fail2ban_script(f, port)
+  -- Fedora e Amazon Linux não usam o EPEL (o pacote nem existe lá)
+  local epel = (f.id == "fedora" or f.id == "amzn") and ""
+    or 'sudo dnf install -y "oracle-epel-release-el$(rpm -E %rhel)" 2>/dev/null || sudo dnf install -y epel-release\n'
   local install = f.pm == "dnf"
-      and 'sudo dnf install -y "oracle-epel-release-el$(rpm -E %rhel)" 2>/dev/null || sudo dnf install -y epel-release\nsudo dnf install -y fail2ban'
-    or "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y fail2ban"
+      and epel .. "sudo dnf install -y fail2ban || { echo 'ERRO: este sistema não tem o pacote fail2ban. Sem ele, o passo 2 (SSH só com chave) já barra tentativas de senha.'; exit 1; }"
+    or "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove fail2ban"
   return table.concat({
     "set -e",
+    SUDO,
     install,
     "# bloqueia por 1h quem errar o login SSH 5 vezes em 10 minutos",
     "# (nas portas em que o sshd escuta de verdade; " .. port .. " se não der para ler)",
@@ -262,7 +271,21 @@ end
 --- restart = pode reiniciar o Docker mesmo com containers rodando
 function M.docker_script(f, restart)
   local install
-  if f.pm == "dnf" then
+  if f.id == "amzn" then
+    install = table.concat({
+      "# Amazon Linux: o Docker vem do repositório dela; o Compose, do GitHub do Docker",
+      "sudo dnf install -y docker rsync",
+      "sudo mkdir -p /usr/local/lib/docker/cli-plugins",
+      'sudo curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" -o /usr/local/lib/docker/cli-plugins/docker-compose',
+      "sudo chmod 755 /usr/local/lib/docker/cli-plugins/docker-compose",
+    }, "\n")
+  elseif f.id == "fedora" then
+    install = table.concat({
+      "sudo dnf install -y rsync curl",
+      "sudo curl -fsSL https://download.docker.com/linux/fedora/docker-ce.repo -o /etc/yum.repos.d/docker-ce.repo",
+      "sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin",
+    }, "\n")
+  elseif f.pm == "dnf" then
     install = table.concat({
       "sudo dnf install -y dnf-plugins-core rsync",
       "sudo dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo",
@@ -270,18 +293,19 @@ function M.docker_script(f, restart)
     }, "\n")
   else
     install = table.concat({
-      "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl rsync",
+      "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove ca-certificates curl rsync",
       "# script oficial do Docker (Ubuntu/Debian, x86 e ARM)",
       "curl -fsSL https://get.docker.com | sudo sh",
     }, "\n")
   end
   return table.concat({
     "set -e",
+    SUDO,
     "# já instalado: não reinstala (atualizar o Docker reinicia os containers)",
     "if sudo docker compose version >/dev/null 2>&1; then",
     '  echo "Docker já instalado"',
     "  command -v rsync >/dev/null || "
-      .. (f.pm == "dnf" and "sudo dnf install -y rsync" or "sudo apt-get install -y rsync"),
+      .. (f.pm == "dnf" and "sudo dnf install -y rsync" or "sudo apt-get install -y --no-remove rsync"),
     "else",
     install,
     "fi",
@@ -304,7 +328,7 @@ end
 
 --- SSH também na 443: redes de escola/empresa/Wi-Fi público costumam deixar
 --- sair só 80/443. A porta atual continua; o firewall libera a 443.
-local function ssh443_script(f)
+function M.ssh443_script(f)
   local fw = {
     ufw = "grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf && sudo ufw allow 443/tcp || true",
     firewalld = "sudo firewall-cmd --permanent --add-port=443/tcp && sudo firewall-cmd --reload",
@@ -314,6 +338,17 @@ local function ssh443_script(f)
   }
   return table.concat({
     "set -e",
+    SUDO,
+    "D=/etc/ssh/sshd_config.d/01-porta-443.conf",
+    "sudo install -d -m 0755 /run/sshd",
+    'sudo sshd -t || { echo "ERRO: a configuração atual do SSH já tem erro (acima). Nada foi mudado."; exit 1; }',
+    "# recusou: volta o que era (com um arquivo ruim gravado o SSH não subiria no próximo reinício)",
+    'tinha=; if sudo test -e "$D"; then tinha=1; sudo cp -p "$D" "$D.anterior"; fi',
+    "voltar() {",
+    '  if [ -n "$tinha" ]; then sudo mv -f "$D.anterior" "$D"; else sudo rm -f "$D"; fi',
+    '  echo "ERRO: o SSH não aceitou a porta 443; a configuração anterior foi restaurada."',
+    "}",
+    "trap voltar EXIT",
     "# as portas atuais continuam: sem nenhuma linha Port, o padrão (22) precisa ser escrito",
     "# junto, senão o sshd passaria a escutar SÓ na 443",
     "if sudo grep -qsE '^[[:space:]]*Port[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; then",
@@ -321,7 +356,6 @@ local function ssh443_script(f)
     "else",
     "  printf 'Port 22\nPort 443\n' | sudo tee /etc/ssh/sshd_config.d/01-porta-443.conf >/dev/null",
     "fi",
-    "sudo install -d -m 0755 /run/sshd",
     "sudo sshd -t",
     "# Ubuntu recente: o ssh.socket escuta as portas (lidas do sshd_config no daemon-reload)",
     "if systemctl is-active --quiet ssh.socket; then",
@@ -329,12 +363,19 @@ local function ssh443_script(f)
     "else",
     "  sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd",
     "fi",
+    "trap - EXIT",
     "# firewall: libera a 443",
     fw[f.firewall] or fw.ufw,
     "for _ in $(seq 20); do ss -tlnH | grep -q ':443 ' && break; sleep 0.5; done",
     "ss -tlnH | grep -q ':443 ' || { echo 'ERRO: o SSH não ficou escutando na 443'; exit 1; }",
     "echo \"SSH escutando em: $(sudo sshd -T | awk '/^port /{print $2}' | tr '\\n' ' ')\"",
   }, "\n")
+end
+
+--- a 443 já é (ou será, no próximo Aplicar) do proxy com HTTPS deste servidor?
+function M.proxy_wants_443(server_name)
+  local Stack = require("custom.servidores.publicar.containers_do_servidor")
+  return Comum.stack_of(server_name).proxy and #Stack.proxied_sites(Comum.deploys_of(server_name)) > 0 or false
 end
 
 --- Troca o usuário salvo do servidor (servers.json)
@@ -536,7 +577,7 @@ function M.prepare(server)
         function()
           if f.ssh443 then
             return notify("O SSH já escuta na 443: da escola, use a porta 443 (Corrigir IP/porta/usuário)")
-          elseif f.p443_busy then
+          elseif f.p443_busy or M.proxy_wants_443(srv.name) then
             return Exec.explain("Porta 443 ocupada", {
               "# A 443 já é usada por um site (HTTPS)",
               "",
@@ -550,7 +591,7 @@ function M.prepare(server)
           if f.oci then
             note[#note + 1] = "Oracle Cloud: libere a 443 também na Security List (passo abaixo)."
           end
-          Exec.confirm_run(srv, "SSH na porta 443", ssh443_script(f), function(code)
+          Exec.confirm_run(srv, "SSH na porta 443", M.ssh443_script(f), function(code)
             Exec.finished("SSH na porta 443")(code)
             if code ~= 0 then
               return again()

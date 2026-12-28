@@ -100,7 +100,7 @@ C/C++, CMake, Maven, Gradle e Go compilam **fora do terminal**:
 | `I` | arquivo que vira a entrada (`< arquivo`) a cada execução | `casos/teste1.in` |
 | `s` | tarefas do projeto | `npm run lint`, `mvn package` |
 | `c` | um comando qualquer na raiz do projeto | `ls build/` |
-| `l` | repete o último (recompilando antes) | |
+| `l` | repete a última execução (recompilando antes), a mesma de `<leader>rl` | |
 | `f` | roda **só o arquivo atual**, mesmo dentro de um projeto | um `teste.py` solto |
 
 **Entrada de programas, as duas formas:**

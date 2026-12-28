@@ -76,6 +76,7 @@
 | Site não abre depois do deploy | 80/443 na Security List da Oracle? DNS aponta para o IP? app em `0.0.0.0` e na porta certa? `<leader>kw` → **Logs ao vivo** |
 | HTTPS não sai (Nginx) | confira o DNS e rode **Aplicar** de novo em `<leader>kx` |
 | Oracle: "Out of host capacity" | outro Availability Domain, menos núcleos, ou mais tarde |
+| deploy/SSH falha só em certas redes ("Connection reset", "timed out") | a rede bloqueia SSH: [porta 443, Tor ou celular](18-independencia-de-rede.md#ssh-bloqueado-pela-rede) |
 | `git push` falha só em certas redes | porta 22 bloqueada: [use a 443](15-instalacao-e-manutencao.md#github-bloqueando-a-porta-22) |
 
 ### Placas e bancos

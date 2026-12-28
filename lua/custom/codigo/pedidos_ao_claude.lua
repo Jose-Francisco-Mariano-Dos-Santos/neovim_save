@@ -4,6 +4,8 @@
 -- terminal do Claude (abre e espera conectar se ainda não estiver rodando).
 ------------------------------------------------------------------
 local M = {}
+local ui = require("custom.base.avisos_e_perguntas")
+local notify = ui.notifier("Claude")
 
 --- Linhas selecionadas (visual) ou nil; sai do modo visual
 local function selection()
@@ -16,12 +18,48 @@ local function selection()
   return { math.min(a, b), math.max(a, b) }
 end
 
+--- @arquivo#L1-9 · com espaço no caminho: @"arquivo#L1-9" (senão a referência acaba no espaço)
 local function ref(range)
   local file = vim.api.nvim_buf_get_name(0)
-  if file == "" then
-    return "(buffer sem arquivo)"
+  local target = range and ("%s#L%d-%d"):format(file, range[1], range[2]) or file
+  return target:find("%s") and ('@"%s"'):format(target) or ("@" .. target)
+end
+M._ref = ref -- para testes
+
+--- O Claude lê o arquivo do disco, não o que está na tela. Mudança não salva: pergunta
+--- (nunca salva sozinho). Chama cb() quando pode enviar
+local function when_on_disk(cb)
+  local buf = vim.api.nvim_get_current_buf()
+  local file = vim.api.nvim_buf_get_name(buf)
+  if file == "" or vim.bo[buf].buftype ~= "" then
+    return notify("Salve o arquivo com um nome primeiro (:w nome.ext): o Claude lê do disco", vim.log.levels.WARN)
   end
-  return range and ("@%s#L%d-%d"):format(file, range[1], range[2]) or ("@" .. file)
+  local on_disk = vim.uv.fs_stat(file) ~= nil
+  if on_disk and not vim.bo[buf].modified then
+    return cb()
+  end
+  local options = { { "Salvar e enviar", save = true } }
+  if on_disk then
+    options[2] = { "Enviar como está no disco (sem as mudanças da tela)" }
+  end
+  ui.select(
+    options,
+    ("%s tem mudanças não salvas: o Claude lê o do disco"):format(vim.fs.basename(file)),
+    function(o)
+      return o[1]
+    end,
+    function(o)
+      if o.save then
+        local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+          vim.cmd("write")
+        end)
+        if not ok then
+          return notify("Não consegui salvar, nada foi enviado: " .. tostring(err), vim.log.levels.ERROR)
+        end
+      end
+      cb()
+    end
+  )
 end
 
 function M.send(text)
@@ -38,9 +76,19 @@ function M.send(text)
     500,
     vim.schedule_wrap(function()
       tries = tries + 1
-      if require("claudecode").is_claude_connected() or tries > 40 then
+      if timer:is_closing() then
+        return
+      end
+      local connected = require("claudecode").is_claude_connected()
+      if connected or tries > 40 then
         timer:stop()
         timer:close()
+        if not connected then
+          return notify(
+            "O Claude não conectou em 20 s: o pedido NÃO foi enviado. Veja o terminal dele (login?) e peça de novo",
+            vim.log.levels.WARN
+          )
+        end
         -- espera o prompt do Claude aparecer antes de colar
         vim.defer_fn(function()
           term.send_to_terminal(text, { submit = true, focus = true })
@@ -59,7 +107,10 @@ local prompts = {
 
 --- Pedido pronto (explain/review/tests/doc) sobre a seleção ou o arquivo
 function M.ask(kind)
-  M.send(prompts[kind]:format(ref(selection())))
+  local r = ref(selection())
+  when_on_disk(function()
+    M.send(prompts[kind]:format(r))
+  end)
 end
 
 --- Corrigir os diagnósticos da seleção / da linha atual (ou do arquivo, se a linha não tiver)
@@ -82,16 +133,22 @@ function M.fix()
     vim.notify("Nenhum diagnóstico para corrigir", vim.log.levels.INFO, { title = "Claude" })
     return
   end
-  M.send(("Corrija estes problemas em %s:\n%s"):format(ref(range), table.concat(diags, "\n")))
+  local r = ref(range)
+  when_on_disk(function()
+    M.send(("Corrija estes problemas em %s:\n%s"):format(r, table.concat(diags, "\n")))
+  end)
 end
 
 --- Pergunta livre sobre a seleção / o arquivo
 function M.prompt()
   local r = ref(selection())
-  Snacks.input({ prompt = "Pedir ao Claude (sobre " .. vim.fn.fnamemodify(r:sub(2), ":t") .. ")" }, function(text)
-    if text and text ~= "" then
-      M.send(text .. "\n\n" .. r)
-    end
+  when_on_disk(function()
+    local name = vim.fs.basename((r:gsub('^@"?', ""):gsub('"$', "")))
+    Snacks.input({ prompt = "Pedir ao Claude (sobre " .. name .. ")" }, function(text)
+      if text and text ~= "" then
+        M.send(text .. "\n\n" .. r)
+      end
+    end)
   end)
 end
 

@@ -136,7 +136,7 @@ WORKDIR /src
 COPY go.* ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /app .
+RUN CGO_ENABLED=0 go build -o /app __GO_PKG__
 
 FROM alpine:3
 COPY --from=build /app /app
@@ -195,6 +195,38 @@ CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":%d"]
 
 local dockerignore = "node_modules\n.git\ntarget\nbuild\ndist\n.env\n*.log\n__pycache__\n.venv\nvendor\n"
 
+--- pasta com o "package main" do Go: "." ou "./cmd/<nome>" (a do nome da app, se houver várias)
+function M.go_package(dir, name)
+  local function is_main(path)
+    for f, kind in vim.fs.dir(path) do
+      if kind ~= "directory" and f:match("%.go$") and not f:match("_test%.go$") then
+        for _, l in ipairs(vim.fn.readfile(path .. "/" .. f, "", 200)) do
+          if l:match("^package%s+main%f[%W]") then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+  if is_main(dir) then
+    return "."
+  end
+  local found = {}
+  if vim.uv.fs_stat(dir .. "/cmd") then
+    for sub, kind in vim.fs.dir(dir .. "/cmd") do
+      if kind == "directory" and is_main(dir .. "/cmd/" .. sub) then
+        found[#found + 1] = "./cmd/" .. sub
+      end
+    end
+    if is_main(dir .. "/cmd") then
+      found[#found + 1] = "./cmd"
+    end
+  end
+  table.sort(found)
+  return vim.tbl_contains(found, "./cmd/" .. (name or "")) and "./cmd/" .. name or found[1] or "."
+end
+
 --- CMD do Dockerfile Python pelo framework das dependências → texto JSON
 function M.python_cmd(dir, port)
   local deps = ""
@@ -244,12 +276,22 @@ local function ensure_dockerfile(d, cb)
     local text = dockerfiles[kind]:gsub("%%d", tostring(d.port))
     if kind == "python" then
       text = text:gsub("__PYTHON_CMD__", M.python_cmd(d.dir, d.port))
+    elseif kind == "go" then
+      text = text:gsub("__GO_PKG__", M.go_package(d.dir, d.name))
     end
     f:write(text)
     f:close()
     if not vim.uv.fs_stat(d.dir .. "/.dockerignore") then
       local g = assert(io.open(d.dir .. "/.dockerignore", "w"))
-      g:write(dockerignore)
+      -- "build"/"dist" que estão no git são código: precisam entrar na imagem
+      local tracked = M.tracked_sources(d.dir)
+      g:write((dockerignore:gsub("[^\n]+\n", function(line)
+        for _, p in ipairs(tracked) do
+          if vim.startswith(p, vim.trim(line) .. "/") then
+            return ""
+          end
+        end
+      end)))
       g:close()
     end
     notify("Dockerfile criado — revise antes do 1º deploy se precisar")
@@ -414,19 +456,11 @@ local function choose_publish(d, server, cb)
             cb({ mode = mode, domain = h ~= "" and h or nil })
           end)
         end
-        if st.cloudflared then
+        local Stack = require("custom.servidores.publicar.containers_do_servidor")
+        if st.cloudflared and not Stack.cf_missing(st) then
           return done()
         end
-        Exec.explain("Cloudflare Tunnel", require("custom.servidores.publicar.containers_do_servidor").cf_explain)
-        input("Token do túnel (Enter = cancelar): ", "", function(token)
-          if token == "" then
-            return
-          end
-          Comum.stack_toggle(st, "cloudflared", true)
-          Comum.save_stack(st)
-          M._cf_token = token -- vai no próximo deploy/aplicar
-          done()
-        end)
+        Stack.ask_cf_token(st, done) -- vai no próximo deploy/aplicar
       elseif mode == "ip" and d.mode == "systemd" then
         -- sem container não há mapeamento de porta: a pública é a da própria app
         notify(
@@ -466,32 +500,69 @@ local function choose_publish(d, server, cb)
   )
 end
 
-local EXCLUDES = { ".git", "node_modules", "target", "build", "dist", ".env", ".venv", "__pycache__", ".cache" }
+-- nunca vão, em qualquer pasta
+local NEVER = { ".git", "node_modules", ".env", ".venv", "__pycache__", ".cache" }
+-- resultado de compilação: só vai o que estiver no git ou o que o modo systemd precisa
+local BUILT = { "target", "build", "dist" }
+local EXCLUDES = vim.list_extend(vim.deepcopy(NEVER), BUILT)
 
---- arquivos (e links) que o deploy enviaria → { "src/a.js", ... } em ordem
-function M.project_files(dir)
-  local skip, out = {}, {}
-  for _, x in ipairs(EXCLUDES) do
+--- arquivos dentro de target/build/dist que estão no git (código, não resultado de compilação)
+function M.tracked_sources(dir)
+  local ok, proc = pcall(vim.system, { "git", "-C", dir, "ls-files", "-z" }, { text = true })
+  local res = ok and proc:wait(5000) or {}
+  local out = {}
+  for p in (res.code == 0 and res.stdout or ""):gmatch("[^%z]+") do
+    for part in vim.fs.dirname(p):gmatch("[^/]+") do
+      if vim.tbl_contains(BUILT, part) then
+        out[#out + 1] = p
+        break
+      end
+    end
+  end
+  return out
+end
+
+--- arquivos (e links) que o deploy enviaria → { "src/a.js", ... } em ordem, e o que
+--- ficou de fora em target/build/dist
+---@param keep? string[] arquivos ou pastas de target/build/dist que vão mesmo assim
+function M.project_files(dir, keep)
+  local skip, built, out, left = {}, {}, {}, {}
+  for _, x in ipairs(NEVER) do
     skip[x] = true
   end
-  local function walk(rel)
+  for _, x in ipairs(BUILT) do
+    built[x] = true
+  end
+  keep = keep or M.tracked_sources(dir)
+  -- "all" = a pasta/arquivo vai inteiro; "some" = há algo dentro que vai
+  local wanted = {}
+  for _, p in ipairs(keep) do
+    wanted[p] = "all"
+    for i in p:gmatch("()/") do
+      wanted[p:sub(1, i - 1)] = wanted[p:sub(1, i - 1)] or "some"
+    end
+  end
+  local function walk(rel, inside)
     for name, kind in vim.fs.dir(dir .. "/" .. rel) do
-      if not skip[name] then
+      local want = wanted[rel .. name]
+      if not skip[name] and (inside or built[name]) and not want then
+        left[#left + 1] = rel .. name
+      elseif not skip[name] then
         local path = rel .. name
         if not kind or kind == "unknown" then
           kind = (vim.uv.fs_lstat(dir .. "/" .. path) or {}).type
         end
         if kind == "directory" then
-          walk(path .. "/")
+          walk(path .. "/", (inside or built[name]) and want ~= "all")
         else
           out[#out + 1] = path
         end
       end
     end
   end
-  walk("")
+  walk("", false)
   table.sort(out)
-  return out
+  return out, left
 end
 
 --- .env.production, .env.local… do projeto (o .env nunca vai; exemplos não têm senha)
@@ -659,10 +730,13 @@ end
 --- Com rsync (Linux/macOS): só o que mudou. Sem rsync (Windows): tar | ssh para
 --- uma pasta temporária, e só então a troca.
 --- Nada some sem perguntar: o que só existe lá é listado antes (uploads, SQLite).
----@param opts? {sem?:string[]} sem = caminhos do projeto que não vão
+---@param opts? {sem?:string[], compilado?:string[]} sem = caminhos do projeto que não vão;
+--- compilado = resultado de compilação que vai (modo systemd)
 function M.upload(d, server, cb, opts)
   local dest = "apps/" .. d.name
   local without = (opts or {}).sem or {}
+  local tracked = M.tracked_sources(d.dir)
+  local files, left = M.project_files(d.dir, vim.list_extend(vim.deepcopy(tracked), (opts or {}).compilado or {}))
   local function fail(msg)
     cb(false, msg)
   end
@@ -676,10 +750,10 @@ function M.upload(d, server, cb, opts)
     local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
     -- sem --delete: ele apagaria também o que a app gravou depois da pergunta
     local args = { "rsync", "-az" }
-    for _, x in ipairs(EXCLUDES) do
+    for _, x in ipairs(NEVER) do
       vim.list_extend(args, { "--exclude", x })
     end
-    for _, x in ipairs(without) do
+    for _, x in ipairs(vim.list_extend(vim.deepcopy(without), left)) do
       vim.list_extend(args, { "--exclude", "/" .. x:gsub("[%*%?%[\\]", "\\%0") })
     end
     vim.list_extend(args, { "-e", e, d.dir .. "/", ("%s:%s/"):format(target, dest) })
@@ -729,10 +803,10 @@ function M.upload(d, server, cb, opts)
       end
     )
     local args = { "tar", "-czf", "-" }
-    for _, x in ipairs(EXCLUDES) do
+    for _, x in ipairs(NEVER) do
       args[#args + 1] = "--exclude=" .. x
     end
-    for _, x in ipairs(without) do
+    for _, x in ipairs(vim.list_extend(vim.deepcopy(without), left)) do
       args[#args + 1] = "--exclude=./" .. x:gsub("[%*%?%[\\]", "\\%0")
     end
     vim.list_extend(args, { "-C", d.dir, "." })
@@ -760,21 +834,30 @@ function M.upload(d, server, cb, opts)
     end, EXCLUDES),
     " -o "
   )
-  local list = ("mkdir -p %s && cd %s && find . \\( %s \\) -prune -o ! -type d -print0"):format(dest, dest, prune)
+  -- a 1ª linha diz se dá para usar o rsync: ele precisa existir dos dois lados
+  local list = ("{ command -v rsync >/dev/null 2>&1 && printf '@@rsync\\0'; mkdir -p %s && cd %s && find . \\( %s \\) -prune -o ! -type d -print0; }"):format(
+    dest,
+    dest,
+    prune
+  )
   Ssh.run(server, list, function(ok, out, err)
     if not ok and out == "" then
       return fail(err)
     end
-    local remote = {}
+    local remote, rsync_there = {}, false
     for p in out:gmatch("[^%z]+") do
-      remote[#remote + 1] = (p:gsub("^%./", ""))
+      if p == "@@rsync" then
+        rsync_there = true
+      else
+        remote[#remote + 1] = (p:gsub("^%./", ""))
+      end
     end
     table.sort(remote)
     local sent = vim.tbl_filter(function(p)
       return not vim.tbl_contains(without, p)
-    end, M.project_files(d.dir))
+    end, files)
     choose_deletions(d, server, remote, sent, function(deletions)
-      if O.has("rsync") and not O.is_win then
+      if rsync_there and O.has("rsync") and not O.is_win then
         send_rsync(deletions)
       else
         send_tar(deletions)
@@ -785,8 +868,133 @@ function M.upload(d, server, cb, opts)
   end)
 end
 
-function M.systemd_script(d)
-  local exec = (d.exec or ""):gsub("'", [['"'"']])
+--- o .jar que roda (nem fontes, nem documentação, nem o "-plain" do Gradle), o mais novo → caminho
+function M.find_jar(dir)
+  local best, newest
+  for _, where_ in ipairs({ "target", "build/libs" }) do
+    for name, kind in vim.fs.dir(dir .. "/" .. where_) do
+      if
+        kind == "file"
+        and name:match("%.jar$")
+        and not name:match("%-plain%.jar$")
+        and not name:match("%-sources%.jar$")
+        and not name:match("%-javadoc%.jar$")
+        and not name:match("^original%-")
+      then
+        local stat = vim.uv.fs_stat(dir .. "/" .. where_ .. "/" .. name)
+        if stat and (not newest or stat.mtime.sec > newest) then
+          best, newest = where_ .. "/" .. name, stat.mtime.sec
+        end
+      end
+    end
+  end
+  return best
+end
+
+--- scripts do package.json, ou {}
+local function npm_scripts(dir)
+  local f = io.open(dir .. "/package.json")
+  local ok, data = pcall(vim.json.decode, f and f:read("*a") or "")
+  if f then
+    f:close()
+  end
+  return ok and type(data) == "table" and type(data.scripts) == "table" and data.scripts or {}
+end
+
+--- comando que compila o projeto neste PC (modo systemd), ou nil se não precisa
+function M.build_command(dir)
+  local kind = M.project_kind(dir)
+  local function wrapper(name, tool)
+    local file = dir .. "/" .. name .. (O.is_win and (name == "mvnw" and ".cmd" or ".bat") or "")
+    return vim.uv.fs_stat(file) and vim.fn.executable(file) == 1 and file or tool
+  end
+  if kind == "maven" then
+    return { wrapper("mvnw", O.is_win and "mvn.cmd" or "mvn"), "-q", "-B", "package", "-DskipTests" }
+  elseif kind == "gradle" then
+    return { wrapper("gradlew", O.is_win and "gradle.bat" or "gradle"), "-q", "assemble" }
+  elseif kind == "node" and npm_scripts(dir).build then
+    return { O.is_win and "npm.cmd" or "npm", "run", "build" }
+  end
+end
+
+--- Modo systemd: compila NESTE PC (numa VPS de 1 GB, compilar trava o servidor)
+--- → cb(caminhos compilados que vão junto). Falhou: explica e não chama cb.
+function M.build_here(d, cb)
+  local cmd = M.build_command(d.dir)
+  local kind = M.project_kind(d.dir)
+  local function result()
+    if kind == "maven" or kind == "gradle" then
+      local jar = M.find_jar(d.dir)
+      if not jar then
+        return notify("Compilou, mas não achei o .jar em target/ nem em build/libs/", vim.log.levels.ERROR)
+      end
+      return cb({ jar })
+    elseif kind == "node" then
+      return cb(vim.tbl_filter(function(p)
+        return vim.uv.fs_stat(d.dir .. "/" .. p) ~= nil
+      end, { "dist", "build" }))
+    end
+    cb({})
+  end
+  if not cmd then
+    return result()
+  elseif not O.has(cmd[1]) then
+    if kind ~= "node" and M.find_jar(d.dir) then
+      notify(
+        ("%s não está instalado neste PC: vou enviar o .jar que já existe (%s)"):format(cmd[1], M.find_jar(d.dir)),
+        vim.log.levels.WARN
+      )
+      return result()
+    end
+    return notify(
+      ("Para enviar %s é preciso compilar neste PC, e %s não está instalado (:DevCheck)"):format(d.name, cmd[1]),
+      vim.log.levels.ERROR
+    )
+  end
+  notify(("Compilando %s neste PC (%s)..."):format(d.name, vim.fs.basename(table.concat(cmd, " "))))
+  vim.system(
+    cmd,
+    { cwd = d.dir, text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        local out = vim.split(vim.trim((res.stdout or "") .. "\n" .. (res.stderr or "")), "\n")
+        return notify(
+          "A compilação falhou; nada foi enviado:\n"
+            .. table.concat(vim.list_slice(out, math.max(1, #out - 14)), "\n"),
+          vim.log.levels.ERROR
+        )
+      end
+      result()
+    end)
+  )
+end
+
+---@param built? string[] o que o build_here compilou
+function M.systemd_script(d, built)
+  local exec = (d.exec or "")
+  -- "target/*.jar" pegaria também o .jar da versão anterior que ficou no servidor
+  local jar = (built or {})[1]
+  if jar and jar:match("%.jar$") then
+    exec = exec
+      :gsub("%f[%w]target/%*%.jar", (jar:gsub("%%", "%%%%")))
+      :gsub("%f[%w]build/libs/%*%.jar", (jar:gsub("%%", "%%%%")))
+  end
+  local kind = d.dir and M.project_kind(d.dir)
+  local install = {}
+  if kind == "node" then
+    -- o node_modules deste PC não serve lá (outro sistema, outro processador)
+    local flag = npm_scripts(d.dir).build and " --omit=dev" or ""
+    install = {
+      "# dependências instaladas no servidor",
+      'command -v npm >/dev/null || { echo "ERRO: falta o Node no servidor (o modo systemd usa o de lá)"; exit 1; }',
+      ('(cd "$D" && if [ -f package-lock.json ]; then npm ci%s; else npm install%s; fi)'):format(flag, flag),
+    }
+  elseif kind == "maven" or kind == "gradle" then
+    install = {
+      'command -v java >/dev/null || { echo "ERRO: falta o Java no servidor (o modo systemd usa o de lá)"; exit 1; }',
+    }
+  end
+  exec = exec:gsub("'", [['"'"']])
   -- o heredoc abaixo não tem aspas (precisa expandir $N/$D/$U): escapa $, ` e \
   -- do comando para ele chegar intacto (ex: --port $PORT); % é especial no systemd
   exec = exec:gsub("[\\$`]", "\\%0"):gsub("%%", "%%%%")
@@ -795,6 +1003,7 @@ function M.systemd_script(d)
     'command -v sudo >/dev/null || sudo() { "$@"; } # root sem sudo instalado',
     ("N=%s; D=$HOME/apps/%s; U=$(id -un)"):format(d.name, d.name),
     'touch "$D/.env"',
+    table.concat(install, "\n"),
     "sudo tee /etc/systemd/system/$N.service >/dev/null <<EOF",
     "[Unit]",
     "Description=$N (deploy pelo Neovim)",
@@ -844,6 +1053,38 @@ function M.public_hint(d, server, curl_rc)
   return "portas 80/443 fechadas no provedor (Oracle: Security List) ou DNS apontando para outro IP"
 end
 
+--- as duas respostas são da mesma app? true | false | nil (não dá para dizer).
+--- Compara o código HTTP e o <title>: o resto da página muda a cada pedido.
+function M.same_answer(code, body, inside_code, inside_body)
+  if not inside_code or inside_code == 0 or (inside_code >= 300 and inside_code < 400) then
+    return nil
+  elseif code ~= inside_code then
+    return false
+  end
+  local function title(t)
+    return vim.trim((t or ""):match("<[tT][iI][tT][lL][eE][^>]*>(.-)</") or "")
+  end
+  return title(body) == title(inside_body)
+end
+
+--- pergunta à app DENTRO do servidor e compara com o que chegou aqui → cb(true|false|nil).
+--- Só serve para avisar: uma API sem página em "/" responde 404 nos dois lados e está certa.
+function M.compare_answer(d, server, body, code, cb)
+  if not server.name then
+    return cb(nil)
+  end
+  local port = require("custom.servidores.publicar.containers_do_servidor").local_port(d)
+  local domain = (d.publish or {}).domain
+  local host = domain and ("-H " .. sh("Host: " .. domain) .. " -H 'X-Forwarded-Proto: https' ") or ""
+  Ssh.run(server, ("curl -s -m 8 %s-w '\\n%%{http_code}' http://127.0.0.1:%d/"):format(host, port), function(ok, out)
+    local inside, status = out:match("^(.*)\n(%d+)%s*$")
+    if not ok or not status then
+      return cb(nil)
+    end
+    cb(M.same_answer(code, body, tonumber(status), inside))
+  end)
+end
+
 --- Depois do deploy: confere DESTE PC se o endereço público responde (tenta
 --- por ~1 min, o tempo do certificado HTTPS sair) → cb(ok)
 function M.check_public(d, server, cb)
@@ -862,14 +1103,25 @@ function M.check_public(d, server, cb)
   local function try()
     tries = tries + 1
     vim.system(
-      { "curl", "-s", "-o", O.is_win and "NUL" or "/dev/null", "-w", "%{http_code}", "-m", "8", url },
+      { "curl", "-s", "-w", "\n%{http_code}", "-m", "8", url },
       { text = true },
       vim.schedule_wrap(function(res)
-        local code = tonumber(res.stdout or "") or 0
+        local body, status = (res.stdout or ""):match("^(.*)\n(%d+)%s*$")
+        local code = tonumber(status or "") or 0
         -- qualquer resposta < 500 = a app respondeu (404 numa API sem "/" também);
         -- 502/503 = o proxy respondeu, mas a app atrás dele não
         if res.code == 0 and code > 0 and code < 500 then
           notify(("No ar: %s (HTTP %d, conferido deste PC)"):format(url, code))
+          M.compare_answer(d, server, body, code, function(same)
+            if same == false then
+              notify(
+                ("%s respondeu, mas com uma página diferente da que a app dá dentro do servidor: pode ser a página de bloqueio desta rede. Confira pelo celular, fora do Wi-Fi."):format(
+                  url
+                ),
+                vim.log.levels.WARN
+              )
+            end
+          end)
           return cb(true)
         end
         if tries < 8 then
@@ -904,26 +1156,26 @@ function M.deploy(d)
       vim.log.levels.ERROR
     )
   end
-  local function preview(without, st, extra)
+  local function preview(without, st, extra, built)
     local apps = Comum.deploys_of(server.name)
+    local token = Stack.cf_token[server.name] -- só sai da memória quando o deploy dá certo
     local remote
     if d.mode == "systemd" then
       -- o stack continua cuidando do proxy/HTTPS das apps systemd
-      remote = M.systemd_script(d)
+      remote = M.systemd_script(d, built)
         .. "\n\n# proxy / stack\n"
         .. require("custom.servidores.publicar.containers_do_servidor").stack_script(
           st,
           apps,
-          { cf_token = M._cf_token, check = d, extra = extra }
+          { cf_token = token, check = d, extra = extra }
         )
     else
       remote = require("custom.servidores.publicar.containers_do_servidor").stack_script(
         st,
         apps,
-        { build = d.name, cf_token = M._cf_token, check = d, extra = extra }
+        { build = d.name, cf_token = token, check = d, extra = extra }
       )
     end
-    M._cf_token = nil
     -- com "set -e" só chega aqui se a app respondeu
     remote = remote
       .. ("\n\n# no ar: a cópia da versão anterior (envio por tar) já pode sair\nrm -rf ~/apps/.%s.antigo"):format(
@@ -942,7 +1194,8 @@ function M.deploy(d)
           vim.fn.fnamemodify(d.dir, ":~"),
           d.name
         ),
-        "   (sem .git, node_modules, target, build, dist, .env — o .env de produção fica no servidor)",
+        "   (sem .git, node_modules, target, build, dist, .env — o .env de produção fica no servidor)"
+          .. (#(built or {}) > 0 and "\n#    compilado aqui e enviado: " .. table.concat(built, ", ") or ""),
         "   "
           .. (#without > 0 and "não vai: " .. table.concat(without, ", ") .. " · " or "")
           .. "antes, pergunta o que fazer com arquivos que só existem lá",
@@ -969,6 +1222,8 @@ function M.deploy(d)
             "deploy " .. d.name,
             Exec.finished("Deploy " .. d.name, function(done)
               if done then
+                Stack.cf_token[server.name] = nil
+                Stack.applied(server.name, token ~= nil)
                 return M.check_public(d, server)
               end
               if O.is_win or not O.has("rsync") then
@@ -976,14 +1231,20 @@ function M.deploy(d)
               end
             end)
           )
-        end, { sem = without })
+        end, { sem = without, compilado = built })
       end,
     })
   end
-  local function go()
+  local function go(built)
+    local stack = Comum.stack_of(server.name)
+    if Stack.cf_missing(stack) then
+      return Stack.ask_cf_token(stack, function()
+        go(built)
+      end)
+    end
     choose_env_files(d, function(without)
-      Stack.compare(server, Comum.stack_of(server.name), Comum.deploys_of(server.name), {}, function(st, extra)
-        preview(without, st, extra)
+      Stack.compare(server, stack, Comum.deploys_of(server.name), {}, function(st, extra)
+        preview(without, st, extra, built)
       end)
     end)
   end
@@ -991,9 +1252,11 @@ function M.deploy(d)
   Ssh.ensure_reachable(server, function(s)
     server = s
     if d.mode == "systemd" then
-      go()
+      M.build_here(d, go)
     else
-      ensure_dockerfile(d, go)
+      ensure_dockerfile(d, function()
+        go()
+      end)
     end
   end, { login = true })
 end
@@ -1012,13 +1275,13 @@ end
 --- bancos que o projeto parece usar, pelo compose.yaml dele (as imagens dos serviços)
 function M.guess_dbs(dir)
   local imagens = {
-    postgres = "image:%s*postgres",
-    mysql = "image:%s*mysql",
-    oracle = "image:%s*[%w%./-]*oracle",
-    sqlserver = "image:%s*[%w%./-]*mssql",
-    mongodb = "image:%s*mongo",
-    cassandra = "image:%s*cassandra",
-    redis = "image:%s*redis",
+    postgres = { "postgres" },
+    mysql = { "mysql", "mariadb" },
+    oracle = { "oracle" },
+    sqlserver = { "mssql" },
+    mongodb = { "mongo" },
+    cassandra = { "cassandra" },
+    redis = { "redis" },
   }
   local text = ""
   for _, name in ipairs({ "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml" }) do
@@ -1029,9 +1292,24 @@ function M.guess_dbs(dir)
       break
     end
   end
+  local usa = {}
+  for line in ("\n" .. text):gmatch("\n%s*image:%s*([^\r\n]+)") do
+    -- "docker.io/library/postgres:17" → postgres; "gvenzl/oracle-free" e ".../mssql/server" também
+    local image = line:gsub("[\"']", ""):gsub("%s.*$", ""):gsub(":[^/]*$", "")
+    for id, names in pairs(imagens) do
+      for _, n in ipairs(names) do
+        for part in image:gmatch("[^/]+") do
+          -- mongo-express e afins são telas, não o banco
+          if part == n or (id == "oracle" and part:match("^oracle")) then
+            usa[id] = true
+          end
+        end
+      end
+    end
+  end
   local out = {}
   for _, b in ipairs(Bancos.lista) do
-    if text:find(imagens[b.id]) then
+    if usa[b.id] then
       out[#out + 1] = b.id
     end
   end
@@ -1464,11 +1742,14 @@ function M.deploy_menu(d)
               vim.log.levels.ERROR
             )
           end
+          -- a porta pública de antes fica aberta no firewall até o próximo Aplicar/deploy
+          local old = d.publish or {}
+          local before = old.mode == "ip" and (old.public_port or d.port) or d.fechar
+          d.fechar = before ~= (publish.mode == "ip" and publish.public_port) and before or nil
           d.publish = publish
           Comum.save_deploy(d)
           ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()
-            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server, { cf_token = M._cf_token })
-            M._cf_token = nil
+            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server)
           end)
         end)
       end,

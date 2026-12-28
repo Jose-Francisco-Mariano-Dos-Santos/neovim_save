@@ -21,14 +21,38 @@ local function where(server)
   return server and (" · " .. server.name) or " · local"
 end
 
-local status_script = table.concat({
-  'echo "== $(hostname) · $(uptime -p 2>/dev/null)"',
-  "echo; echo '== CARGA'; cat /proc/loadavg; nproc | sed 's/^/núcleos: /'",
-  "echo; echo '== MEMÓRIA'; free -h",
-  "echo; echo '== DISCO'; df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -h",
-  "echo; echo '== REDE'; ip -br addr 2>/dev/null",
-  "echo; echo '== MAIS CPU'; ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu | head -6",
-}, "; ")
+-- Linux, macOS e BSD. Vai pelo `sh`: o shell de login de lá pode ser outro (fish, csh)
+M.status_script = "sh -c '"
+  .. table.concat({
+    'echo "== $(hostname) · $(uptime -p 2>/dev/null || uptime)"',
+    'echo; echo "== CARGA"; cat /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg; echo "núcleos: $(nproc 2>/dev/null || sysctl -n hw.ncpu)"',
+    'echo; echo "== MEMÓRIA"; free -h 2>/dev/null || free 2>/dev/null || { echo "total: $(( $(sysctl -n hw.memsize 2>/dev/null || sysctl -n hw.physmem) / 1048576 )) MB"; vm_stat 2>/dev/null; }',
+    'echo; echo "== DISCO"; df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -h',
+    'echo; echo "== REDE"; ip -br addr 2>/dev/null || ifconfig 2>/dev/null | grep -E "^[a-z]|inet "',
+    'echo; echo "== MAIS CPU"; ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu 2>/dev/null | head -6 | grep . || ps -Ao pid,user,%cpu,%mem,comm -r 2>/dev/null | head -6 | grep . || ps | head -6',
+  }, "; ")
+  .. "'"
+
+-- servidor Windows com OpenSSH: não tem sh (o cmd e o PowerShell dizem isso em inglês ou português)
+local function no_sh(err)
+  return err:find("not recognized", 1, true) or err:find("reconhecid", 1, true)
+end
+
+local status_windows = 'powershell -NoProfile -Command "hostname; '
+  .. "Get-CimInstance Win32_OperatingSystem | Format-List LastBootUpTime,TotalVisibleMemorySize,FreePhysicalMemory; "
+  .. "Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free; "
+  .. 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 6 Id,ProcessName,CPU"'
+
+function M.status(server)
+  Servicos.output_view("Status", server, M.status_script, function(err)
+    return no_sh(err) and status_windows or nil
+  end)
+end
+
+--- Põe a chave recebida pela entrada no fim do authorized_keys. Sem quebra de linha no
+--- fim do arquivo, ela grudaria na anterior e nenhuma das duas valeria.
+M.copy_key_script = "mkdir -p ~/.ssh && chmod 700 ~/.ssh && F=~/.ssh/authorized_keys && touch $F"
+  .. ' && { [ -z "$(tail -c 1 $F)" ] || echo >> $F; } && cat >> $F && chmod 600 $F && echo chave-copiada'
 
 function M.add_server(cb)
   local function check_name(name)
@@ -216,6 +240,11 @@ function M.pick_server(cb)
   end)
 end
 
+--- <leader>ko: confere a conexão antes (o menu do servidor já faz isso)
+function M.run_command_checked(server)
+  Ssh.ensure_reachable(server, M.run_command)
+end
+
 --- Roda um comando no servidor e mostra a saída numa janela
 --- (r repete, e edita o comando, y copia a saída). Histórico por servidor.
 M.cmd_history = {} ---@type table<string, string[]>
@@ -310,7 +339,7 @@ function M.server_menu(server)
     {
       "Status (carga, memória, disco, rede)",
       function()
-        Servicos.output_view("Status", server, status_script)
+        M.status(server)
       end,
     },
     {
@@ -392,9 +421,7 @@ function M.server_menu(server)
         if pub == "" then
           return notify("Nenhuma chave em ~/.ssh (crie com: ssh-keygen -t ed25519)", vim.log.levels.WARN)
         end
-        local remote =
-          "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo chave-copiada"
-        local argv = vim.tbl_map(O.quote, vim.list_extend(Ssh.ssh_base(server), { remote }))
+        local argv = vim.tbl_map(O.quote, vim.list_extend(Ssh.ssh_base(server), { M.copy_key_script }))
         local reader = O.is_win and ("type " .. O.quote(pub)) or ("cat " .. O.quote(pub))
         Ssh.term(nil, reader .. " | " .. table.concat(argv, " "), "copiar chave")
       end,

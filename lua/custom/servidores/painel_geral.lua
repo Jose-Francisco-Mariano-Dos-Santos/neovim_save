@@ -96,6 +96,11 @@ $D ps --format 'RUN {{.Names}}'
 $D ps -a --format 'ALL {{.Names}}'
 ]]
 
+--- o container é desta app? ("stack-api-1" é da api; "stack-minha-api-1" não)
+function M.is_app_container(container, app)
+  return container == app or container:match("^stack[-_](.+)[-_]%d+$") == app
+end
+
 --- estado que a tela desenha (vai sendo preenchido pelas coletas)
 local function new_state()
   local data = Dados.load()
@@ -184,6 +189,8 @@ local function draw(st)
         end
       elseif r.status == "nokey" then
         icon, group, detail = WARN, "DiagnosticWarn", "SSH responde, mas sem chave (Enter → Copiar minha chave)"
+      elseif r.status == "error" then
+        icon, group, detail = WARN, "DiagnosticWarn", "a porta do SSH atende, mas: " .. r.why
       else
         -- o motivo (outra rede, porta fechada, DNS...) em vez de só "fora do ar"
         icon, group, detail =
@@ -214,7 +221,7 @@ local function draw(st)
     local running
     if srv and srv.running then
       for _, n in ipairs(srv.running) do
-        if n == d.name or n:find("%-" .. vim.pesc(d.name) .. "%-%d+$") then
+        if M.is_app_container(n, d.name) then
           running = true
         end
       end
@@ -251,8 +258,16 @@ local function draw(st)
 
   -- este PC
   local ip = st.lan and st.lan.ip
-  title(ip and ("ESTE PC NA REDE LOCAL (%s · %s)"):format(ip, st.lan.ifname) or "ESTE PC NA REDE LOCAL")
-  if not st.ports then
+  title(
+    not ip and "ESTE PC NA REDE LOCAL"
+      or (st.lan.vpn and "ESTE PC NA VPN, SEM REDE LOCAL (%s · %s)" or "ESTE PC NA REDE LOCAL (%s · %s)"):format(
+        ip,
+        st.lan.ifname
+      )
+  )
+  if st.ports_err then
+    add("    ⚠ " .. st.ports_err, nil, "DiagnosticWarn")
+  elseif not st.ports then
     add("    verificando…", nil, "Comment")
   else
     local shown = 0
@@ -386,6 +401,20 @@ local function draw(st)
   return lines, items, hl
 end
 
+--- por que o SSH falhou → "off" (nem a porta atende) | "nokey" | "error", motivo
+function M.ssh_problem(server, err, port_ok)
+  if not port_ok then
+    return "off"
+  elseif (err or ""):find("Permission denied", 1, true) then
+    return "nokey"
+  end
+  local why = Ssh.ssh_error_hint(server, err, true)
+  if why == "falha no SSH" then -- sem tradução: a mensagem do próprio ssh
+    why = vim.trim((err or ""):gsub("%(falha no SSH%)", "")):match("[^\n]+") or why
+  end
+  return "error", why
+end
+
 --- dispara todas as coletas; cada resultado redesenha a tela
 local function collect(st, redraw)
   -- servidores: docker ps via ssh (BatchMode); se o ssh falhar, testa a porta
@@ -412,7 +441,8 @@ local function collect(st, redraw)
         return redraw()
       end
       Monitor.check(("%s:%s"):format(s.host, s.port or 22), function(port_ok)
-        st.srv[s.name] = { status = port_ok and "nokey" or "off", running = {}, all = {}, err = err }
+        local status, why = M.ssh_problem(s, err, port_ok)
+        st.srv[s.name] = { status = status, why = why, running = {}, all = {}, err = err }
         redraw()
       end)
     end)
@@ -438,10 +468,10 @@ local function collect(st, redraw)
     end
   end
   -- este PC: IP da rede, portas e containers locais (funciona em Linux, macOS e Windows)
-  local ip, ifname = O.lan_ip()
-  st.lan = ip and { ip = ip, ifname = ifname } or nil
-  O.listening_ports(function(list)
-    st.ports = list
+  local ip, ifname, vpn = O.lan_ip()
+  st.lan = ip and { ip = ip, ifname = ifname, vpn = vpn } or nil
+  O.listening_ports(function(list, err)
+    st.ports, st.ports_err = list, err
     redraw()
   end)
   local function names(args, cb)

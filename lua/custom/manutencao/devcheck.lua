@@ -57,14 +57,17 @@ M.managers = {
     bin = "apt-get",
     -- espera o apt do sistema (atualização automática) em vez de falhar na hora
     update = "sudo apt-get -o DPkg::Lock::Timeout=120 update",
-    install = "sudo apt-get -o DPkg::Lock::Timeout=120 install -y",
+    -- --no-remove: se instalar exigir tirar outro pacote, o apt para em vez de remover
+    install = "sudo apt-get -o DPkg::Lock::Timeout=120 install -y --no-remove",
   },
   { name = "dnf", os = "linux", bin = "dnf", install = "sudo dnf install -y" },
   {
     name = "pacman",
     os = "linux",
     bin = "pacman",
-    update = "sudo pacman -Sy",
+    -- `-Sy` seguido de `-S` mistura versões e pode quebrar o sistema: a lista só é baixada se não houver
+    -- nenhuma. Pacote que saiu do ar (404) só falha: aí é `sudo pacman -Syu`, por sua conta
+    update = '[ -n "$(ls /var/lib/pacman/sync/*.db 2>/dev/null)" ] || sudo pacman -Sy',
     install = "sudo pacman -S --needed --noconfirm",
   },
   { name = "zypper", os = "linux", bin = "zypper", update = "sudo zypper refresh", install = "sudo zypper install -y" },
@@ -124,6 +127,15 @@ latest() {
 }
 # root (container, VPS nova) ou sistema sem sudo: roda direto
 if [ "$(id -u)" = 0 ] || ! command -v sudo >/dev/null 2>&1; then sudo() { "$@"; }; fi
+# troca uma pasta instalada só com a nova pronta: se algo falhar antes, a versão antiga continua
+trocar() { # nova destino
+  [ -e "$2" ] || [ ! -e "$2.antigo" ] || mv "$2.antigo" "$2"
+  rm -rf "$2.novo" "$2.antigo"
+  mv "$1" "$2.novo" || return 1
+  [ ! -e "$2" ] || mv "$2" "$2.antigo" || return 1
+  mv "$2.novo" "$2" || { mv "$2.antigo" "$2"; return 1; }
+  rm -rf "$2.antigo"
+}
 # algum destes comandos existe? (também nas pastas que costumam ficar fora do PATH)
 have() {
   for b in "$@"; do
@@ -200,7 +212,8 @@ want() {
 end
 
 -- pasta desta config (este arquivo é lua/custom/manutencao/devcheck.lua)
-M.config_dir = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))))
+M.config_dir =
+  vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))))
 
 local scripts = {
   -- num ambiente próprio: não mexe no Python do sistema nem pede sudo
@@ -249,25 +262,30 @@ install -m755 vi-mongo "$B/"]],
   iredis = [[python3 -m venv "$HOME/.local/iredis"
 "$HOME/.local/iredis/bin/pip" install -q -U iredis
 ln -sf "$HOME/.local/iredis/bin/iredis" "$B/iredis"]],
-  -- juliaup: instalador oficial, guarda as versões em ~/.juliaup (sem sudo)
-  julia = [[curl -fsSL https://install.julialang.org | sh -s -- --yes
+  -- instalador oficial: baixa e só então roda. Com `curl | sh`, sem internet o sh recebe um
+  -- texto vazio, "dá certo", e o DevCheck diria "pronto" sem ter instalado nada
+  -- juliaup: guarda as versões em ~/.juliaup (sem sudo)
+  julia = [[curl -fsSLo juliaup.sh https://install.julialang.org
+sh juliaup.sh --yes
 ln -sf "$HOME/.juliaup/bin/julia" "$B/julia"]],
   -- rustup: instalador oficial, tudo em ~/.cargo e ~/.rustup (sem sudo)
-  rust = [[curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y
+  rust = [[curl --proto '=https' --tlsv1.2 -fsSLo rustup.sh https://sh.rustup.rs
+sh rustup.sh -y
 for b in cargo rustc rustup; do ln -sf "$HOME/.cargo/bin/$b" "$B/$b"; done]],
   -- última versão estável de ziglang.org (os pacotes das distribuições costumam estar atrasados)
   zig = [[arq=$(uname -m)
 url=$(curl -fsSL https://ziglang.org/download/index.json | grep -o "https://ziglang.org/download/[0-9.]*/zig-$arq-linux-[0-9.]*\.tar\.xz" | sort -V | tail -1)
 [ -n "$url" ] || { echo "!! não achei o Zig para $arq em https://ziglang.org/download"; exit 1; }
 curl -fsSL "$url" | tar -xJ
-rm -rf "$HOME/.local/zig"; mv zig-*-linux-* "$HOME/.local/zig"
+trocar "$(ls -d zig-*-linux-*)" "$HOME/.local/zig"
 ln -sf "$HOME/.local/zig/zig" "$B/zig"]],
   gradle = [[url=$(curl -fsSL https://services.gradle.org/versions/current | grep -o '"downloadUrl" *: *"[^"]*"' | cut -d'"' -f4)
 curl -fsSLo gradle.zip "$url"
-rm -rf "$HOME/.local/gradle"; mkdir -p "$HOME/.local/gradle"
-unzip -q gradle.zip -d "$HOME/.local/gradle"
+unzip -q gradle.zip -d gradle-novo
+trocar gradle-novo "$HOME/.local/gradle"
 ln -sf "$(ls -d "$HOME"/.local/gradle/gradle-*)/bin/gradle" "$B/gradle"]],
-  oci = [[bash -c "$(curl -fsSL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults --exec-dir "$B"
+  oci = [[curl -fsSLo oci.sh https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh
+bash oci.sh --accept-all-defaults --exec-dir "$B"
 echo ">> Depois rode: oci setup config (passo a passo em :Servers vps)"]],
   cloudflared = [[curl -fsSLo cloudflared "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$A"
 install -m755 cloudflared "$B/"]],
@@ -290,16 +308,19 @@ install -m755 lazydocker "$B/"]],
   -- radare2: o Debian 13 tirou o pacote do apt; o .deb oficial do GitHub serve em Debian e Ubuntu
   radare2 = [[v=$(latest radareorg/radare2)
 curl -fsSLo "radare2_${v}_$A.deb" "https://github.com/radareorg/radare2/releases/download/$v/radare2_${v}_$A.deb"
-sudo apt-get install -y "./radare2_${v}_$A.deb"]],
+sudo apt-get install -y --no-remove "./radare2_${v}_$A.deb"]],
   -- CFR:um .jar só; o comando `cfr` é um atalho para `java -jar`
   cfr = [[v=$(latest leibnitz27/cfr)
 D="$HOME/.local/share/cfr"; mkdir -p "$D"
-curl -fsSLo "$D/cfr.jar" "https://github.com/leibnitz27/cfr/releases/download/$v/cfr-$v.jar"
+curl -fsSLo cfr.jar "https://github.com/leibnitz27/cfr/releases/download/$v/cfr-$v.jar"
+mv cfr.jar "$D/cfr.jar"
 printf '#!/bin/sh\nexec java -jar "%s/cfr.jar" "$@"\n' "$D" > "$B/cfr"
 chmod +x "$B/cfr"]],
   -- GEF: um arquivo só; o gdb carrega pelo ~/.gdbinit (a linha só é acrescentada se faltar)
-  gef = [[curl -fsSLo "$HOME/.gef.py" https://raw.githubusercontent.com/hugsy/gef/main/gef.py
+  gef = [[curl -fsSLo gef.py https://raw.githubusercontent.com/hugsy/gef/main/gef.py
+mv gef.py "$HOME/.gef.py"
 touch "$HOME/.gdbinit"
+[ -z "$(tail -c 1 "$HOME/.gdbinit")" ] || echo >> "$HOME/.gdbinit"
 grep -q 'gef.py' "$HOME/.gdbinit" || echo 'source ~/.gef.py' >> "$HOME/.gdbinit"
 echo ">> GEF ligado no gdb. Para desligar: apague a linha 'source ~/.gef.py' do ~/.gdbinit"]],
   -- Ghidra: ~400 MB de download, ~1 GB instalado; precisa do JDK 21 (grupo Java)
@@ -307,13 +328,13 @@ echo ">> GEF ligado no gdb. Para desligar: apague a linha 'source ~/.gef.py' do 
 [ -n "$url" ] || { echo "!! não achei o download do Ghidra em github.com/NationalSecurityAgency/ghidra/releases"; exit 1; }
 curl -fSLo ghidra.zip "$url"
 unzip -q ghidra.zip -d g
-rm -rf "$HOME/.local/ghidra"; mv g/ghidra_* "$HOME/.local/ghidra"
+trocar "$(ls -d g/ghidra_*)" "$HOME/.local/ghidra"
 ln -sf "$HOME/.local/ghidra/support/analyzeHeadless" "$B/analyzeHeadless"
 ln -sf "$HOME/.local/ghidra/ghidraRun" "$B/ghidra"]],
   jadx = [[v=$(latest skylot/jadx)
 curl -fsSLo jadx.zip "https://github.com/skylot/jadx/releases/download/$v/jadx-${v#v}.zip"
-rm -rf "$HOME/.local/jadx"; mkdir -p "$HOME/.local/jadx"
-unzip -q jadx.zip -d "$HOME/.local/jadx"
+unzip -q jadx.zip -d jadx-novo
+trocar jadx-novo "$HOME/.local/jadx"
 for b in jadx jadx-gui; do ln -sf "$HOME/.local/jadx/bin/$b" "$B/$b"; done]],
   frida = [[python3 -m venv "$HOME/.local/frida"
 "$HOME/.local/frida/bin/pip" install -q -U frida-tools
@@ -328,11 +349,12 @@ for b in gcloud gsutil bq; do ln -sf "$HOME/.local/google-cloud-sdk/bin/$b" "$B/
   -- Oracle Instant Client (zip público, sem login); o sqlplus precisa achar as .so
   -- da pasta dele, por isso o atalho é um script que liga o LD_LIBRARY_PATH
   sqlplus = [[S=$([ "$A" = amd64 ] && echo linuxx64 || echo linux-arm64)
-D="$HOME/.local/oracle"; rm -rf "$D"; mkdir -p "$D"
+D="$HOME/.local/oracle"
 for p in basiclite sqlplus; do
   curl -fsSLo "$p.zip" "https://download.oracle.com/otn_software/linux/instantclient/instantclient-$p-$S.zip"
-  unzip -oq "$p.zip" -d "$D"
+  unzip -oq "$p.zip" -d oracle-novo
 done
+trocar oracle-novo "$D"
 IC=$(ls -d "$D"/instantclient_* | head -1)
 # Debian 13 / Ubuntu 24.04 renomearam a libaio.so.1 para libaio.so.1t64: um link na pasta do sqlplus resolve
 if ! ldconfig -p 2>/dev/null | grep -q 'libaio\.so\.1 '; then
@@ -361,6 +383,12 @@ local mac_scripts = {
   xcode = xcode,
   esp = ('ln -sf "%s/bin/esp" "$B/esp"'):format(M.config_dir),
   cqlsh = scripts.cqlsh,
+  -- o Homebrew não liga o JDK no sistema; na pasta do usuário não precisa de sudo
+  java = [[jdk="$(brew --prefix openjdk@21)/libexec/openjdk.jdk"
+[ -d "$jdk" ] || { echo "!! o openjdk@21 do Homebrew não está em $jdk"; exit 1; }
+mkdir -p "$HOME/Library/Java/JavaVirtualMachines"
+ln -sfn "$jdk" "$HOME/Library/Java/JavaVirtualMachines/openjdk-21.jdk"]],
+  rust = [["$(brew --prefix rustup)/bin/rustup" default stable]],
   vimongo = [[X=$(uname -m); [ "$X" = arm64 ] || X=x86_64
 curl -fsSL "https://github.com/kopecmaciej/vi-mongo/releases/latest/download/vi-mongo_Darwin_$X.tar.gz" | tar xz vi-mongo
 install -m755 vi-mongo "$B/"]],
@@ -572,42 +600,64 @@ local function has_nerd_font()
   return out:find("Nerd Font") and "Nerd Font" or nil
 end
 
---- conexão TCP com timeout, sem shell (igual nos três sistemas)
-local function tcp_ok(host, port, ms)
-  local done, ok = false, false
-  vim.uv.getaddrinfo(host, nil, { family = "inet", socktype = "stream" }, function(err, res)
-    if err or not res or not res[1] then
-      done = true
+--- conexão TCP com timeout, sem shell (igual nos três sistemas) → cb(ok), uma vez só
+local function tcp_try(host, port, ms, cb)
+  local timer, sock, done = vim.uv.new_timer(), nil, false
+  local function finish(ok)
+    if done then
       return
     end
-    local sock = vim.uv.new_tcp()
+    done = true
+    timer:close()
+    if sock and not sock:is_closing() then
+      sock:close()
+    end
+    cb(ok)
+  end
+  timer:start(ms, 0, function()
+    finish(false)
+  end)
+  vim.uv.getaddrinfo(host, nil, { family = "inet", socktype = "stream" }, function(err, res)
+    if done then
+      return
+    elseif err or not res or not res[1] then
+      return finish(false)
+    end
+    sock = vim.uv.new_tcp()
     sock:connect(res[1].addr, port, function(cerr)
-      ok = not cerr
-      done = true
-      if not sock:is_closing() then
-        sock:close()
-      end
+      finish(not cerr)
     end)
   end)
-  vim.wait(ms, function()
-    return done
-  end, 20)
-  return ok
 end
 
 --- GitHub por SSH: a porta 22 costuma ser bloqueada em redes de empresa,
 --- faculdade e alguns provedores. Só verifica; a correção (porta 443) fica
 --- explicada em docs/guias/15-instalacao-e-manutencao.md — nada é alterado sozinho.
-local function github_ssh()
+--- → cb(achado?). Porta bloqueada leva 3 s para responder: a janela mostra o resto antes.
+local function github_ssh_later(cb)
   local cfg = io.open(vim.fn.expand("~/.ssh/config"), "r")
   if cfg then
     local text = cfg:read("*a")
     cfg:close()
     if text:find("ssh%.github%.com") then
-      return "via porta 443"
+      return cb("via porta 443")
     end
   end
-  return tcp_ok("github.com", 22, 3000) and "porta 22 ok" or nil
+  tcp_try("github.com", 22, 3000, function(ok)
+    cb(ok and "porta 22 ok" or nil)
+  end)
+end
+
+--- a mesma conferência, esperando a resposta (modo terminal)
+local function github_ssh()
+  local done, found = false, nil
+  github_ssh_later(function(f)
+    done, found = true, f
+  end)
+  vim.wait(4000, function()
+    return done
+  end, 20)
+  return found
 end
 
 local function python()
@@ -730,6 +780,17 @@ local function serial_group()
   end
 end
 
+--- Java: no macOS o /usr/bin/java existe sempre, mesmo sem JDK (é um atalho da Apple que só
+--- abre um aviso). Quem sabe se há um JDK é o java_home
+local function has_java()
+  local path = M.where("java")
+  if IS_MAC and path == "/usr/bin/java" then
+    vim.fn.system({ "/usr/libexec/java_home" })
+    return vim.v.shell_error == 0 and "java" or nil
+  end
+  return path and "java" or nil
+end
+
 --- já entrou no grupo (usermod), mas esta sessão ainda não vê: falta sair e entrar
 local function serial_pending()
   local groups = " " .. vim.trim(vim.fn.system({ "id", "-nG", vim.uv.os_get_passwd().username })) .. " "
@@ -814,6 +875,8 @@ end
 ---@class DevTool
 ---@field bin? string|string[]        executável (qualquer um da lista serve)
 ---@field check? fun():string?        checagem própria (retorna o que achou)
+---@field check_later? fun(cb:fun(found:string?))  a mesma checagem sem esperar (a que pode demorar)
+---@field notice? string              é só um aviso, não há o que instalar: o texto diz o que fazer
 ---@field label? string               nome exibido (padrão: primeiro bin)
 ---@field why string
 ---@field pkg? string|table<string,string>|fun(pm:string):string  pacote(s); tabela por gerenciador
@@ -1081,7 +1144,8 @@ M.groups = {
     name = "Java / Spring Boot",
     tools = {
       {
-        bin = "java",
+        check = has_java,
+        label = "java",
         why = "liga jdtls, debug, testes e Spring Boot tools",
         pkg = {
           -- o 21 é o pedido (LTS); distros mais novas/antigas trazem outro
@@ -1091,6 +1155,7 @@ M.groups = {
           zypper = "java-21-openjdk-devel|java-25-openjdk-devel|java-17-openjdk-devel",
         },
         brew = "openjdk@21",
+        sh_mac = mac_scripts.java, -- roda depois do brew: sem o link o macOS não vê este JDK
         winget = "EclipseAdoptium.Temurin.21.JDK",
       },
       {
@@ -1308,6 +1373,7 @@ M.groups = {
         why = "liga Rust (templates rust/ e servidor Rust)",
         script = scripts.rust,
         brew = "rustup",
+        sh_mac = mac_scripts.rust, -- o rustup do Homebrew vem sem nenhum Rust
         winget = "Rustlang.Rustup",
       },
       {
@@ -1566,7 +1632,7 @@ M.groups = {
       {
         bin = "tailscale",
         why = "VPN de malha Tailscale (<leader>kiv)",
-        script = "curl -fsSL https://tailscale.com/install.sh | sh",
+        script = "curl -fsSLo tailscale.sh https://tailscale.com/install.sh\nsh tailscale.sh",
         brew = "tailscale",
         winget = "tailscale.tailscale",
         optional = true,
@@ -1599,13 +1665,15 @@ M.groups = {
       {
         bin = "chisel",
         why = "túnel TCP sobre HTTP/S quando SSH é bloqueado (<leader>kic instala sozinho)",
-        -- fonte única: o <leader>kic (rede/chisel.lua) roda este mesmo script
+        -- fonte única: o <leader>kic (rede/chisel.lua) roda este mesmo script. O binário só é
+        -- trocado com o novo inteiro e funcionando: download que falha não estraga o que já havia
         script = 'set -e; case "$(uname -m)" in x86_64) A=amd64;; aarch64|arm64) A=arm64;; '
           .. '*) echo "arquitetura não suportada"; exit 1;; esac; '
           .. 'V=$(curl -fsSL https://api.github.com/repos/jpillora/chisel/releases/latest | grep -o \'"tag_name": *"[^"]*"\' | head -1 | cut -d\'"\' -f4); V=${V#v}; '
           .. "mkdir -p ~/.local/bin; "
-          .. 'curl -fL "https://github.com/jpillora/chisel/releases/download/v${V}/chisel_${V}_linux_${A}.gz" | gunzip > ~/.local/bin/chisel; '
-          .. "chmod +x ~/.local/bin/chisel; ~/.local/bin/chisel --version",
+          .. 'N=~/.local/bin/chisel.novo; rm -f "$N" "$N.gz"; '
+          .. 'curl -fLo "$N.gz" "https://github.com/jpillora/chisel/releases/download/v${V}/chisel_${V}_linux_${A}.gz"; '
+          .. 'gunzip "$N.gz"; chmod +x "$N"; "$N" --version; mv -f "$N" ~/.local/bin/chisel',
         brew = "chisel",
         only = { "linux", "mac" }, -- o módulo (<leader>kic) só instala em Linux/macOS
         optional = true,
@@ -1620,8 +1688,10 @@ M.groups = {
       },
       {
         check = github_ssh,
+        check_later = github_ssh_later,
         label = "GitHub SSH",
-        why = "git push por SSH — porta 22 bloqueada nesta rede? use a 443 (:Guias 15-instalacao-e-manutencao)",
+        why = "git push por SSH (porta 22)",
+        notice = "porta 22 bloqueada nesta rede: use a 443 (:Guias 15-instalacao-e-manutencao)",
       },
     },
   },
@@ -1665,6 +1735,13 @@ function M.extra_dirs()
     "/opt/homebrew/bin",
     "/home/linuxbrew/.linuxbrew/bin",
     "/snap/bin",
+    -- macOS: fórmulas que o Homebrew instala mas não liga em bin ("keg-only")
+    "/opt/homebrew/opt/libpq/bin",
+    "/opt/homebrew/opt/mysql-client/bin",
+    "/opt/homebrew/opt/rustup/bin",
+    "/usr/local/opt/libpq/bin", -- Mac Intel
+    "/usr/local/opt/mysql-client/bin",
+    "/usr/local/opt/rustup/bin",
   }
 end
 
@@ -1773,8 +1850,10 @@ function M.visible(tool)
   return not tool.only or vim.tbl_contains(tool.only, M.os) or (tool.lab and true or false)
 end
 
----@return {name:string, items:{tool:DevTool, found:string?, offpath:string?}[], missing:DevTool[], optional:DevTool[]}[]
-function M.status()
+--- `later`: não espera as checagens demoradas (check_later): elas vêm com checking = true
+---@param later? boolean
+---@return {name:string, items:{tool:DevTool, found:string?, offpath:string?, checking:boolean?}[], missing:DevTool[], optional:DevTool[]}[]
+function M.status(later)
   local result = {}
   for _, group in ipairs(M.groups) do
     local g = { name = group.name, items = {}, missing = {}, optional = {} }
@@ -1782,9 +1861,14 @@ function M.status()
       if not M.visible(tool) then
         goto continue
       end
-      local found, offpath = M.found(tool)
-      g.items[#g.items + 1] = { tool = tool, found = found, offpath = offpath }
-      if not found then
+      local checking = later and tool.check_later ~= nil
+      local found, offpath
+      if not checking then
+        found, offpath = M.found(tool)
+      end
+      g.items[#g.items + 1] = { tool = tool, found = found, offpath = offpath, checking = checking or nil }
+      -- aviso (notice) não entra na lista do que instalar
+      if not found and not tool.notice then
         local list = tool.optional and g.optional or g.missing
         list[#list + 1] = tool
       end
@@ -1863,6 +1947,9 @@ function M.install_script(tools)
       manual[#manual + 1] = label(tool)
     end
   end
+  if #wants == 0 and #steps == 0 then
+    return "", manual
+  end
   local parts = { "#!/usr/bin/env bash", M.prelude, 'FALHAS=""' }
   if #wants > 0 then
     -- Cada nome é conferido antes (want): o que não existe nesta distro/versão
@@ -1933,6 +2020,8 @@ function M.install_script_other(tools, pm)
     return "", vim.list_extend({ "gerenciador de pacotes: " .. M.manager_hint[M.os] }, manual)
   elseif not pm then
     table.insert(manual, 1, "gerenciador de pacotes: " .. M.manager_hint[M.os])
+  elseif #ids + #formulas + #casks + #steps == 0 then
+    return "", manual
   end
 
   if M.os == "windows" then
@@ -2008,7 +2097,9 @@ end
 ---@param short? boolean terminal: "pacote: x" em vez do comando inteiro
 function M.how(tool, pm, short)
   local pkg = M.pkg_for(tool, pm)
-  if M.pending_for(tool) then
+  if tool.notice then
+    return tool.notice
+  elseif M.pending_for(tool) then
     return M.pending_for(tool)
   elseif tool.lab and M.os ~= "linux" then
     return "só existe no Linux: roda no laboratório Linux (<leader>B), que precisa do Docker"
@@ -2075,11 +2166,12 @@ end
 ---------------------------------------------------------------
 -- Janela dentro do Neovim (:DevCheck)
 ---------------------------------------------------------------
-function M.open()
-  local pm = M.manager()
+--- status → linhas da janela, comando de cada linha, o que falta instalar
+---@return string[] lines, table<integer,string> line_cmd, DevTool[] all_missing
+function M.window_lines(status, pm)
   local lines, cmds, all_missing = {}, {}, {}
   local ok_count, total = 0, 0
-  for _, g in ipairs(M.status()) do
+  for _, g in ipairs(status) do
     lines[#lines + 1] = "## " .. g.name
     for _, it in ipairs(g.items) do
       local optional = it.tool.optional and not it.found
@@ -2090,14 +2182,17 @@ function M.open()
         if it.offpath then
           lines[#lines + 1] = "      " .. M.offpath_hint(it.offpath)
         end
+      elseif it.checking then
+        lines[#lines + 1] = ("  … %-12s %s"):format(label(it.tool), it.tool.why)
+        lines[#lines + 1] = "      verificando"
       else
-        if not optional then
+        if not optional and not it.tool.notice then
           all_missing[#all_missing + 1] = it.tool
         end
         local pkg = M.pkg_for(it.tool, pm)
         local how = M.how(it.tool, pm)
         lines[#lines + 1] = ("  %s %-12s %s"):format(optional and "○" or "✗", label(it.tool), it.tool.why)
-        lines[#lines + 1] = "      $ " .. how
+        lines[#lines + 1] = (it.tool.notice and "      " or "      $ ") .. how
         cmds[#lines] = pkg and pm and how or nil
       end
     end
@@ -2120,22 +2215,29 @@ function M.open()
   for l, c in pairs(cmds) do
     line_cmd[l + offset] = c
   end
+  return header, line_cmd, all_missing
+end
 
-  local function copy(text)
-    if text then
-      vim.fn.setreg("+", text)
+function M.open()
+  local pm = M.manager()
+  local status = M.status(true)
+  local text, line_cmd, all_missing = M.window_lines(status, pm)
+
+  local function copy(cmd)
+    if cmd and cmd ~= "" then
+      vim.fn.setreg("+", cmd)
       vim.notify("Copiado para o clipboard", vim.log.levels.INFO, { title = "DevCheck" })
     end
   end
 
   local win
   win = Snacks.win({
-    text = header,
+    text = text,
     title = " DevCheck ",
     title_pos = "center",
     border = "rounded",
     width = 0.8,
-    height = math.min(#header + 1, math.floor(vim.o.lines * 0.85)),
+    height = math.min(#text + 1, math.floor(vim.o.lines * 0.85)),
     bo = { filetype = "markdown", modifiable = false },
     wo = { wrap = false, conceallevel = 2 },
     keys = {
@@ -2161,6 +2263,26 @@ function M.open()
       end,
     },
   })
+
+  -- o que demora (porta bloqueada: 3 s) chega depois, sem travar o editor
+  for _, g in ipairs(status) do
+    for _, it in ipairs(g.items) do
+      if it.checking then
+        it.tool.check_later(vim.schedule_wrap(function(found)
+          it.checking, it.found = nil, found
+          local buf = win.buf
+          if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+            return -- a janela já foi fechada
+          end
+          text, line_cmd, all_missing = M.window_lines(status, pm)
+          vim.bo[buf].modifiable = true
+          vim.api.nvim_buf_set_lines(buf, 0, -1, false, text)
+          vim.bo[buf].modifiable = false
+          vim.bo[buf].modified = false
+        end))
+      end
+    end
+  end
 end
 
 ---------------------------------------------------------------
@@ -2300,9 +2422,12 @@ function M.cli(args)
 
   -- escolher o que instalar
   local chosen = {}
-  local any = false
+  local any, notices = false, false
   for _, g in ipairs(status) do
     any = any or #g.missing > 0
+    for _, it in ipairs(g.items) do
+      notices = notices or (it.tool.notice ~= nil and not it.found)
+    end
   end
   if any then
     local mode = flags["--yes"] and "t"
@@ -2316,7 +2441,7 @@ function M.cli(args)
       end
     end
   else
-    print(c("32", "\nTudo instalado!"))
+    print(c("32", "\nTudo instalado!" .. (notices and " (o ✗ acima é só um aviso)" or "")))
   end
 
   -- opcionais (○): só com --opcionais, e um grupo por vez (com --yes, todos)

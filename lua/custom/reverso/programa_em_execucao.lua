@@ -5,8 +5,10 @@
 --   P.start("gdb"|"strace"|"ltrace", caminho)   inicia o programa já sob a ferramenta
 --   P.maps(pid) / P.dump(pid)   mapas de memória · região da memória → editor hex
 --
--- Anexar a um processo que o Neovim não iniciou esbarra no ptrace_scope
--- (Ubuntu/Mint vêm com 1 = só filhos). O módulo explica e oferece: sudo só
+-- Anexar a um processo já aberto esbarra no ptrace_scope (Ubuntu/Mint vêm com
+-- 1 = só descendentes de quem anexa). Quem anexa é o gdb/strace, não o Neovim:
+-- nem o programa que o Neovim iniciou é descendente deles. Só a leitura da
+-- memória (P.dump) é feita pelo próprio Neovim e vale para os filhos dele. O módulo explica e oferece: sudo só
 -- naquele comando, ou liberar até reiniciar (com prévia, por Exec.confirm_run).
 -- Nada no sistema muda sozinho.
 --
@@ -98,14 +100,15 @@ end
 
 --- por que este usuário não consegue anexar a `pid` (nil = consegue)
 ---@param scope? integer para testes
-function M.blocked(pid, scope)
+---@param itself? boolean quem lê é o próprio Neovim (não um gdb/strace iniciado agora)
+function M.blocked(pid, scope, itself)
   if scope == nil then
     scope = M.ptrace_scope()
   end
   if not scope or scope == 0 or uv.getuid() == 0 then
     return nil
   elseif scope == 1 then
-    return not M.descends(pid, uv.os_getpid())
+    return not (itself and M.descends(pid, uv.os_getpid()))
         and "o kernel só deixa anexar a processos iniciados pelo próprio depurador (ptrace_scope=1)"
       or nil
   end
@@ -115,8 +118,9 @@ end
 
 --- Chama run(prefixo) com {} ou {"sudo"}; se o kernel bloqueia, explica e deixa escolher.
 --- `sudo_ok` = false: a ação não roda num terminal (debugger do Neovim, leitura direta)
-function M.guard(pid, run, sudo_ok)
-  local why = M.blocked(pid)
+--- `itself` = true: a leitura é feita pelo próprio Neovim
+function M.guard(pid, run, sudo_ok, itself)
+  local why = M.blocked(pid, nil, itself)
   if not why then
     return run({})
   end
@@ -445,7 +449,7 @@ function M.dump(pid)
       )
       require("custom.reverso.editor_hex").open(file)
     end)
-  end, false)
+  end, false, true)
 end
 
 --- core dump do processo inteiro (gcore, vem com o gdb): abre depois com `gdb programa core`

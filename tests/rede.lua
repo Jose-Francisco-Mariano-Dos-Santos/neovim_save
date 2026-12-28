@@ -284,3 +284,361 @@ for _, case in ipairs({
     ("busca %s · trecho %s"):format(case[1], tostring(s))
   )
 end
+
+section("Rede · saída: só diz VPN/Tor quando a internet sai por eles")
+do
+  local function has(list, text)
+    return table.concat(list or {}, "\n"):find(text, 1, true) ~= nil
+  end
+  local ifaces = {
+    tailscale0 = { { family = "inet", ip = "100.64.0.2", internal = false } },
+    wlan0 = { { family = "inet", ip = "192.168.0.9", internal = false } },
+  }
+  H.caso("resumo da saída", function()
+    ok(Saida.vpn_in_use(ifaces, "192.168.0.9") == nil, "Tailscale só com a malha: não é a saída")
+    ok(Saida.vpn_in_use(ifaces, "100.64.0.2") == "tailscale0", "Tailscale com nó de saída: é a saída")
+    local tor = { port = 9150, name = "Tor da Central ou do Tor Browser", tor = true }
+    local s = { vpns = Saida.vpn_from(ifaces), locals = { tor }, r = { tor9150 = '{"IsTor":true,"IP":"9.9.9.9"}' } }
+    local via, warn, idle = Saida.summary(s)
+    ok(via:find("^direto") and #warn == 0, "Tor e VPN ligados sem uso: a saída é direta", via)
+    ok(
+      has(idle, "9150") and has(idle, "9.9.9.9") and has(idle, "tailscale0"),
+      "e diz o que está ligado",
+      vim.inspect(idle)
+    )
+    s.proxy, s.r.via_proxy = "socks5h://127.0.0.1:9150", ""
+    via, warn, idle = Saida.summary(s)
+    ok(via:find("Tor", 1, true) and has(warn, "não responde"), "proxy fora do ar: avisa", via)
+    ok(not has(idle, "9150"), "o proxy em uso não aparece como parado")
+    ok(Saida.proxy_name("socks5h://127.0.0.1:40000"):find("WARP"), "40000 é o WARP, não o Tor")
+    ok(Saida.proxy_name("http://127.0.0.1:10809") == "Xray", "10809 é o Xray")
+    ok(Saida.tor_ip('{"IsTor":false,"IP":"1.1.1.1"}') == nil, "resposta fora do Tor não conta")
+  end)
+  H.caso("país do IP direto", function()
+    local t = Saida.tasks({ { port = 9150, tor = true }, { port = 40000 } })
+    ok(vim.tbl_contains(t.pais, "--noproxy"), "país: consulta sem o proxy", table.concat(t.pais, " "))
+    ok(t.tor9150 and not t.tor40000, "só as portas do Tor são testadas como Tor")
+  end)
+  H.caso("portas locais", function()
+    local srv = vim.uv.new_tcp()
+    srv:bind("127.0.0.1", 0)
+    srv:listen(5, function() end)
+    local port, old = srv:getsockname().port, Saida.LOCAL
+    Saida.LOCAL = { { port = port, name = "X" }, { port = 1, name = "fechada" } }
+    local got
+    Saida.local_proxies(function(l)
+      got = l
+    end)
+    H.wait(function()
+      return got ~= nil
+    end, 3000)
+    Saida.LOCAL = old
+    srv:close()
+    ok(got and #got == 1 and got[1].name == "X", "acha só a porta aberta", vim.inspect(got))
+  end)
+end
+
+section("Rede · proxy: o que veio do sistema volta, DNS pelo proxy, ssh -D")
+H.caso("proxy", function()
+  local names =
+    { "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy" }
+  local before = {}
+  for _, k in ipairs(names) do
+    before[k] = vim.env[k]
+    vim.env[k] = nil
+  end
+  local path = vim.env.PATH
+  -- ssh falso: "lento" abre a porta do -D depois de 2 s; "fora" falha; anota os PIDs
+  local log = H.tmp .. "/ssh-d.pids"
+  local bin = H.fake_bin({
+    curl = "echo 1.2.3.4",
+    ssh = ([=[
+echo $$ >> '%s'
+for a in "$@"; do [ "$p" = "-D" ] && porta=$a; p=$a; done
+case "$*" in *fora*) sleep 2; echo "Connection refused" >&2; exit 255;; esac
+exec python3 -c 'import socket,sys,time
+time.sleep(2)
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(5); time.sleep(40)' "$porta"]=]):format(
+      log
+    ),
+  })
+  local function free()
+    local t = vim.uv.new_tcp()
+    t:bind("127.0.0.1", 0)
+    local p = t:getsockname().port
+    t:close()
+    return p
+  end
+  local fine, err = pcall(H.with, vim.fn, {
+    stdpath = function()
+      return H.tmp
+    end,
+  }, function()
+    vim.env.HTTPS_PROXY, vim.env.NO_PROXY = "http://escola:3128", "intranet"
+    vim.env.PATH = bin .. ":" .. path
+    local r = H.user({}, function()
+      Proxy.enable("socks5://127.0.0.1:9050")
+      ok(vim.env.ALL_PROXY == "socks5h://127.0.0.1:9050", "variável em socks5h (DNS pelo proxy)", vim.env.ALL_PROXY)
+      Proxy.disable()
+    end)
+    ok(r.said("ssh"), "avisa que o ssh (deploy) não passa pelo proxy", r.all())
+    ok(
+      vim.env.HTTPS_PROXY == "http://escola:3128" and vim.env.NO_PROXY == "intranet" and vim.env.ALL_PROXY == nil,
+      "desligar devolve o proxy do sistema",
+      vim.env.HTTPS_PROXY
+    )
+    if H.O.is_win then
+      return
+    end
+    local one, two, early = free(), free(), nil
+    H.user({}, function(rr)
+      Proxy.start_ssh_socks("eu@lento", one)
+      vim.wait(1700)
+      early = Proxy.active
+      H.wait(function()
+        return Proxy.active ~= nil
+      end, 6000)
+      ok(
+        early == nil and Proxy.active == "socks5://127.0.0.1:" .. one,
+        "ssh -D: ativo só com a porta aberta",
+        rr.all()
+      )
+      Proxy.start_ssh_socks("eu@lento", two)
+      H.wait(function()
+        return Proxy.active == "socks5://127.0.0.1:" .. two
+      end, 8000)
+      local pids = vim.fn.readfile(log)
+      ok(
+        #pids == 2 and vim.uv.kill(tonumber(pids[1]), 0) ~= 0,
+        "um segundo ssh -D encerra o primeiro",
+        vim.inspect(pids)
+      )
+      Proxy.disable()
+      Proxy.start_ssh_socks("eu@fora", one)
+      H.wait(function()
+        return rr.said("não abriu")
+      end, 6000)
+      ok(
+        rr.said("Connection refused") and Proxy.active == nil,
+        "servidor recusou: diz o motivo e não fica ativo",
+        rr.all()
+      )
+    end)
+  end)
+  pcall(H.user, {}, function()
+    if Proxy.active or Proxy.socks_proc then
+      Proxy.disable()
+    end
+  end)
+  vim.env.PATH = path
+  for _, k in ipairs(names) do
+    vim.env[k] = before[k]
+  end
+  if not fine then
+    error(err, 0)
+  end
+end)
+
+section("Rede · chisel: ativo só quando o servidor aceita")
+if not H.O.is_win then
+  H.caso("chisel", function()
+    local dir = H.fake_bin({
+      chisel = [=[case "$*" in
+*bom*) sleep 2; echo "2026/01/01 10:00:00 client: Connected (Latency 1ms)" >&2; sleep 30;;
+*) echo "2026/01/01 10:00:00 client: Connection error: dial tcp: refused" >&2; sleep 30;; esac]=],
+    })
+    H.with(Chisel, {
+      bin = function()
+        return dir .. "/chisel"
+      end,
+    }, function()
+      local up, why
+      local wait_s = Chisel.WAIT
+      Chisel.WAIT = 3
+      H.user({}, function(r)
+        Chisel.client_reverse("http://bom:1", 80, 3000, function()
+          up = true
+        end)
+        vim.wait(1700)
+        ok(not up, "ainda conectando: não diz que está ativo", r.all())
+        H.wait(function()
+          return up
+        end, 3000)
+        ok(up and r.said("ativo"), "servidor aceitou: ativo", r.all())
+        Chisel.stop("http://bom:1", 80, 3000)
+        up = nil
+        Chisel.client_reverse(
+          "http://ruim:1",
+          80,
+          3000,
+          function()
+            up = true
+          end,
+          nil,
+          function(w)
+            why = w
+          end
+        )
+        H.wait(function()
+          return why ~= nil
+        end, 5000)
+        ok(not up and why and r.said("refused"), "não conectou: desiste e diz o motivo", r.all())
+        ok(next(Chisel.active) == nil, "e não deixa o chisel rodando")
+        Chisel.stop("http://ruim:1", 80, 3000)
+      end)
+      Chisel.WAIT = wait_s
+    end)
+  end)
+end
+
+section("Rede · hotspot: nomes com dois-pontos, saída temporária, placa em uso")
+H.caso("hotspot", function()
+  local Hot = require("custom.rede.hotspot")
+  local devs =
+    Hot.parse_devices("wlan0:wifi:connected:Casa\\: 5G\nAA\\:BB:bt:disconnected:\nlo:loopback:connected:lo\n")
+  ok(#devs == 2 and devs[1].conn == "Casa: 5G" and devs[2].dev == "AA:BB", "nome com ':'", vim.inspect(devs))
+  local cmd = Hot.use_command(devs[1])
+  ok(
+    cmd:find("device modify", 1, true) and not cmd:find("connection modify", 1, true),
+    "prioridade não fica gravada",
+    cmd
+  )
+  ok(Hot.hotspot_card(devs).drops == "Casa: 5G", "única placa em uso: diz qual conexão cai")
+  local free = { devs[1], { dev = "wlan1", type = "wifi", state = "disconnected", conn = "" } }
+  ok(Hot.hotspot_card(free).dev == "wlan1" and not Hot.hotspot_card(free).drops, "placa livre: usa ela")
+  if H.O.is_linux then
+    local path, Exec = vim.env.PATH, require("custom.servidores.executar_com_previa")
+    vim.env.PATH = H.fake_bin({
+      nmcli = 'case "$*" in *mode*) echo ap;; *) echo "wlan0:wifi:connected:Casa";; esac',
+    }) .. ":" .. path
+    local ran
+    pcall(H.with, Exec, {
+      confirm_run = function(_, _, c)
+        ran = c
+      end,
+    }, function()
+      local r = H.user({ "Não" }, function(rr)
+        Hot.create()
+        H.wait(function()
+          return #rr.prompts > 0
+        end, 3000)
+      end)
+      ok(
+        (r.prompts[1] or ""):find("derruba", 1, true) and not ran,
+        "criar com a placa em uso: pergunta antes",
+        r.prompts[1]
+      )
+      Hot.stop()
+      H.wait(function()
+        return ran
+      end, 3000)
+      ok((ran or ""):find("connection down id 'Casa'", 1, true), "x desliga o hotspot", ran)
+    end)
+    vim.env.PATH = path
+  end
+end)
+
+section("Rede · ação segura: se der errado, o comando não vale")
+if not H.O.is_win then
+  local Segura = require("custom.base.acao_segura")
+  -- programas falsos: `on` = mudança valendo · `cai` = sem internet depois · `sem` = sem internet sempre
+  local d = H.tmp .. "/segura"
+  vim.fn.mkdir(d, "p")
+  local real = vim.env.PATH
+  local path = H.fake_bin({
+    curl = ("[ -e %s/sem ] && exit 7; [ -e %s/on ] && [ -e %s/cai ] && exit 7; exit 0"):format(d, d, d),
+    sleep = "exit 0",
+    sudo = 'exec "$@"',
+    ["systemd-run"] = ('[ -e %s/sem-agenda ] && exit 1; echo "agendou on=$(ls %s/on 2>/dev/null)" >> %s/log; touch %s/timer'):format(
+      d,
+      d,
+      d,
+      d
+    ),
+    systemctl = ('case "$*" in *is-active*) [ -e %s/timer ];; *stop*) rm -f %s/timer;; esac'):format(d, d),
+  }) .. ":" .. real
+  local function run(marks, extra, input, env)
+    vim.fn.delete(d, "rf")
+    vim.fn.mkdir(d, "p")
+    for _, m in ipairs(marks) do
+      vim.fn.writefile({}, d .. "/" .. m)
+    end
+    local script = Segura.script(
+      vim.tbl_extend("force", { fazer = "touch " .. d .. "/on", desfazer = "rm -f " .. d .. "/on" }, extra or {})
+    )
+    local e = vim.tbl_extend("force", { PATH = path, SSH_CONNECTION = "" }, env or {})
+    local r = vim.system({ "bash", "-c", script }, { text = true, env = e, stdin = input or "" }):wait(15000)
+    return r.code, vim.uv.fs_stat(d .. "/on") ~= nil, vim.uv.fs_stat(d .. "/timer") ~= nil, r.stdout .. r.stderr
+  end
+  local code, on, timer, out = run({})
+  ok(code == 0 and on and not timer, "deu certo: fica valendo e a volta agendada sai", out)
+  if H.O.is_linux then
+    ok(vim.fn.readfile(d .. "/log")[1] == "agendou on=", "a volta é agendada antes de mudar qualquer coisa")
+    code, on = run({ "sem-agenda" })
+    ok(code == 3 and not on, "sem volta agendada: o comando nem roda")
+    code, on, timer, out = run({}, { fazer = "touch " .. d .. "/on; rm -f " .. d .. "/timer" })
+    ok(code == 4 and not on, "passou do prazo: não diz que deu certo", out)
+  end
+  code, on, timer, out = run({ "cai" })
+  ok(code == 4 and not on and not timer, "a internet caiu: desfaz na hora", out)
+  code, on = run({}, { fazer = "touch " .. d .. "/on; false" })
+  ok(code == 4 and not on, "o comando falhou no meio: desfaz")
+  code, on = run({ "sem" })
+  ok(code == 0 and on, "já estava sem internet (trocando para o celular): não atrapalha")
+  code, on = run({ "cai" }, { confirmar = true }, "\n")
+  ok(code == 4 and not on, "queda esperada sem confirmar: desfaz")
+  code, on = run({ "cai" }, { confirmar = true }, "ok\n")
+  ok(code == 0 and on, "queda esperada e confirmada: fica")
+  code, on = run({}, nil, "", { SSH_CONNECTION = "1 2 3 4" })
+  ok(code == 4 and not on, "por SSH sem confirmar: desfaz")
+  code, on = run({}, { sudo = true })
+  ok(code == 0 and on, "com sudo: mesmo caminho")
+  code, on = run({ "on" }, { ja = "[ -e " .. d .. "/on ]", fazer = "false" })
+  ok(code == 3 and on, "já estava ligado: não roda, e não derruba o que funcionava")
+  local r = H.user({}, function()
+    Segura.terminou("Teste")(3)
+    Segura.terminou("Teste")(4)
+  end)
+  local said = vim.inspect(r)
+  ok(
+    said:find("nada mudou", 1, true) and said:find("desfeito", 1, true),
+    "o aviso separa “não rodou” de “desfeito”",
+    said
+  )
+
+  -- quem usa
+  local Hot, Vpn = require("custom.rede.hotspot"), require("custom.rede.vpn")
+  local casa = { dev = "wlan0", type = "wifi", state = "connected", conn = "Casa" }
+  ok(Hot.undo_use(casa) == "nmcli device reapply 'wlan0'", "saída: a volta retoma o que está salvo")
+  ok(
+    Hot.wifi_script("Celular", { casa }):find("desfazer() { nmcli connection up id 'Casa'", 1, true),
+    "outro Wi-Fi: a volta é a rede de antes"
+  )
+  local up = Vpn.wg_script({ name = "wg0", via = "wg-quick" }, "up")
+  ok(
+    up:find("desfazer() { sudo wg-quick down 'wg0'", 1, true) and up:find("sudo systemd%-run"),
+    "VPN: ligar é protegido"
+  )
+  ok(up:find("ip link show dev 'wg0'", 1, true), "VPN: confere antes se já está ligada")
+  ok(Vpn.wg_script({ name = "wg0", via = "wg-quick" }, "down") == "sudo wg-quick down 'wg0'", "VPN: desligar é direto")
+  vim.env.PATH = H.fake_bin({ nmcli = 'case "$*" in *Nada*) exit 10;; *) echo "AA\\:BB\\:CC\\:DD\\:EE\\:FF";; esac' })
+    .. ":"
+    .. real
+  local mac, none = nil, "?"
+  require("custom.rede.conexao_atual").mac_script("Casa", function(s)
+    mac = s
+  end)
+  require("custom.rede.conexao_atual").mac_script("Nada", function(s)
+    none = s
+  end)
+  H.wait(function()
+    return mac and none ~= "?"
+  end, 3000)
+  vim.env.PATH = real
+  ok(
+    (mac or ""):find("cloned-mac-address 'AA:BB:CC:DD:EE:FF'", 1, true),
+    "MAC aleatório: a volta devolve o MAC de antes",
+    mac
+  )
+  ok(none == nil, "MAC de uma conexão que não existe: nada roda")
+end

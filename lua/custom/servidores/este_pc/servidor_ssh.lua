@@ -1,13 +1,14 @@
 ------------------------------------------------------------------
 -- ESTE PC · SISTEMA: o servidor SSH deste PC em cada sistema.
 --
---   ssh_server_status   ligado? aceita senha?
+--   ssh_server_status   ligado (em que portas)? aceita senha?
 --   parse_pubkey        confere a chave pública (tipo, tamanho, impressão digital)
 --   authorized_keys_update  linhas novas do ~/.ssh/authorized_keys
 --   ssh_enable_script / ssh_disable_script
 --       Linux: openssh-server (systemd) · macOS: Login Remoto · Windows: OpenSSH Server
 ------------------------------------------------------------------
 local M = {}
+local uv = vim.uv
 local O = require("custom.base.sistema_operacional")
 
 local function read(path)
@@ -51,29 +52,106 @@ function M.sshd_config_port()
   end
 end
 
---- SSH deste PC → cb({on, password}) (on = algo escutando na porta 22)
-function M.ssh_server_status(cb)
-  O.listening_ports(function(list)
-    local on = false
-    for _, e in ipairs(list) do
-      if e.proto == "tcp" and e.port == 22 then
-        on = true
+--- todas as portas configuradas no sshd ("Port" pode repetir) → { [2222] = true }; nenhuma = 22
+local function configured_ports()
+  local ports = {}
+  for _, file in ipairs(M.sshd_config_files()) do
+    for line in read(file):gmatch("[^\r\n]+") do
+      local v = line:match("^%s*[Pp][Oo][Rr][Tt]%s+(%d+)")
+      if v then
+        ports[tonumber(v)] = true
       end
     end
-    -- a 1ª ocorrência vale no sshd (os .d vêm antes do arquivo principal)
-    local password
-    for _, file in ipairs(M.sshd_config_files()) do
-      for line in read(file):gmatch("[^\r\n]+") do
-        local v = line:match("^%s*[Pp]assword[Aa]uthentication%s+(%a+)")
-        if v and password == nil then
-          password = v:lower() == "yes"
+  end
+  return next(ports) and ports or { [22] = true }
+end
+
+--- PasswordAuthentication dos arquivos → true | false | nil (só o administrador consegue ler)
+local function configured_password()
+  -- a 1ª ocorrência vale no sshd (os .d vêm antes do arquivo principal)
+  for _, file in ipairs(M.sshd_config_files()) do
+    local f = io.open(file, "r")
+    if not f and uv.fs_stat(file) then
+      return nil -- Fedora/RHEL: 0600 do root
+    end
+    local text = f and f:read("*a") or ""
+    if f then
+      f:close()
+    end
+    for line in text:gmatch("[^\r\n]+") do
+      local v = line:match("^%s*[Pp]assword[Aa]uthentication%s+(%a+)")
+      if v then
+        return v:lower() == "yes"
+      end
+    end
+  end
+  return true -- padrão do OpenSSH
+end
+
+--- "Permission denied (publickey,password)." → o servidor aceita senha? nil = não respondeu isso
+function M.parse_auth_methods(text)
+  local methods = (text or ""):match("Permission denied %(([%w%-,]+)%)")
+  if not methods then
+    return nil
+  end
+  return methods:find("password", 1, true) ~= nil or methods:find("keyboard-interactive", 1, true) ~= nil
+end
+
+--- pergunta ao próprio sshd quais métodos ele aceita (sem tentar entrar, e sem ler nem
+--- gravar nada em ~/.ssh) → cb(true | false | nil)
+local function ask_sshd(port, cb)
+  if not O.has("ssh") then
+    return cb(nil)
+  end
+  local null = O.is_win and "NUL" or "/dev/null"
+  local cmd = { "ssh", "-F", null, "-p", tostring(port) }
+  for _, o in ipairs({
+    "BatchMode=yes",
+    "PreferredAuthentications=none",
+    "PubkeyAuthentication=no",
+    "StrictHostKeyChecking=no",
+    "UserKnownHostsFile=" .. null,
+    "GlobalKnownHostsFile=" .. null,
+    "ConnectTimeout=3",
+  }) do
+    vim.list_extend(cmd, { "-o", o })
+  end
+  vim.list_extend(cmd, { "nvim-consulta@127.0.0.1", "true" })
+  vim.system(
+    cmd,
+    { text = true, timeout = 5000 },
+    vim.schedule_wrap(function(res)
+      cb(M.parse_auth_methods(res.stderr))
+    end)
+  )
+end
+
+--- SSH deste PC → cb({on, port, ports, password, err}). password = nil: não deu para saber.
+--- err: não deu para ver as portas (on = false não quer dizer desligado)
+function M.ssh_server_status(cb)
+  O.listening_ports(function(list, err)
+    local configured, ports = configured_ports(), {}
+    for _, e in ipairs(list) do
+      if e.proto == "tcp" and (configured[e.port] or (e.proc or ""):find("^sshd")) then
+        ports[#ports + 1] = e.port
+      end
+    end
+    -- configuração ilegível (ou porta trocada pelo ssh.socket): a 22 continua valendo
+    if #ports == 0 then
+      for _, e in ipairs(list) do
+        if e.proto == "tcp" and e.port == 22 then
+          ports[1] = 22
         end
       end
     end
-    if password == nil then
-      password = true -- padrão do OpenSSH
+    local st = { on = #ports > 0, port = ports[1], ports = ports, password = configured_password(), err = err }
+    if st.password ~= nil or not st.on then
+      return cb(st)
     end
-    cb({ on = on, password = password })
+    ask_sshd(st.port, function(password)
+      st.password = password
+      cb(st)
+    end)
   end)
 end
 
@@ -202,16 +280,22 @@ function M.ssh_enable_script(pubkey, user, ip, opts)
         "#    administrators_authorized_keys (regra do OpenSSH do Windows); as outras, ~/.ssh.",
         "#    O grupo é o da SUA conta (a janela elevada pode ser de outra).",
         ("$key = '%s'"):format(pubkey:gsub("'", "''")),
+        "# sem quebra de linha no fim do arquivo, a chave nova grudaria na anterior e nenhuma valeria",
+        "function Add-Chave($f) {",
+        "  $t = if (Test-Path $f) { [IO.File]::ReadAllText($f) } else { '' }",
+        '  if ($t -and -not $t.EndsWith("`n")) { [IO.File]::AppendAllText($f, "`r`n") }',
+        '  [IO.File]::AppendAllText($f, "$key`r`n")',
+        "}",
         ("$user = '%s'"):format(user:gsub("'", "''")),
         ("$home_dir = '%s'"):format((vim.env.USERPROFILE or ("C:\\Users\\" .. user)):gsub("'", "''")),
         "$admins = Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like \"*\\$user\" }",
         "if ($admins) {",
         '  $ak = "$env:ProgramData\\ssh\\administrators_authorized_keys"',
-        "  Add-Content -Path $ak -Value $key",
+        "  Add-Chave $ak",
         "  icacls $ak /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null",
         "} else {",
         '  New-Item -ItemType Directory -Force "$home_dir\\.ssh" | Out-Null',
-        '  Add-Content -Path "$home_dir\\.ssh\\authorized_keys" -Value $key',
+        '  Add-Chave "$home_dir\\.ssh\\authorized_keys"',
         "}",
       })
     end
@@ -266,7 +350,7 @@ function M.ssh_enable_script(pubkey, user, ip, opts)
     vim.list_extend(lines, {
       "# 1) servidor SSH (se ainda não estiver instalado)",
       "command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] || {",
-      "if command -v apt-get >/dev/null; then sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server",
+      "if command -v apt-get >/dev/null; then sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove openssh-server",
       "elif command -v dnf >/dev/null; then sudo dnf install -y openssh-server",
       "elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm openssh",
       "elif command -v zypper >/dev/null; then sudo zypper install -y openssh-server; fi",
@@ -278,6 +362,7 @@ function M.ssh_enable_script(pubkey, user, ip, opts)
     "# 2) chave do aparelho que vai acessar este PC (cópia do arquivo antes: .bak-nvim)",
     "ak=~/.ssh/authorized_keys",
     'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch "$ak" && chmod 600 "$ak"',
+    '[ ! -L "$ak" ] || ak=$(readlink -f "$ak")',
   })
   local remover = opts.remover or {}
   if (pubkey and pubkey ~= "") or #remover > 0 then
@@ -295,7 +380,10 @@ function M.ssh_enable_script(pubkey, user, ip, opts)
     if i == 1 then
       lines[#lines + 1] = "# tira a chave antiga deste aparelho e linhas quebradas"
     end
-    lines[#lines + 1] = ('novo=$(grep -vxF -e %s "$ak" || true); printf "%%s\\n" "$novo" > "$ak"'):format(O.quote(l))
+    -- o arquivo só é trocado com o novo inteiro no disco (grep: 1 = não sobrou linha; 2 = erro, para aqui)
+    lines[#lines + 1] = ('grep -vxF -e %s "$ak" > "$ak.novo" || [ $? = 1 ]; chmod 600 "$ak.novo"; mv "$ak.novo" "$ak"'):format(
+      O.quote(l)
+    )
   end
   if opts.ligado then
     vim.list_extend(lines, {
@@ -377,17 +465,27 @@ function M.ssh_disable_script()
   elseif O.is_mac then
     return table.concat({
       "# desliga o Login Remoto (SSH) do macOS",
+      "sudo true || { echo 'Sem administrador: nada mudou, o SSH continua como estava.'; exit 1; }",
       "sudo launchctl bootout system/com.openssh.sshd 2>/dev/null || true",
       "sudo launchctl disable system/com.openssh.sshd 2>/dev/null || true",
+      "if launchctl print system/com.openssh.sshd >/dev/null 2>&1; then echo 'NÃO desligou: o Login Remoto continua no ar'; exit 1; fi",
       'echo "SSH deste PC desligado"',
     }, "\n"),
       false
   end
   return table.concat({
     "# desliga o SSH deste PC (Ubuntu recente usa ssh.socket além do serviço)",
+    'if [ -n "$SSH_CONNECTION" ]; then',
+    "  printf 'Você está neste PC por SSH e não vai conseguir entrar de novo. Digite SIM para desligar: '",
+    "  read -r r || r=; [ \"$r\" = SIM ] || { echo 'Nada mudou.'; exit 3; }",
+    "fi",
+    "sudo true || { echo 'Sem administrador: nada mudou, o SSH continua como estava.'; exit 1; }",
     "sudo systemctl disable --now ssh.socket 2>/dev/null || true",
     "sudo systemctl disable --now ssh 2>/dev/null || true",
     "sudo systemctl disable --now sshd 2>/dev/null || true",
+    "for u in ssh.socket ssh sshd; do",
+    '  if systemctl is-active --quiet $u; then echo "NÃO desligou: $u continua no ar"; exit 1; fi',
+    "done",
     'echo "SSH deste PC desligado"',
   }, "\n"),
     false

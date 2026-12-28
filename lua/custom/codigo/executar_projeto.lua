@@ -90,9 +90,6 @@ end
 ---@field main? string classe principal escolhida (Maven)
 ---@field profile? string perfil de compilação do arquivo C/C++ avulso (M.profiles)
 
-local settings_file = vim.fn.stdpath("state") .. "/projetos.json"
-local settings ---@type table<string, RunnerSettings>
-
 --- Chave das configurações: o caminho real, com barras "/". O mesmo arquivo chega
 --- escrito de jeitos diferentes conforme o sistema (macOS: /var é atalho de
 --- /private/var; Windows: barras invertidas e nomes curtos tipo RUNNER~1), e sem
@@ -104,29 +101,17 @@ local function settings_key(path)
   return vim.fs.normalize(vim.uv.fs_realpath(path) or path)
 end
 
+local saved = require("custom.base.ajustes_salvos").abrir(vim.fn.stdpath("state") .. "/projetos.json", {
+  chave = settings_key,
+})
+
 ---@return RunnerSettings
 function M.settings(key)
-  if not settings then
-    local ok, data = pcall(vim.json.decode, read(settings_file))
-    data = ok and type(data) == "table" and data or {}
-    settings = {}
-    for k, v in pairs(data) do
-      if exists(k) then -- projeto/arquivo apagado fica de fora
-        settings[settings_key(k)] = v
-      end
-    end
-  end
-  key = settings_key(key)
-  settings[key] = settings[key] or {}
-  return settings[key]
+  return saved.pegar(key)
 end
 
 function M.save_settings()
-  local f = io.open(settings_file, "w")
-  if f then
-    f:write(vim.json.encode(settings or {}))
-    f:close()
-  end
+  return saved.salvar()
 end
 
 --- Argumentos e entrada no fim do comando, no jeito de cada ferramenta
@@ -153,8 +138,9 @@ function M.apply_io(cmd, s, style)
 end
 
 local function spring(root)
-  return (read(root .. "/pom.xml") .. read(root .. "/build.gradle") .. read(root .. "/build.gradle.kts"))
-    :find("spring%-boot") ~= nil
+  return (read(root .. "/pom.xml") .. read(root .. "/build.gradle") .. read(root .. "/build.gradle.kts")):find(
+    "spring%-boot"
+  ) ~= nil
 end
 
 --- Classes com main() em src/main/java: {"pacote.Classe", ...}
@@ -210,10 +196,14 @@ M.pom_has_main, M.is_spring, M.node_pm, M.node_scripts = pom_has_main, spring, n
 --- uma vez e salva). `force` = escolher de novo (tecla m do painel).
 function M.choose_main(root, cb, force)
   local s = M.settings(root)
+  local mains = M.java_mains(root)
+  if s.main and not vim.tbl_contains(mains, s.main) then
+    s.main = nil -- a classe salva foi renomeada ou apagada: escolhe de novo
+    M.save_settings()
+  end
   if not force and (s.main or pom_has_main(root) or spring(root)) then
     return cb()
   end
-  local mains = M.java_mains(root)
   if #mains == 0 then
     if force then
       vim.notify("Nenhuma classe com main() em src/main/java", vim.log.levels.WARN, { title = "Maven" })
@@ -572,8 +562,22 @@ M.projects = {
 ---------------------------------------------------------------
 local tmpbin = vim.fn.stdpath("cache") .. "/runner"
 
+--- binário do arquivo avulso: uma subpasta por pasta de origem, para dois fontes de
+--- mesmo nome (aula1/main.c e aula2/main.c) não usarem o mesmo programa
 local function out_path(f)
-  return tmpbin .. "/" .. vim.fn.fnamemodify(f, ":t:r") .. (O.is_win and ".exe" or "")
+  local dir = vim.fs.normalize(vim.fn.fnamemodify(f, ":p:h"))
+  return tmpbin
+    .. "/"
+    .. vim.fn.sha256(dir):sub(1, 8)
+    .. "/"
+    .. vim.fn.fnamemodify(f, ":t:r")
+    .. (O.is_win and ".exe" or "")
+end
+--- o mesmo, já com a pasta criada (para compilar)
+local function make_out(f)
+  local out = out_path(f)
+  vim.fn.mkdir(vim.fs.dirname(out), "p")
+  return out
 end
 M.out_path, M.tmpbin = out_path, tmpbin -- o painel de engenharia reversa analisa este binário
 
@@ -622,7 +626,7 @@ end
 --- `launcher` (opcional) vai antes do executável, ex: "setarch x86_64 -R"
 local function compile_cmd(ft, f, flags, launcher)
   local parts = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags)
-  local out = vim.fn.shellescape(out_path(f))
+  local out = vim.fn.shellescape(make_out(f))
   vim.list_extend(parts, { vim.fn.shellescape(f), "-o", out })
   return table.concat(parts, " ") .. " && " .. (launcher and (launcher .. " ") or "") .. out
 end
@@ -630,7 +634,7 @@ end
 --- mesma compilação como lista de argumentos (vim.system, sem shell)
 function M.compile_args(ft, f, flags)
   local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), flags or {})
-  return vim.list_extend(cmd, { f, "-o", out_path(f) })
+  return vim.list_extend(cmd, { f, "-o", make_out(f) })
 end
 
 ---@type table<string, fun(file:string):string>
@@ -676,14 +680,12 @@ M.single = {
     return "zig run " .. vim.fn.shellescape(f)
   end,
   rust = function(f)
-    vim.fn.mkdir(tmpbin, "p")
-    local out = vim.fn.shellescape(out_path(f))
+    local out = vim.fn.shellescape(make_out(f))
     return ("rustc %s -o %s && %s"):format(vim.fn.shellescape(f), out, out)
   end,
   -- NASM, Linux x86-64, sem libc (ponto de entrada _start)
   asm = function(f)
-    vim.fn.mkdir(tmpbin, "p")
-    local out = vim.fn.shellescape(out_path(f))
+    local out = vim.fn.shellescape(make_out(f))
     local obj = vim.fn.shellescape(out_path(f) .. ".o")
     return ("nasm -f elf64 -g %s -o %s && ld %s -o %s && %s"):format(vim.fn.shellescape(f), obj, obj, out, out)
   end,
@@ -693,8 +695,9 @@ M.single.nasm = M.single.asm
 ---------------------------------------------------------------
 -- Execução
 ---------------------------------------------------------------
-M.last = nil ---@type {cmd:string, cwd:string, redo?:fun()}?
+M.last = nil ---@type {cmd:string, cwd:string, opts?:table, redo?:fun()}?
 local term ---@type {buf?:integer, win?:snacks.win}? terminal do runner (um só por vez)
+local own_terms = {} ---@type table<string, {buf?:integer, win?:snacks.win, done?:boolean}> Docker, kubectl
 
 --- Atalho usado com o foco no terminal/quickfix/explorer: volta para a janela de
 --- código antes (senão o "arquivo atual" seria o terminal). false = não há nenhuma.
@@ -718,38 +721,71 @@ function M.focus_code()
   return false
 end
 
---- Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
-function M.close_term()
-  if not term then
+local function close(t)
+  if not t then
     return
   end
-  if term.win and term.win.valid and term.win:valid() then
-    pcall(term.win.close, term.win)
+  if t.win and t.win.valid and t.win:valid() then
+    pcall(t.win.close, t.win)
   end
-  if term.buf and vim.api.nvim_buf_is_valid(term.buf) then
-    pcall(vim.api.nvim_buf_delete, term.buf, { force = true })
+  if t.buf and vim.api.nvim_buf_is_valid(t.buf) then
+    pcall(vim.api.nvim_buf_delete, t.buf, { force = true })
   end
+end
+
+--- Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
+function M.close_term()
+  close(term)
   term = nil
+end
+
+--- Salva os arquivos modificados do projeto que vai rodar (o .git acima de `dir`,
+--- ou a própria pasta). Arquivos de outros lugares abertos no editor ficam como estão.
+function M.save_files(dir)
+  dir = dir or vim.fn.getcwd()
+  local base = vim.fs.normalize(vim.fs.root(dir, ".git") or dir)
+  local real = vim.uv.fs_realpath(base) or base
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = vim.api.nvim_buf_get_name(buf)
+    if name ~= "" and vim.bo[buf].modified and vim.bo[buf].buftype == "" then
+      local file = vim.fs.normalize(name)
+      local file_real = vim.uv.fs_realpath(file) or file
+      if vim.fs.relpath(base, file) or vim.fs.relpath(vim.fs.normalize(real), vim.fs.normalize(file_real)) then
+        vim.api.nvim_buf_call(buf, function()
+          pcall(vim.cmd, "silent! update")
+        end)
+      end
+    end
+  end
 end
 
 --- `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado.
 --- opts.focus = false: programa gráfico (janela própria), o teclado fica no código.
----@param opts? {focus?: boolean}
+--- opts.own = "docker": terminal à parte. Não derruba o app que está rodando, nem um
+--- comando anterior do mesmo grupo que ainda não terminou (ex.: os logs).
+---@param opts? {focus?: boolean, own?: string}
 function M.exec(cmd, cwd, opts)
   local focus = not (opts and opts.focus == false)
   if not cmd or cmd == "" then
     vim.notify(cwd or "Nada para executar aqui", vim.log.levels.WARN, { title = "Runner" })
     return
   end
-  M.last = { cmd = cmd, cwd = cwd }
-  pcall(vim.cmd, "silent! wall")
+  M.last = { cmd = cmd, cwd = cwd, opts = opts }
+  M.save_files(cwd)
   if cmd:sub(1, 1) == ":" then
     vim.cmd(cmd:sub(2))
     return
   end
-  M.run_result = { cmd = cmd, running = true }
+  local own = opts and opts.own
+  if not own then
+    M.run_result = { cmd = cmd, running = true }
+  end
   vim.fn.mkdir(tmpbin, "p")
-  M.close_term()
+  if not own then
+    M.close_term()
+  elseif own_terms[own] and own_terms[own].done then
+    close(own_terms[own])
+  end
   local code_win = vim.api.nvim_get_current_win()
   -- enquanto o programa roda, o terminal fica em modo de digitação (cin/scanf funcionam);
   -- auto_insert = false: voltar ao terminal depois não prende o teclado nele de novo
@@ -760,20 +796,28 @@ function M.exec(cmd, cwd, opts)
     auto_insert = false,
     win = { position = "bottom", height = 0.35, title = " " .. cmd .. " " },
   })
-  term = win and { win = win, buf = win.buf } or nil
+  local opened = win and { win = win, buf = win.buf } or nil
+  if own then
+    own_terms[own] = opened
+  else
+    term = opened
+  end
   if not focus and vim.api.nvim_win_is_valid(code_win) then
     vim.cmd("stopinsert")
     vim.api.nvim_set_current_win(code_win)
   end
-  if term and term.buf and vim.api.nvim_buf_is_valid(term.buf) then
+  if opened and opened.buf and vim.api.nvim_buf_is_valid(opened.buf) then
     -- o programa terminou: sai do modo de digitação e volta para o código. Sem isso a
     -- próxima tecla (ex: o espaço do <leader>mr) fechava o terminal e o resto virava
     -- comando normal ("mr" = marca), e nenhum atalho <leader> funcionava.
     vim.api.nvim_create_autocmd("TermClose", {
-      buffer = term.buf,
+      buffer = opened.buf,
       once = true,
       callback = function(ev)
-        M.run_result = { cmd = cmd, code = vim.v.event.status }
+        opened.done = true
+        if not own then
+          M.run_result = { cmd = cmd, code = vim.v.event.status }
+        end
         vim.schedule(function()
           if vim.api.nvim_get_current_buf() == ev.buf then
             vim.cmd("stopinsert")
@@ -837,8 +881,7 @@ function M.parse_errors(text, cwd)
     if f and qf_kind[kind] then
       local t = qf_kind[kind]
       errors, warnings = errors + (t == "E" and 1 or 0), warnings + (t == "W" and 1 or 0)
-      items[#items + 1] =
-        { filename = abs(f), lnum = tonumber(l), col = tonumber(c) or 0, type = t, text = msg }
+      items[#items + 1] = { filename = abs(f), lnum = tonumber(l), col = tonumber(c) or 0, type = t, text = msg }
     elseif cf then
       errors = errors + 1
       items[#items + 1] = { filename = abs(cf), lnum = tonumber(cl), type = "E", text = line }
@@ -897,7 +940,7 @@ end
 --- aberta e para. Sucesso com avisos → quickfix preenchida (sem abrir). Depois chama on_ok.
 ---@param cmd string[]
 function M.compile(cmd, cwd, title, on_ok)
-  pcall(vim.cmd, "silent! wall")
+  M.save_files(cwd)
   local opts = { title = "Runner", id = "runner_compile" }
   local ready = M.system_cmd(cmd, cwd)
   if not ready then
@@ -1011,8 +1054,12 @@ end
 M._file_cmd = file_cmd -- para testes
 
 ---@param action "run"|"build"|"test"
-function M.action(action)
-  local project, root = M.detect()
+---@param project? RunnerProject o <leader>rl repete o projeto executado, não o do arquivo aberto agora
+---@param root? string
+function M.action(action, project, root)
+  if not project then
+    project, root = M.detect()
+  end
   if project and root and project.compile and (action == "run" or action == "build") then
     -- Maven/Gradle/Go: compila fora do terminal (erros → quickfix); run só roda depois
     local function go()
@@ -1020,7 +1067,7 @@ function M.action(action)
         if action == "run" then
           M.exec(project.run(root, M.settings(root)), root)
           M.last.redo = function()
-            M.action("run")
+            M.action("run", project, root)
           end
         end
       end)
@@ -1065,9 +1112,10 @@ function M.run_file(from_action)
   if not cmd or not M.compilers[ft] then
     return M.exec(cmd and cmd:sub(1, 1) ~= ":" and M.apply_io(cmd, s) or cmd, cwd)
   end
+  -- o arquivo é o desta execução: o <leader>rl repete este, mesmo com outro aberto
   local function single()
     local extra = vim.trim(M.apply_io("", s))
-    compile_and_run(ft, file, M.profile(file).flags, { redo = M.run_file, extra = extra ~= "" and extra or nil })
+    compile_and_run(ft, file, M.profile(file).flags, { redo = single, extra = extra ~= "" and extra or nil })
   end
   local cm_root = not from_action and require("custom.codigo.cmake").root()
   if not cm_root then
@@ -1119,12 +1167,10 @@ function M.run_file_input()
   end
   local ft = vim.bo.filetype
   if M.compilers[ft] then
-    return compile_and_run(
-      ft,
-      file,
-      M.profile(file).flags,
-      { extra = "< " .. vim.fn.shellescape(input), redo = M.run_file_input }
-    )
+    local function go()
+      compile_and_run(ft, file, M.profile(file).flags, { extra = "< " .. vim.fn.shellescape(input), redo = go })
+    end
+    return go()
   end
   M.exec(cmd .. " < " .. vim.fn.shellescape(input), cwd)
 end
@@ -1176,13 +1222,14 @@ function M.run_file_sanitize(thread)
       and ("setarch " .. vim.uv.os_uname().machine .. " -R")
     or nil
   local input = M.input_file(file, false)
-  compile_and_run(ft, file, flags, {
-    launcher = launcher,
-    extra = input and ("< " .. vim.fn.shellescape(input)) or nil,
-    redo = function()
-      M.run_file_sanitize(thread)
-    end,
-  })
+  local function go()
+    compile_and_run(ft, file, flags, {
+      launcher = launcher,
+      extra = input and ("< " .. vim.fn.shellescape(input)) or nil,
+      redo = go,
+    })
+  end
+  go()
 end
 
 --- C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
@@ -1230,8 +1277,9 @@ function M.show_asm()
     return vim.notify(why, vim.log.levels.WARN, { title = "Runner" })
   end
   vim.fn.mkdir(tmpbin, "p")
-  local out = tmpbin .. "/" .. vim.fn.fnamemodify(file, ":t:r") .. ".s"
-  local cmd = vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-S", "-fverbose-asm", "-fno-asynchronous-unwind-tables" })
+  local out = vim.fs.dirname(make_out(file)) .. "/" .. vim.fn.fnamemodify(file, ":t:r") .. ".s"
+  local cmd =
+    vim.list_extend(vim.deepcopy(M.compilers[ft]), { "-S", "-fverbose-asm", "-fno-asynchronous-unwind-tables" })
   local machine = vim.uv.os_uname().machine
   if machine:match("86") or machine == "AMD64" then -- x86_64, i686, AMD64 (Windows)
     cmd[#cmd + 1] = "-masm=intel"
@@ -1254,7 +1302,15 @@ end
 --- clangd sem compile_commands.json usa flags padrão (não C++20) e acusa erros que
 --- o <leader>rf não tem. Em arquivo avulso, manda ao clangd o mesmo comando do runner
 --- (extensão "compilationDatabaseChanges" do clangd; não cria arquivo nenhum na pasta).
-M.project_files = { "compile_commands.json", "compile_flags.txt", ".clangd", "CMakeLists.txt", "platformio.ini", "Makefile", "meson.build" }
+M.project_files = {
+  "compile_commands.json",
+  "compile_flags.txt",
+  ".clangd",
+  "CMakeLists.txt",
+  "platformio.ini",
+  "Makefile",
+  "meson.build",
+}
 function M.clangd_single(client, buf)
   local file, ft = vim.api.nvim_buf_get_name(buf), vim.bo[buf].filetype
   if file == "" or not M.compilers[ft] or vim.fs.root(buf, M.project_files) then
@@ -1308,11 +1364,44 @@ function M.custom()
   )
 end
 
+-- comandos que apagam coisas: repetir sem querer (<leader>rl) custa caro
+local DESTRUCTIVE = {
+  "kubectl%s.*%f[%w]delete%f[%W]",
+  "kubectl%s.*%f[%w]drain%f[%W]",
+  "docker[%s%-]compose%s.*%f[%w]down%f[%W]",
+  "docker[%s%-]compose%s.*%f[%w]rm%f[%W]",
+  "docker%s.*%f[%w]prune%f[%W]",
+  "docker%s.*%f[%w]rmi?%f[%W]",
+  "%f[%w]terraform%s.*destroy",
+  "%f[%w]helm%s+uninstall",
+  "%f[%w]rm%s+%-",
+  "%f[%w]git%s+clean",
+  "%f[%w]git%s+reset%s+%-%-hard",
+}
+
+function M.destructive(cmd)
+  for _, p in ipairs(DESTRUCTIVE) do
+    if (cmd or ""):find(p) then
+      return true
+    end
+  end
+  return false
+end
+
 function M.rerun()
   if M.last and M.last.redo then
     M.last.redo() -- C/C++ avulso: recompila antes de rodar
+  elseif M.last and M.destructive(M.last.cmd) then
+    local last = M.last
+    require("custom.base.avisos_e_perguntas").ask_yes(
+      ("Repetir “%s”? Este comando apaga coisas"):format(last.cmd),
+      function()
+        M.exec(last.cmd, last.cwd, last.opts)
+      end,
+      true
+    )
   elseif M.last then
-    M.exec(M.last.cmd, M.last.cwd)
+    M.exec(M.last.cmd, M.last.cwd, M.last.opts)
   else
     M.action("run")
   end

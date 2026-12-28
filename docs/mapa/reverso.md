@@ -41,7 +41,7 @@ REVERSO · ALVO: qual arquivo está sendo analisado, de que tipo ele é (pelos p
   - `candidates()`: Escolha do alvo
   - `set(path)`: troca o alvo da sessão (caminho já conferido por quem chama)
   - `choose(cb)`: pergunta o arquivo (Tab completa); valor errado explica e pergunta de novo
-  - `get(cb)`: alvo atual; sem ele, o melhor candidato; sem candidato, pergunta
+  - `get(cb)`: alvo escolhido; sem escolha, o do arquivo aberto agora (não o do primeiro arquivo
   - `bin(...)`: Ferramentas
   - `missing(what)`: aviso padrão de ferramenta ausente (diz onde instalar)
   - `capture(cmd, cb, opts)`: Roda `cmd` (lista, sem shell) e entrega a saída: cb(stdout, res). Mensagens em
@@ -69,10 +69,12 @@ REVERSO · DESCOMPILAR: do binário de volta a algo parecido com o fonte. Um "mo
 REVERSO · HEX: ver e alterar os bytes de um arquivo (xxd), e os campos do ELF que o patchelf troca (interpretador e rpath).
 
 - **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/programa_em_execucao.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/reverso/arquivo_analisado.lua`
+- **Depende de:** `lua/custom/base/ajustes_salvos.lua`, `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/reverso/arquivo_analisado.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
-  - `backup(path)`: cópia do original, feita uma vez só → caminho do .bak, se foi criada agora
+  - `backup_path(path)`: onde fica o original desta versão do arquivo → caminho, já existe?
+  - `remember(path, bak)`: depois de gravar: lembra a cópia e como o arquivo ficou
+  - `backup(path)`: cópia do original, uma por versão → caminho da cópia, se foi criada agora
   - `number(text)`: decimal ("4096") ou hexadecimal com 0x ("0x1000") → número, ou nil
   - `write(buf, path)`: Grava os bytes do buffer hex em `path` (xxd -r escreve cada linha no offset
   - `open(path)`
@@ -95,7 +97,7 @@ REVERSO: painel de engenharia reversa (\<leader>B, :Reverso [arquivo]). Mostra o
 REVERSO · LABORATÓRIO LINUX: valgrind, strace, ltrace e gdb+GEF dentro de um container Debian. Essas ferramentas leem o kernel e o formato ELF do Linux: não existem no macOS nem no Windows. No Linux, o lab só entra quando a ferramenta não está instalada.
 
 - **Quem usa:** `lua/custom/reverso/init.lua`, `lua/custom/reverso/programa_em_execucao.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/codigo/executar_projeto.lua`, `lua/custom/servidores/executar_com_previa.lua`
 - **Testes que citam:** `tests/reverso.lua`
 - **Funções públicas:**
   - `engine()`: docker ou podman (nil = nenhum)
@@ -122,8 +124,8 @@ REVERSO · PROCESSO: programa RODANDO (Linux: ptrace e /proc).
   - `list(cb)`: processos do usuário, os mais novos primeiro (sem o próprio Neovim) → cb(lista)
   - `ptrace_scope()`: Permissão para anexar (ptrace)
   - `descends(pid, ancestor)`: `pid` descende de `ancestor`?
-  - `blocked(pid, scope)`: por que este usuário não consegue anexar a `pid` (nil = consegue)
-  - `guard(pid, run, sudo_ok)`: Chama run(prefixo) com {} ou {"sudo"}; se o kernel bloqueia, explica e deixa escolher.
+  - `blocked(pid, scope, itself)`: por que este usuário não consegue anexar a `pid` (nil = consegue)
+  - `guard(pid, run, sudo_ok, itself)`: Chama run(prefixo) com {} ou {"sudo"}; se o kernel bloqueia, explica e deixa escolher.
   - `attach_cmd(tool, pid, log)`: comando (lista) que anexa `tool` ao processo
   - `start_cmd(tool, path, args, log)`: comando (lista) que inicia `path` já sob `tool`
   - `attach(tool, pid)`

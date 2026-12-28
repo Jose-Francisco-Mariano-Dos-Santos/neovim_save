@@ -13,6 +13,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 |---|---|
 | Diferenças Linux / macOS / Windows (portas, shell, IP, firewall) | `lua/custom/base/sistema_operacional.lua` |
 | Avisos, perguntas, porta/valor validado, janela flutuante | `lua/custom/base/avisos_e_perguntas.lua` |
+| Comando que mexe na rede (volta agendada, confere a internet, desfaz sozinho) | `lua/custom/base/acao_segura.lua` |
 | Janela de lista com teclas (painel, segurança, portas, chaves…) | `lua/custom/base/janela_de_lista.lua` |
 | Comandos `:Template`, `:Servers`, `:DevCheck`…; otimizações do tree-sitter | `lua/custom/base/inicializacao.lua` |
 | Núcleos de CPU (clangd, CMake) | `lua/custom/base/nucleos_cpu.lua` |
@@ -95,6 +96,7 @@ Regras desta pasta:
 - **O que cada sistema suporta é o que o DevCheck declara** (`only` no grupo de rede do `devcheck.lua`): WireGuard/Tor/chisel em Linux e macOS, nmcli só no Linux, Tailscale nos três. Onde a ação não existe, a tela **diz onde fazer** no sistema (app do WireGuard, Tor Browser, Ajustes) em vez de mandar bash para o PowerShell.
 - Comando que muda por sistema (rota padrão, DNS) mora em `base/sistema_operacional.lua` (`default_route_cmd`, `dns_cmd`).
 - **VPN ligada = interface com nome de VPN E com IPv4** (`saida.vpn_from`): o macOS mantém `utun0..3` do sistema só com IPv6. Nomes comparados em minúsculas (no Windows é o nome da placa).
+- **Ligado ≠ em uso** (`conexao_atual.summary`): a VPN só conta como saída se a rota da internet sai pelo IP dela (`exit_ip`); Tor/Xray/WARP são achados pela porta (`M.LOCAL`) e o Tor é confirmado pelo site dele.
 - WireGuard: `/etc/wireguard` é só do root; a lista junta a pasta (se legível, senão `sudo -n`), as interfaces ativas e as conexões do NetworkManager (`vpn.merge_wg`). Sem conseguir listar, a tela liga pelo nome.
 - JSON de fora (`tailscale status --json`) traz `null` como `vim.NIL`: confira com `type(x) == "table"` antes de indexar.
 - Leitores de saída (`parse_*`, `is_vpn_name`, `merge_wg`) são funções puras, testadas com texto gravado em `tests/rede.lua`.

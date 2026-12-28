@@ -26,7 +26,7 @@ Containers deste PC ficam em dois subgrupos irmãos dentro de `<leader>k`:
 | `<leader>kdc` | docker | **Compose**: `up -d`, `up --build`, `down`, `logs`, `ps`, `restart`, `build` do `compose.yaml` acima do arquivo |
 | `<leader>kdb` | docker | **build** de um `Dockerfile` (pergunta o `nome:tag`) |
 | `<leader>kdi` | docker | **imagens**: listar, copiar o ID, remover (`rmi`) |
-| `<leader>kdx` | docker | **limpar** (`prune`) em 3 níveis; mostra antes quanto dá para recuperar |
+| `<leader>kdx` | docker | **limpar** (`prune`) em 3 níveis; mostra quanto dá para recuperar e a pergunta diz o que some (volumes = dados) |
 
 **Kubernetes (`<leader>kk*`)**
 
@@ -34,7 +34,7 @@ Containers deste PC ficam em dois subgrupos irmãos dentro de `<leader>k`:
 |---|---|---|
 | `<leader>kk9` | k9s | painel do cluster em tela cheia |
 | `<leader>kkp` | kubectl.nvim | pods, logs, describe e **edit** dentro do Neovim |
-| `<leader>kka` / `<leader>kkd` | kubectl | `kubectl apply -f` / `delete -f` do arquivo atual |
+| `<leader>kka` / `<leader>kkd` | kubectl | `kubectl apply -f` / `delete -f` do arquivo atual; confirma mostrando o arquivo e o contexto (cluster) |
 | `<leader>kkx` / `<leader>kkn` | kubectl | trocar de **contexto** (cluster) / de **namespace** |
 
 Também: `:Kubectl`, `:Kubectx`, `:Kubens`. Nos YAML dentro de `k8s/`, `kube/`,
@@ -131,6 +131,9 @@ item a item. **Nada é apagado sem confirmar.**
 | **Docker: volumes** | cada volume; `●` = em uso | apaga o volume (são **dados**: a pergunta avisa que não tem volta) | |
 
 - `m` abre o `:Mason`, `D` abre o `:DevCheck`.
+- **Neovim (cache)** não inclui o que você gerou: os core dumps, cópias de memória e
+  resultados do Ghidra (`<leader>B`) e o perfil do Chrome de depuração têm linha própria,
+  porque **não voltam** depois de apagados.
 - **`↻` ao lado de um pacote do Mason:** um extra do LazyVim pede aquele pacote, então
   ele volta ao abrir o Neovim. Para não voltar, desligue o extra em `:LazyExtras` antes.
 - **Cópias repetidas no Mason:** `eslint-lsp`, `css-lsp`, `json-lsp` e `html-lsp`

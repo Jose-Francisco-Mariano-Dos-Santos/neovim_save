@@ -11,24 +11,46 @@
 --
 -- No editor do corpo: $1, ${2:padrão}, ${3|a,b,c|}, $0 (cursor final),
 -- $TM_FILENAME, $CURRENT_YEAR... Salve com :w, cancele com q.
+--
+-- Arquivo com erro (vírgula sobrando...) é avisado e nunca é sobrescrito.
 ------------------------------------------------------------------
 local M = {}
+local uv = vim.uv
 M.dir = vim.fn.stdpath("config") .. "/snippets"
 
 local function path_for(ft)
   return ("%s/%s.json"):format(M.dir, ft)
 end
 
----@return table<string, {prefix:string|string[], body:string|string[], description?:string}>
+--- snippets do arquivo. Ausente ou vazio = {}; com erro = nil e o motivo: quem for
+--- gravar tem de parar, senão os que já estavam lá sumiriam
+---@return table<string, {prefix:string|string[], body:string|string[], description?:string}>? data, string? why
 function M.load(ft)
   local f = io.open(path_for(ft), "r")
   if not f then
+    if uv.fs_stat(path_for(ft)) then
+      return nil, "sem permissão de leitura"
+    end
     return {}
   end
-  local text = f:read("*a")
+  local text = f:read("*a") or ""
   f:close()
+  if vim.trim(text) == "" then
+    return {}
+  end
   local ok, data = pcall(vim.json.decode, text)
-  return ok and type(data) == "table" and data or {}
+  if not ok or type(data) ~= "table" then
+    return nil, ok and "não é uma lista de snippets" or (tostring(data):gsub("^.-:%d+: ", ""))
+  end
+  return data
+end
+
+local function warn_broken(ft, why, extra)
+  vim.notify(
+    ("%s tem um erro (%s). %s"):format(vim.fn.fnamemodify(path_for(ft), ":~"), why, extra),
+    vim.log.levels.ERROR,
+    { title = "Snippets" }
+  )
 end
 
 --- JSON com uma chave por linha (legível e fácil de versionar)
@@ -51,12 +73,25 @@ local function encode(data)
   return table.concat(out, "\n") .. "\n"
 end
 
+--- grava → true | false. O arquivo só é trocado com o novo inteiro no disco
 function M.save(ft, data)
   vim.fn.mkdir(M.dir, "p")
-  local f = assert(io.open(path_for(ft), "w"))
-  f:write(encode(data))
-  f:close()
+  local real = uv.fs_realpath(path_for(ft)) or path_for(ft) -- link simbólico (dotfiles) continua link
+  local tmp = ("%s.%d.tmp"):format(real, uv.os_getpid())
+  local f = io.open(tmp, "w")
+  local ok = f and f:write(encode(data))
+  ok = f and f:close() and ok
+  if not (ok and uv.fs_rename(tmp, real)) then
+    os.remove(tmp)
+    vim.notify(
+      "Não consegui gravar " .. vim.fn.fnamemodify(real, ":~") .. ": o arquivo ficou como estava",
+      vim.log.levels.ERROR,
+      { title = "Snippets" }
+    )
+    return false
+  end
   M.reload_blink()
+  return true
 end
 
 --- Recarrega o registro de snippets do blink.cmp (inclui arquivos novos)
@@ -128,7 +163,14 @@ local function edit_body(opts)
   vim.api.nvim_create_autocmd("BufWriteCmd", {
     buffer = buf,
     callback = function()
-      local data = M.load(opts.ft)
+      local data, why = M.load(opts.ft)
+      if not data then
+        return warn_broken(
+          opts.ft,
+          why,
+          "Não salvei, para não perder os que já estão lá: corrija o arquivo e use :w aqui de novo"
+        )
+      end
       -- o nome (= descrição) é a chave no JSON: outro snippet com o mesmo
       -- nome seria sobrescrito sem aviso
       if data[opts.name] and opts.old_name ~= opts.name then
@@ -151,7 +193,9 @@ local function edit_body(opts)
         description = opts.description,
         body = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       }
-      M.save(opts.ft, data)
+      if not M.save(opts.ft, data) then
+        return -- continua aberto: o texto não se perde
+      end
       vim.bo[buf].modified = false
       vim.notify(
         ("Snippet '%s' salvo (%s → %s)"):format(opts.name, opts.ft, opts.prefix),
@@ -221,10 +265,15 @@ end
 ---------------------------------------------------------------
 function M.list()
   local ft = vim.bo.filetype
-  local items = {}
+  local items, broken = {}, false
   for _, sft in ipairs({ ft, "all" }) do
     if sft ~= "" then
-      for name, s in pairs(M.load(sft)) do
+      local data, why = M.load(sft)
+      if not data then
+        broken = true
+        warn_broken(sft, why, "Corrija o arquivo para os snippets dele voltarem (<leader>TS abre a pasta)")
+      end
+      for name, s in pairs(data or {}) do
         local body = type(s.body) == "table" and s.body or { s.body }
         local prefix = type(s.prefix) == "table" and s.prefix[1] or s.prefix
         items[#items + 1] = {
@@ -240,6 +289,9 @@ function M.list()
     end
   end
   if #items == 0 then
+    if broken then
+      return
+    end
     vim.notify(
       "Nenhum snippet personalizado para '" .. ft .. "' (crie com <leader>Ts)",
       vim.log.levels.INFO,
@@ -289,9 +341,14 @@ function M.list()
       end,
       snippet_delete = function(picker, item)
         if vim.fn.confirm("Remover snippet '" .. item.name .. "'?", "&Sim\n&Não", 2) == 1 then
-          local data = M.load(item.ft)
+          local data, why = M.load(item.ft)
+          if not data then
+            return warn_broken(item.ft, why, "Nada foi removido")
+          end
           data[item.name] = nil
-          M.save(item.ft, data)
+          if not M.save(item.ft, data) then
+            return
+          end
           picker:close()
           vim.notify("Snippet removido: " .. item.name, vim.log.levels.INFO, { title = "Snippets" })
         end

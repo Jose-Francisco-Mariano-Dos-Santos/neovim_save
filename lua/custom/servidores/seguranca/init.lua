@@ -13,13 +13,14 @@
 --   init.lua                     esta tela
 ------------------------------------------------------------------
 local M = {}
-local api, uv = vim.api, vim.uv
+local api = vim.api
 local Lista = require("custom.base.janela_de_lista")
 local Tuneis = require("custom.servidores.tuneis_ssh")
 local Registro = require("custom.servidores.seguranca.acessos_abertos")
 local Varredura = require("custom.servidores.seguranca.procurar_portas_abertas")
 local Vigia = require("custom.servidores.seguranca.verificacao_automatica")
 local EstePC = require("custom.servidores.este_pc")
+local O = require("custom.base.sistema_operacional")
 local notify = require("custom.base.avisos_e_perguntas").notifier("Segurança")
 
 local HIGH, MED, LOW, OK = "✖", "▲", "●", "✔"
@@ -177,11 +178,15 @@ function M.open()
           add("    verificando…", nil, "Comment")
         else
           local any = false
+          if scan.err then
+            any = true
+            add("    ⚠ " .. scan.err, nil, "DiagnosticWarn")
+          end
           for _, e in ipairs(scan.ports) do
             any = true
             row(
               MED,
-              ("%s (porta %d)"):format(e.proc, e.port),
+              ("%s (porta %d)"):format(Varredura.port_label(e), e.port),
               "rede local",
               table.concat(e.addrs, ", "),
               e.age and ("há " .. Registro.human(e.age)) or "",
@@ -208,7 +213,12 @@ function M.open()
               Registro.icons[r],
               "SSH deste PC (sistema)",
               "rede",
-              scan.ssh.password and "aceita SENHA" or "só chave",
+              (
+                scan.ssh.password and "aceita SENHA"
+                or scan.ssh.password == false and "só chave"
+                or "aceita senha? não deu para ver"
+              )
+                .. (scan.ssh.port ~= 22 and scan.ssh.port and (" · porta " .. scan.ssh.port) or ""),
               "h desliga/endurece",
               { kind = "ssh" },
               HL[r]
@@ -266,9 +276,12 @@ function M.open()
         function(it, v)
           if it and it.kind == "mine" then
             local e = it.e
-            e.ttl = (
-              Registro.remaining(e) and (os.time() - e.started + Registro.remaining(e)) or (os.time() - e.started)
-            ) + 30 * 60
+            local left = Registro.remaining(e)
+            if not left then
+              return notify(e.label .. " já está sem prazo: não há o que estender")
+            end
+            -- prazo já vencido: conta a partir de agora
+            e.ttl = os.time() - e.started + math.max(left, 0) + 30 * 60
             v.refresh()
           end
         end,
@@ -293,12 +306,23 @@ function M.open()
       {
         "K",
         function(it, v)
-          if it and it.kind == "port" and it.port.pid then
+          if it and it.kind == "port" and not it.port.pid then
+            notify(
+              ("A porta %d é de outro usuário ou do sistema: só o administrador vê e encerra (sudo ss -tlnp)"):format(
+                it.port.port
+              ),
+              vim.log.levels.WARN
+            )
+          elseif it and it.kind == "port" then
             local p = it.port
             if
               vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(p.proc, p.pid, p.port), "&Sim\n&Não", 2) == 1
             then
-              pcall(uv.kill, p.pid, "sigterm")
+              local ok, err = O.terminate(p.pid, p.proc)
+              notify(
+                ok and ("Encerrado: " .. p.proc) or ("Não encerrei %s: %s"):format(p.proc, err),
+                ok and vim.log.levels.INFO or vim.log.levels.ERROR
+              )
               vim.defer_fn(v.refresh, 500)
             end
           elseif it and it.kind == "container" then

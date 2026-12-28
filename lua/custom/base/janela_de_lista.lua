@@ -128,6 +128,56 @@ local function footer_chunks(help)
   return out
 end
 
+-- campos que dizem QUAL é o item (os outros mudam a cada atualização: idade, acessos…)
+local ID_FIELDS = {
+  "kind",
+  "id",
+  "name",
+  "nome",
+  "label",
+  "unit",
+  "server",
+  "proto",
+  "port",
+  "pid",
+  "host",
+  "target",
+  "local",
+  "remote",
+  "path",
+  "file",
+  "line",
+  "fingerprint",
+}
+
+--- assinatura do item, igual entre duas atualizações; "" = não dá para saber
+local function identity(item, depth)
+  if type(item) ~= "table" then
+    return tostring(item)
+  end
+  local out = {}
+  for _, f in ipairs(ID_FIELDS) do
+    local value = item[f]
+    if type(value) == "string" or type(value) == "number" then
+      out[#out + 1] = f .. "=" .. value
+    end
+  end
+  if (depth or 0) < 2 then
+    local nested = {}
+    for k, value in pairs(item) do
+      if type(k) == "string" and type(value) == "table" then
+        local id = identity(value, (depth or 0) + 1)
+        if id ~= "" then
+          nested[#nested + 1] = k .. "{" .. id .. "}"
+        end
+      end
+    end
+    table.sort(nested)
+    vim.list_extend(out, nested)
+  end
+  return table.concat(out, "\1")
+end
+
 function M.view(opts)
   for name, link in pairs(links) do
     api.nvim_set_hl(0, name, { link = link, default = true })
@@ -201,9 +251,32 @@ function M.view(opts)
     end
   end
   local timer, placed
+  -- item sob o cursor que sumiu numa atualização (a tela pode desenhar em duas etapas):
+  -- se voltar e a pessoa não tiver saído da linha, o cursor volta para ele
+  local lost ---@type { id: string, row: integer }?
+  --- depois de redesenhar: o cursor segue o item, não a linha. Item sumiu = fica na linha
+  local function follow(id, row)
+    local best
+    for line, item in pairs(v.items) do
+      if identity(item) == id and (not best or math.abs(line - row) < math.abs(best - row)) then
+        best = line
+      end
+    end
+    if best then
+      lost = nil
+      api.nvim_win_set_cursor(win, { best, 0 })
+    else
+      lost = { id = id, row = api.nvim_win_get_cursor(win)[1] }
+    end
+  end
   local function set(lines, items, hl)
     if not api.nvim_buf_is_valid(buf) then
       return
+    end
+    local row = api.nvim_win_is_valid(win) and api.nvim_win_get_cursor(win)[1] or 1
+    local id = v.items[row] and identity(v.items[row]) or ""
+    if lost and lost.row == row then
+      id = lost.id
     end
     -- nenhuma linha passa da borda: corta com "…" deixando a mesma margem
     -- da esquerda (2) do lado direito (o texto nunca "vaza" da caixa)
@@ -252,6 +325,8 @@ function M.view(opts)
         first = math.min(first, l)
       end
       api.nvim_win_set_cursor(win, { first, 0 })
+    elseif id ~= "" and api.nvim_win_is_valid(win) then
+      follow(id, row)
     end
     show_hint()
   end

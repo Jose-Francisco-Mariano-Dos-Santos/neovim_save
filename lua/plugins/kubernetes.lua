@@ -42,25 +42,37 @@ local function cloud_keys()
       keys[#keys + 1] = spec
     end
   end
-  local runner = function(cmd)
+  --- apply/delete do arquivo atual: confirma com o contexto. O arquivo e o contexto são os
+  --- da confirmação, mesmo que você troque de aba (ou de contexto) enquanto o kubectl responde.
+  local function on_file(action)
     return function()
-      require("custom.codigo.executar_projeto").exec(cmd .. " " .. vim.fn.shellescape(vim.fn.expand("%:p")))
+      local Runner = require("custom.codigo.executar_projeto")
+      local path = Runner.focus_code() and vim.api.nvim_buf_get_name(0) or ""
+      if path == "" then
+        return vim.notify("Abra (e salve) o arquivo .yaml primeiro", vim.log.levels.WARN, { title = "kubectl" })
+      end
+      kubectl({ "config", "current-context" }, function(lines, ok)
+        local ctx = ok and lines[1]
+        if not ctx then
+          return
+        end
+        local msg = ("kubectl %s -f %s\nno contexto '%s'?"):format(action, vim.fn.fnamemodify(path, ":t"), ctx)
+        if vim.fn.confirm(msg, "&Sim\n&Não", 2) == 1 then
+          local q = vim.fn.shellescape
+          Runner.exec(
+            ("kubectl --context %s %s -f %s"):format(q(ctx), action, q(path)),
+            vim.fs.dirname(path),
+            { own = "kubectl" }
+          )
+        end
+      end)
     end
   end
   add("k9s", { "<leader>kk9", term("k9s"), desc = "K8s: k9s (cluster)" })
-  add("kubectl", { "<leader>kka", runner("kubectl apply -f"), desc = "K8s: apply (arquivo)" })
+  add("kubectl", { "<leader>kka", on_file("apply"), desc = "K8s: apply (arquivo)" })
   add("kubectl", {
     "<leader>kkd",
-    function()
-      -- apaga recursos do cluster: confirma antes, mostrando o contexto atual
-      local file = vim.fn.expand("%:t")
-      kubectl({ "config", "current-context" }, function(lines, ok)
-        local ctx = ok and lines[1] or "?"
-        if vim.fn.confirm(("kubectl delete -f %s\nno contexto '%s'?"):format(file, ctx), "&Sim\n&Não", 2) == 1 then
-          runner("kubectl delete -f")()
-        end
-      end)
-    end,
+    on_file("delete"),
     desc = "K8s: delete (arquivo)",
   })
   add("kubectl", {

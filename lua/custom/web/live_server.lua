@@ -78,6 +78,13 @@ local function url_decode(s)
   end))
 end
 
+--- texto → pedaço de URL ("#", "?", "%", espaço e acentos viram %XX; as barras ficam)
+local function url_encode(s)
+  return (s:gsub("[^%w%-%._~/]", function(c)
+    return ("%%%02X"):format(c:byte())
+  end))
+end
+
 local function read_file(path)
   local fd = uv.fs_open(path, "r", 438)
   if not fd then
@@ -89,13 +96,13 @@ local function read_file(path)
   return data
 end
 
-local function respond(client, status, ctype, body)
+local function respond(client, status, ctype, body, header)
   local head = table.concat({
     "HTTP/1.1 " .. status,
     "Content-Type: " .. ctype,
     "Content-Length: " .. #body,
     "Cache-Control: no-cache",
-    "Connection: close",
+    "Connection: close" .. (header and ("\r\n" .. header) or ""),
     "",
     "",
   }, "\r\n")
@@ -128,11 +135,11 @@ local function listing(dir, url, remote)
     end
     return a.name < b.name
   end)
-  local base = url:sub(-1) == "/" and url or (url .. "/")
+  local base = url_encode(url:sub(-1) == "/" and url or (url .. "/"))
   local rows = { '<li><a href="../">../</a></li>' }
   for _, it in ipairs(items) do
     local n = escape_html(it.name) .. (it.dir and "/" or "")
-    rows[#rows + 1] = ('<li><a href="%s%s">%s</a></li>'):format(base, n, n)
+    rows[#rows + 1] = ('<li><a href="%s%s">%s</a></li>'):format(base, url_encode(it.name) .. (it.dir and "/" or ""), n)
   end
   return ([[<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
 <style>body{font-family:system-ui,sans-serif;max-width:48rem;margin:2rem auto;padding:0 1rem}
@@ -186,6 +193,11 @@ local function handle(client, request, remote)
   end
   local stat = uv.fs_stat(full)
   if stat and stat.type == "directory" then
+    if path:sub(-1) ~= "/" then
+      -- sem a barra final o navegador procura o CSS e as imagens na pasta de cima
+      local to = "/" .. url_encode(path:gsub("^/+", "")) .. "/" .. (target:match("%?[^#]*") or "")
+      return respond(client, "301 Moved Permanently", "text/plain", "", "Location: " .. to)
+    end
     local index = full:gsub("/$", "") .. "/index.html"
     if uv.fs_stat(index) then
       full, stat = index, uv.fs_stat(index)
@@ -289,15 +301,44 @@ function M.url(file)
   file = file or vim.api.nvim_buf_get_name(0)
   local rel = file ~= "" and vim.fs.relpath(M.root, file)
   if rel and rel:match("%.html?$") then
-    url = url .. rel
+    url = url .. url_encode(rel)
   end
   return url
+end
+
+--- Servidor já ligado e o arquivo atual é de OUTRO projeto: passa a servir este
+--- (mesma porta). Se estava na rede local, sai dela: o prazo era do outro projeto
+local function follow(root)
+  local file = vim.api.nvim_buf_get_name(0)
+  if not root and (file == "" or vim.bo.buftype ~= "" or vim.fs.relpath(M.root, vim.fs.normalize(file))) then
+    return
+  end
+  root = vim.fs.normalize(root or pick_root()):gsub("/$", "")
+  if root == M.root then
+    return
+  end
+  local was_lan = M.lan ~= nil
+  M.stop_lan()
+  M.root = root
+  M.notify_clients("reload")
+  vim.notify(
+    ("Agora servindo: %s%s"):format(
+      vim.fn.fnamemodify(root, ":~"),
+      was_lan and "\nSaiu da rede local (<leader>Wl mostra este projeto nela)" or ""
+    ),
+    vim.log.levels.INFO,
+    { title = "Live Server" }
+  )
 end
 
 ---@param no_open? boolean não abrir o navegador (ex: o debugger abre o dele)
 function M.start(root, no_open)
   if M.server then
-    return not no_open and M.open() or nil
+    follow(root)
+    if not no_open then
+      vim.ui.open(M.url())
+    end
+    return
   end
   M.root = vim.fs.normalize(root or pick_root()):gsub("/$", "")
   for port = DEFAULT_PORT, DEFAULT_PORT + 20 do
@@ -386,7 +427,7 @@ function M.start_lan(ttl)
       { title = "Live Server" }
     )
   end
-  if not M.server then
+  if not M.lan then
     M.start(nil, true)
   end
   if not M.server then
@@ -478,6 +519,7 @@ function M.open()
   if not M.server then
     return M.start()
   end
+  follow()
   vim.ui.open(M.url())
 end
 

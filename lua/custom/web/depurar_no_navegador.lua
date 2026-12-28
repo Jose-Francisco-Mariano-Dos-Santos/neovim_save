@@ -65,8 +65,9 @@ end
 --- URL provável do servidor de desenvolvimento do projeto
 function M.default_url()
   local ls = package.loaded["custom.web.live_server"]
-  if ls and ls.port then
-    return ls.url()
+  local file = vim.api.nvim_buf_get_name(0)
+  if ls and ls.port and (file == "" or vim.bo.buftype ~= "" or vim.fs.relpath(ls.root, vim.fs.normalize(file))) then
+    return ls.url() -- (ligado noutro projeto não serve para este)
   end
   local root = vim.fs.root(0, { "package.json" })
   if not root then
@@ -92,10 +93,15 @@ function M.default_url()
   return "http://localhost:5173" -- Vite (React, Svelte, Vue...)
 end
 
---- Pergunta a URL (valor padrão detectado); usado como função no dap
+--- Pergunta a URL (valor padrão detectado); usado como função no dap.
+--- Esc cancela a depuração; apagar tudo e dar Enter usa o padrão
 function M.ask_url()
-  local url = vim.fn.input("URL para depurar: ", M.default_url())
-  return url ~= "" and url or M.default_url()
+  local default = M.default_url()
+  local url = vim.fn.input({ prompt = "URL para depurar: ", default = default, cancelreturn = vim.NIL })
+  if url == vim.NIL then
+    return require("dap").ABORT
+  end
+  return url ~= "" and url or default
 end
 
 return M

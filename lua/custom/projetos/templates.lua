@@ -111,10 +111,17 @@ local function expand_template_vars(content, file_name)
   local base_name = vim.fn.fnamemodify(file_name, ":t:r")
   local camel_name = to_camel(base_name)
 
+  -- sem autor (nem lua/uteis.lua nem git): a linha de comentário só com ele sai fora
+  for key, value in pairs({ author = cfg.author or false, email = cfg.email or false }) do
+    if not value then
+      content = ("\n" .. content):gsub("\n[ \t]*[/#%-<!*]+[^\n]*{{_" .. key .. "_}}[^\n]*", ""):gsub("^\n", "")
+    end
+  end
+
   local vars = {
     date_ = os.date("%Y-%m-%d %H:%M:%S"),
-    author_ = cfg.author,
-    email_ = cfg.email,
+    author_ = cfg.author or "",
+    email_ = cfg.email or "",
     file_name_ = base_name,
     upper_file_ = string.upper(base_name),
     camel_file_ = camel_name,
@@ -281,15 +288,30 @@ local function make_header(file_name)
     return "" -- json, xml, yaml, etc.: comentário quebraria o arquivo
   end
   local cfg = uteis.get_author_config()
+  if not cfg.author then
+    return "" -- sem nome no lua/uteis.lua nem no git: fica sem cabeçalho
+  end
   local prefix, suffix = unpack(style)
-  return table.concat({
-    prefix .. "Autor: " .. cfg.author .. suffix,
-    prefix .. "Email: " .. cfg.email .. suffix,
+  local lines = { prefix .. "Autor: " .. cfg.author .. suffix }
+  if cfg.email then
+    lines[#lines + 1] = prefix .. "Email: " .. cfg.email .. suffix
+  end
+  vim.list_extend(lines, {
     prefix .. "Data: " .. os.date("%Y-%m-%d") .. suffix,
     prefix .. "Arquivo: " .. file_name .. suffix,
     "",
     "",
-  }, "\n")
+  })
+  return table.concat(lines, "\n")
+end
+
+--- cabeçalho + corpo; o "#!" (interpretador do script) continua na primeira linha
+local function with_author(file_name, body)
+  local shebang, rest = body:match("^(#![^\n]*\n)(.*)$")
+  if not shebang then
+    return make_header(file_name) .. body
+  end
+  return shebang .. make_header(file_name) .. rest
 end
 
 local function write_file(path, text)
@@ -331,7 +353,7 @@ local function process_structure(input, base_path, opts)
       return
     end
     body = body:gsub(CURSOR, "")
-    if write_file(path, (with_header and make_header(name) or "") .. body .. "\n") then
+    if write_file(path, (with_header and with_author(name, body) or body) .. "\n") then
       created[#created + 1] = path
     end
   end
@@ -786,12 +808,31 @@ function M.new()
   end)
 end
 
---- :TemplateApply / <leader>Ta
+--- :TemplateApply / <leader>Ta. O modelo toma o lugar do texto inteiro: se já há
+--- alguma coisa escrita, pergunta antes
 function M.apply()
+  require("custom.codigo.executar_projeto").focus_code()
+  local buf = vim.api.nvim_get_current_buf()
   M.pick(function(it)
     return it.kind == "file"
   end, function(item)
-    M.apply_to_buffer(item)
+    if not vim.api.nvim_buf_is_valid(buf) then
+      return
+    elseif buffer_is_blank(buf) then
+      return M.apply_to_buffer(item, buf)
+    end
+    local name = vim.fs.basename(vim.api.nvim_buf_get_name(buf))
+    require("custom.base.avisos_e_perguntas").ask_yes(
+      ("O modelo “%s” troca TODO o texto de %s (%d linhas). Continuar?"):format(
+        item.name,
+        name ~= "" and name or "este buffer",
+        vim.api.nvim_buf_line_count(buf)
+      ),
+      function()
+        M.apply_to_buffer(item, buf)
+      end,
+      true
+    )
   end)
 end
 
@@ -814,7 +855,24 @@ local IGNORE = {
   [".next"] = true,
   [".angular"] = true,
   [".svelte-kit"] = true,
+  [".venv"] = true,
+  venv = true,
+  [".terraform"] = true,
 }
+
+--- arquivo que costuma guardar senha ou chave: nunca vai para um modelo.
+--- Os de exemplo (.env.example, .env.sample…) vão: os modelos usam.
+local function is_secret(name)
+  name = name:lower()
+  if name:match("%.example$") or name:match("%.sample$") or name:match("%.template$") or name:match("%.pub$") then
+    return false
+  end
+  return name:match("^%.env") ~= nil
+    or name:match("%.env$") ~= nil
+    or name:match("^id_[%w]+$") ~= nil
+    or vim.tbl_contains({ "pem", "key", "p12", "pfx", "jks", "keystore", "ppk" }, name:match("%.(%w+)$"))
+    or vim.tbl_contains({ ".netrc", ".pgpass", ".npmrc", ".pypirc", "credentials.json" }, name)
+end
 local MAX_SIZE = 512 * 1024
 
 local function heredoc_tag(content)
@@ -866,6 +924,10 @@ local function serialize(path, indent, out, skipped)
       serialize(path .. "/" .. c.name, indent .. "  ", out, skipped)
     end
     out[#out + 1] = indent .. "),"
+    return
+  end
+  if is_secret(name) then
+    skipped[#skipped + 1] = path .. " (pode ter senha ou chave)"
     return
   end
   if stat.size > MAX_SIZE then

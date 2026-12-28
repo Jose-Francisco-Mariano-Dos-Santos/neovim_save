@@ -65,16 +65,23 @@ function M.firewall_delete_script(port)
   }, "\n")
 end
 
-local function output_view(title, server, sh)
+--- other(erro) → outro comando para tentar quando o primeiro não existe lá, ou nil
+local function output_view(title, server, sh, other)
   Lista.view({
     title = title .. where(server),
     render = function(set)
-      Ssh.run(server, sh, function(ok, out, err)
+      local function show(ok, out, err)
+        local again = not ok and other and other(out .. err)
+        if again then
+          other = nil
+          return Ssh.run(server, again, show)
+        end
         local lines = vim.split(vim.trim(out ~= "" and out or err), "\n")
         set(vim.tbl_map(function(l)
           return "  " .. l
         end, ok and lines or vim.list_extend({ "erro:" }, lines)))
-      end)
+      end
+      Ssh.run(server, sh, show)
     end,
   })
 end
@@ -86,99 +93,230 @@ local function sudo(server)
   return (server and server.user == "root") and "" or "sudo "
 end
 
+--- o que acontece se este serviço parar ou reiniciar → aviso|nil, proibido
+--- Neste PC, os que derrubam a sessão gráfica (e o que não foi salvo) não rodam por aqui
+function M.risk(unit, server, act)
+  local base = unit:gsub("@.*", "")
+  if base == "ssh" or base == "sshd" then
+    return act == "stop"
+      and (
+        server and "É o SSH: você perde o acesso a este servidor."
+        or "É o SSH: ninguém mais entra neste PC por ele."
+      )
+  end
+  for _, n in ipairs({
+    "NetworkManager",
+    "networking",
+    "systemd-networkd",
+    "systemd-resolved",
+    "wpa_supplicant",
+    "iwd",
+    "tailscaled",
+  }) do
+    if base == n then
+      return "É a rede: a conexão pode cair" .. (server and ", e você perde o acesso ao servidor." or ".")
+    end
+  end
+  if base == "docker" or base == "containerd" then
+    return "Todos os containers param" .. (act == "stop" and "." or " e só voltam os que têm reinício automático.")
+  end
+  for _, n in ipairs({
+    "dbus",
+    "dbus-broker",
+    "systemd-logind",
+    "systemd-udevd",
+    "systemd-journald",
+    "polkit",
+    "user",
+    "display-manager",
+    "gdm",
+    "gdm3",
+    "lightdm",
+    "sddm",
+    "lxdm",
+    "greetd",
+    "ly",
+    "getty",
+  }) do
+    if base == n then
+      return "É essencial para o sistema: "
+        .. (server and "o servidor pode parar de responder." or "derruba a sua sessão, com tudo que não foi salvo."),
+        not server
+    end
+  end
+end
+
+--- o mesmo para os serviços do Windows e do macOS → aviso|nil, proibido
+function M.risk_other(name)
+  local n = name:lower()
+  if vim.startswith(n, "com.apple.") then
+    return "É do próprio macOS.", true
+  end
+  local core = " rpcss dcomlaunch rpceptmapper lsm samss eventlog brokerinfrastructure systemeventsbroker power plugplay "
+    .. "gpsvc profsvc usermanager coremessagingregistrar schedule winmgmt mpssvc bfe "
+  if core:find(" " .. n .. " ", 1, true) then
+    return "É essencial para o Windows.", true
+  elseif (" dhcp dnscache wlansvc nsi netprofm nlasvc lanmanworkstation tailscale "):find(" " .. n .. " ", 1, true) then
+    return "É a rede: a conexão pode cair."
+  end
+end
+
+local function guard_other(label, name, run)
+  return function()
+    local why, blocked = M.risk_other(name)
+    if blocked then
+      return notify(("%s %s: não rodei. %s"):format(label, name, why), vim.log.levels.WARN)
+    end
+    ui.ask_yes(("%s %s?%s"):format(label, name, why and "\n" .. why or ""), run, true)
+  end
+end
+
+--- reiniciar: o ssh só com a configuração válida (com erro, ele não voltaria)
+function M.restart_command(unit, server)
+  local s = sudo(server)
+  local check = unit:match("^sshd?$") and s .. "sshd -t && " or ""
+  return check .. s .. "systemctl restart " .. unit .. " && systemctl status --no-pager -n 5 " .. unit
+end
+
+--- serviços que você parou por aqui: somem do "rodando", mas continuam nesta lista
+M.stopped_file = vim.fn.stdpath("state") .. "/servicos-parados.json"
+local function stopped_store()
+  M._stopped = M._stopped or require("custom.base.ajustes_salvos").abrir(M.stopped_file)
+  return M._stopped
+end
+
+local function stopped_of(server)
+  return stopped_store().pegar(server and server.name or "este PC")
+end
+
+--- saída do comando de M.services → { {unit, desc, state = "rodando"|"falhou"|"parado"} }
+function M.parse_services(out)
+  local list, seen = {}, {}
+  local units, shown = out:match("^(.-)@@parados\n(.*)$")
+  for line in (units or out):gmatch("[^\n]+") do
+    local unit, active, desc = line:gsub("^[^%w@_]+", ""):match("^(%S+)%.service%s+%S+%s+(%S+)%s+%S+%s+(.*)$")
+    if unit then
+      seen[unit] = true
+      list[#list + 1] = { unit = unit, desc = desc, state = active == "failed" and "falhou" or "rodando" }
+    end
+  end
+  for block in ((shown or "") .. "\n\n"):gmatch("(.-)\n\n+") do
+    local unit = block:match("Id=(%S+)%.service")
+    if unit and not seen[unit] and not block:find("LoadState=not-found", 1, true) then
+      seen[unit] = true
+      list[#list + 1] = { unit = unit, desc = block:match("Description=([^\n]*)") or "", state = "parado" }
+    end
+  end
+  local order = { falhou = 1, parado = 2, rodando = 3 }
+  table.sort(list, function(a, b)
+    if a.state ~= b.state then
+      return order[a.state] < order[b.state]
+    end
+    return a.unit < b.unit
+  end)
+  return list
+end
+
 function M.services(server)
   if not server and not O.is_linux then
     return M.local_services_other()
   end
-  Ssh.run(
-    server,
-    "systemctl list-units --type=service --state=running --no-legend --plain --no-pager",
-    function(ok, out, err)
-      if not ok then
-        if
-          err:find("not found")
-          or err:find("not been booted with systemd")
-          or err:find("Failed to connect to bus")
-        then
-          err = ("%s não usa systemd (container, WSL ou outro sistema de inicialização): não há serviços systemd para listar"):format(
-            server and server.name or "este PC"
-          )
-        end
-        return notify(err, vim.log.levels.ERROR)
+  local stopped = stopped_of(server)
+  local cmd = "systemctl list-units --type=service --state=running,failed --no-legend --plain --no-pager"
+  if next(stopped) then
+    local units = vim.tbl_map(function(u)
+      return "'" .. u .. ".service'"
+    end, vim.tbl_keys(stopped))
+    cmd = cmd
+      .. " && echo @@parados && systemctl show --no-pager -p Id,Description,LoadState "
+      .. table.concat(units, " ")
+  end
+  Ssh.run(server, cmd, function(ok, out, err)
+    if not ok then
+      if err:find("not found") or err:find("not been booted with systemd") or err:find("Failed to connect to bus") then
+        err = ("%s não usa systemd (container, WSL ou outro sistema de inicialização): não há serviços systemd para listar"):format(
+          server and server.name or "este PC"
+        )
       end
-      local list = {}
-      for line in out:gmatch("[^\n]+") do
-        local unit, desc = line:match("^(%S+)%.service%s+%S+%s+%S+%s+%S+%s+(.*)$")
-        if unit then
-          list[#list + 1] = { unit = unit, desc = desc }
-        end
-      end
-      vim.ui.select(list, {
-        prompt = "Serviços rodando" .. where(server),
-        format_item = function(s)
-          return ("%-32s %s"):format(s.unit, s.desc)
-        end,
-      }, function(s)
-        if not s then
-          return
-        end
-        local actions = {
-          {
-            "Status",
-            function()
-              output_view("systemctl status " .. s.unit, server, "systemctl status --no-pager -n 30 " .. s.unit)
-            end,
-          },
-          {
-            "Logs ao vivo",
-            function()
-              Ssh.term(server, sudo(server) .. "journalctl -u " .. s.unit .. " -f -n 200", "logs " .. s.unit)
-            end,
-          },
-          {
-            "Reiniciar",
-            function()
-              Ssh.term(
-                server,
-                sudo(server) .. "systemctl restart " .. s.unit .. " && systemctl status --no-pager -n 5 " .. s.unit,
-                "restart " .. s.unit
-              )
-            end,
-          },
-          {
-            "Parar",
-            function()
-              local why = ""
-              if s.unit:match("^sshd?$") or s.unit:match("^sshd?@") then
-                why = server and "\nÉ o SSH: você perde o acesso a este servidor."
-                  or "\nÉ o SSH: ninguém mais entra neste PC por ele."
-              elseif
-                s.unit == "NetworkManager"
-                or s.unit == "networking"
-                or s.unit == "systemd-networkd"
-                or s.unit == "tailscaled"
-              then
-                why = "\nÉ a rede: a conexão pode cair" .. (server and ", e você perde o acesso ao servidor." or ".")
-              end
-              ui.ask_yes(("Parar %s%s?%s"):format(s.unit, where(server), why), function()
-                Ssh.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
-              end, true)
-            end,
-          },
-        }
-        vim.ui.select(actions, {
-          prompt = s.unit,
-          format_item = function(a)
-            return a[1]
-          end,
-        }, function(a)
-          if a then
-            a[2]()
-          end
-        end)
-      end)
+      return notify(err, vim.log.levels.ERROR)
     end
-  )
+    local list = M.parse_services(out)
+    for _, s in ipairs(list) do
+      if s.state == "rodando" and stopped[s.unit] then -- voltou a rodar
+        stopped[s.unit] = nil
+        stopped_store().salvar()
+      end
+    end
+    vim.ui.select(list, {
+      prompt = "Serviços: com falha, parados por aqui e rodando" .. where(server),
+      format_item = function(s)
+        local mark = s.state == "falhou" and "✗ falhou  " or s.state == "parado" and "○ parado  " or ""
+        return ("%s%-32s %s"):format(mark, s.unit, s.desc)
+      end,
+    }, function(s)
+      if not s then
+        return
+      end
+      -- parar sempre pergunta; reiniciar só quando derruba mais do que o próprio serviço
+      local function guarded(act, label, run)
+        local why, blocked = M.risk(s.unit, server, act)
+        if blocked then
+          return notify(
+            ("%s %s: não rodei. %s Se precisar mesmo, faça por um terminal."):format(label, s.unit, why),
+            vim.log.levels.WARN
+          )
+        elseif not why and act == "restart" then
+          return run()
+        end
+        ui.ask_yes(("%s %s%s?%s"):format(label, s.unit, where(server), why and "\n" .. why or ""), run, true)
+      end
+      local actions = {
+        {
+          "Status",
+          function()
+            output_view("systemctl status " .. s.unit, server, "systemctl status --no-pager -n 30 " .. s.unit)
+          end,
+        },
+        {
+          "Logs ao vivo",
+          function()
+            Ssh.term(server, sudo(server) .. "journalctl -u " .. s.unit .. " -f -n 200", "logs " .. s.unit)
+          end,
+        },
+        {
+          s.state == "rodando" and "Reiniciar" or "Iniciar",
+          function()
+            guarded("restart", s.state == "rodando" and "Reiniciar" or "Iniciar", function()
+              Ssh.term(server, M.restart_command(s.unit, server), "restart " .. s.unit)
+            end)
+          end,
+        },
+        {
+          "Parar",
+          function()
+            guarded("stop", "Parar", function()
+              stopped[s.unit] = true
+              stopped_store().salvar()
+              Ssh.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
+            end)
+          end,
+        },
+      }
+      if s.state ~= "rodando" then
+        table.remove(actions) -- já está parado
+      end
+      vim.ui.select(actions, {
+        prompt = s.unit,
+        format_item = function(a)
+          return a[1]
+        end,
+      }, function(a)
+        if a then
+          a[2]()
+        end
+      end)
+    end)
+  end)
 end
 
 function M.docker(server)
@@ -461,7 +599,7 @@ function M.local_services_other()
             },
             {
               "Reiniciar (administrador)",
-              function()
+              guard_other("Reiniciar", x.name, function()
                 Ssh.term(
                   nil,
                   O.script_cmd(
@@ -470,11 +608,11 @@ function M.local_services_other()
                   ),
                   "restart " .. x.name
                 )
-              end,
+              end),
             },
             {
               "Parar (administrador)",
-              function()
+              guard_other("Parar", x.name, function()
                 Ssh.term(
                   nil,
                   O.script_cmd(
@@ -483,7 +621,7 @@ function M.local_services_other()
                   ),
                   "stop " .. x.name
                 )
-              end,
+              end),
             },
           }, x.name)
         end)
@@ -540,19 +678,19 @@ function M.local_services_other()
           },
           {
             "Reiniciar",
-            function()
+            guard_other("Reiniciar", x.label, function()
               Ssh.term(
                 nil,
                 "launchctl kickstart -k gui/$(id -u)/" .. q .. " || sudo launchctl kickstart -k system/" .. q,
                 "restart " .. x.label
               )
-            end,
+            end),
           },
           {
             "Parar",
-            function()
+            guard_other("Parar", x.label, function()
               Ssh.term(nil, "launchctl stop " .. q .. " || sudo launchctl stop " .. q, "stop " .. x.label)
-            end,
+            end),
           },
         }, x.label)
       end)

@@ -65,8 +65,10 @@ for _ in $(seq 30); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.3; 
 if [[ ${1:-} == escola ]]; then
   # o servidor também escuta SSH na 443 (a alternativa que passa na escola)
   docker exec "$NAME" /usr/sbin/sshd -p 443
-  docker network create nvim-escola >/dev/null 2>&1 || true
-  docker network connect nvim-escola "$NAME" 2>/dev/null || true
+  # faixa própria: a automática (172.18.x) é a mesma que o Docker de dentro da VPS usa
+  docker network rm nvim-escola >/dev/null 2>&1 || true
+  docker network create --subnet 10.213.7.0/24 nvim-escola >/dev/null
+  docker network connect nvim-escola "$NAME"
   docker build -q -t nvim-teste-escola tests/vps-escola >/dev/null
   NVIM_DIR=$(dirname "$(dirname "$(dirname "$(readlink -f "$(command -v nvim)")")")")
   docker rm -f nvim-teste-escola >/dev/null 2>&1 || true

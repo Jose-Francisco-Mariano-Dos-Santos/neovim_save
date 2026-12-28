@@ -112,6 +112,15 @@ function M.open(ssh_info)
       vim.log.levels.ERROR
     )
   end
+  if ssh_info and ssh_info.on and ssh_info.password == nil and not ssh_info.confirmado then
+    return require("custom.base.avisos_e_perguntas").ask_yes(
+      "Não deu para ver se o SSH deste PC aceita senha (só o administrador lê a configuração). Já escolheu “Endurecer” e quer abrir mesmo assim?",
+      function()
+        M.open(vim.tbl_extend("force", ssh_info, { confirmado = true }))
+      end,
+      true
+    )
+  end
   if Registro.items["ssh-remoto"] then
     return notify("Já há um acesso de outra rede aberto: veja em <leader>kz", vim.log.levels.WARN)
   end
@@ -194,41 +203,51 @@ function M.pinggy()
           return notify("Não consegui abrir a ponte TLS: " .. tostring(bridge), vim.log.levels.ERROR)
         end
         local proc
-        proc = Pinggy.tunnel(bport, "tls", function(url, err)
-          if not url then
-            pcall(function()
-              proc:kill(15)
-            end)
-            pcall(function()
-              bridge:kill(15)
-            end)
-            return notify("Não consegui abrir o link 443: " .. tostring(err), vim.log.levels.ERROR)
-          end
-          local cmd = Pinggy.ssh_command(user(), (url:gsub("^tls://", "")))
-          Registro.register({
-            id = "ssh-remoto",
-            label = "SSH deste PC (outra rede · 443)",
-            audience = "internet",
-            risk = "alto",
-            url = cmd,
-            ttl = Pinggy.MAX,
-            close = function()
+        proc = Pinggy.tunnel(
+          bport,
+          "tls",
+          function(url, err)
+            if not url then
               pcall(function()
                 proc:kill(15)
               end)
               pcall(function()
                 bridge:kill(15)
               end)
-            end,
-          })
-          vim.fn.setreg("+", cmd)
-          notify(
-            "Link 443 aberto por 1 h. No OUTRO computador rode (copiado):\n\n"
-              .. cmd
-              .. "\n\n(precisa da chave autorizada e do openssl; no Windows use o Git Bash."
-              .. " Fechar antes: <leader>kz)"
-          )
-        end)
+              return notify("Não consegui abrir o link 443: " .. tostring(err), vim.log.levels.ERROR)
+            end
+            local cmd = Pinggy.ssh_command(user(), (url:gsub("^tls://", "")))
+            Registro.register({
+              id = "ssh-remoto",
+              label = "SSH deste PC (outra rede · 443)",
+              audience = "internet",
+              risk = "alto",
+              url = cmd,
+              ttl = Pinggy.MAX,
+              close = function()
+                pcall(function()
+                  proc:kill(15)
+                end)
+                pcall(function()
+                  bridge:kill(15)
+                end)
+              end,
+            })
+            vim.fn.setreg("+", cmd)
+            notify(
+              "Link 443 aberto por 1 h. No OUTRO computador rode (copiado):\n\n"
+                .. cmd
+                .. "\n\n(precisa da chave autorizada e do openssl; no Windows use o Git Bash."
+                .. " Fechar antes: <leader>kz)"
+            )
+          end,
+          nil,
+          function(code)
+            if Registro.items["ssh-remoto"] then
+              Registro.close("ssh-remoto", ("o link caiu, código %s; abra de novo em <leader>kh"):format(code))
+            end
+          end
+        )
       end,
       sshd, -- a porta de verdade do sshd (nem sempre é a 22)
       function(code)
@@ -314,6 +333,9 @@ function M.onion()
       })
     end, {
       ssh_port = port,
+      on_bridges = function(kind)
+        notify(("Esta rede parece bloquear o Tor: tentando com as pontes %s..."):format(kind))
+      end,
       on_progress = function(pct)
         if pct < 100 then
           notify(("Tor conectando: %d%%..."):format(pct))

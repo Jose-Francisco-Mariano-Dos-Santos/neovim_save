@@ -103,7 +103,8 @@ remoto é o do último `fetch`/`pull` (a tela não acessa a rede).
 
 **Buscar e substituir no projeto (`<leader>sr`):** você digita o texto e o
 substituto; a busca (ripgrep) junta os lugares numa lista e cada troca é
-**confirmada uma a uma** (`y` troca, `n` pula, `a` troca todas, `q` para).
+**confirmada uma a uma** (`y` troca, `n` pula, `a` troca todas, `q` para). No texto novo, `&` e `~` são
+texto comum; `\1`, `\2` são os grupos da busca.
 
 **Busca dentro do arquivo:** `/texto` e `Enter`; `n`/`N` vão para o próximo/anterior
 e `*` busca a palavra sob o cursor. Uma etiqueta `3/10` aparece **em cima do

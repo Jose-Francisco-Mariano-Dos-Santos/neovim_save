@@ -15,7 +15,6 @@ local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 local Receber = require("custom.servidores.este_pc.receber_chave")
 local Registro = require("custom.servidores.seguranca.acessos_abertos")
-local Varredura = require("custom.servidores.seguranca.procurar_portas_abertas")
 local notify = require("custom.base.avisos_e_perguntas").notifier("SSH deste PC")
 
 ---------------------------------------------------------------
@@ -95,9 +94,19 @@ end
 --- <leader>kh: ligar/desligar o acesso SSH a este PC
 function M.local_ssh()
   local Exec = require("custom.servidores.executar_com_previa")
-  Varredura.scan(function(r)
-    if r.ssh and r.ssh.on then
-      local extra = r.ssh.password and " — ACEITA SENHA (risco alto)" or " — só com chave"
+  -- só o SSH: a varredura inteira esperaria o Docker, que pode não responder
+  Sistema.ssh_server_status(function(ssh)
+    local r = { ssh = ssh }
+    if ssh.err then
+      notify(ssh.err .. ". Se o SSH já estiver ligado, esta tela não sabe.", vim.log.levels.WARN)
+    end
+    if r.ssh.on then
+      local extra = r.ssh.password and " — ACEITA SENHA (risco alto)"
+        or r.ssh.password == false and " — só com chave"
+        or " — não deu para ver se aceita senha"
+      if r.ssh.port and r.ssh.port ~= 22 then
+        extra = (" na porta %d"):format(r.ssh.port) .. extra
+      end
       return vim.ui.select({
         "Desligar SSH deste PC",
         "Endurecer (só chave, sem root)",

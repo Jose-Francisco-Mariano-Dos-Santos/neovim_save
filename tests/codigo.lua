@@ -16,6 +16,136 @@ ok(
 )
 ok(CPP.param_shape({ "int a" }) ~= CPP.param_shape({ "double a" }), "sobrecarga int × double é diferente")
 
+section("C++: implementar no .cpp (<leader>ci)")
+do
+  -- o tree-sitter de C++ não vem no Neovim: usa o da config, se já estiver instalado
+  local rtp = vim.o.runtimepath
+  vim.opt.runtimepath:append(vim.fn.stdpath("data") .. "/site")
+  local have = pcall(function()
+    assert(vim.treesitter.language.add("cpp"))
+  end)
+  if not have then
+    io.stdout:write("  (pulado: sem o parser de C++)\n")
+  end
+  local dir = tmp .. "/gerar funcao"
+  vim.fn.mkdir(dir, "p")
+  --- <leader>ci na linha do header que contém cada texto → linhas do .cpp e avisos
+  local function generate(name, header, source, targets)
+    vim.fn.writefile(vim.split(header, "\n"), dir .. "/" .. name .. ".hpp")
+    vim.fn.delete(dir .. "/" .. name .. ".cpp")
+    if source then
+      vim.fn.writefile(vim.split(source, "\n"), dir .. "/" .. name .. ".cpp")
+    end
+    local said = {}
+    for _, target in ipairs(targets) do
+      vim.cmd.edit(vim.fn.fnameescape(dir .. "/" .. name .. ".hpp"))
+      vim.bo.filetype = "cpp"
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      assert(vim.fn.search("\\V" .. target, "cW") > 0, target)
+      local r = H.user({}, CPP.implement)
+      said[#said + 1] = r.all()
+      vim.cmd("stopinsert")
+      if vim.api.nvim_buf_get_name(0):find("%.cpp$") then
+        vim.cmd("silent write")
+      end
+    end
+    local out = vim.fn.filereadable(dir .. "/" .. name .. ".cpp") == 1 and vim.fn.readfile(dir .. "/" .. name .. ".cpp") or {}
+    vim.cmd("silent! %bwipeout!")
+    return table.concat(out, "\n"), table.concat(said, "\n")
+  end
+  local function count(text, piece)
+    return select(2, text:gsub(vim.pesc(piece), ""))
+  end
+  local function compiles(name)
+    if vim.fn.executable("g++") == 0 then
+      return true
+    end
+    local r = vim.system({ "g++", "-std=c++20", "-fsyntax-only", name .. ".cpp" }, { cwd = dir, text = true }):wait()
+    return r.code == 0, r.stderr
+  end
+  if have then
+    local header = [[
+#pragma once
+#include <functional>
+#include <map>
+#include <ostream>
+#include <vector>
+namespace banco {
+constexpr int padrao_x = 3;
+struct Registro { int id; };
+class Conta {
+public:
+  struct Item { int v; };
+  using Lista = std::vector<Item>;
+  Conta(int a, int b = 2);
+  virtual ~Conta();
+  explicit operator bool() const;
+  operator const char*() const;
+  friend std::ostream& operator<<(std::ostream& o, const Conta& c);
+  friend int conta_itens(const Conta& c, Item* it);
+  void ajustar(int x = padrao_x);
+  void zerar(int default_x = 0);
+  Item* achar(int id);
+  Lista todos(std::map<int, int> m = {}) const noexcept;
+  Registro ultimo();
+  Conta& operator=(const Conta& o);
+  int (*pegar(int a))(double);
+  int (&tabela())[3];
+  void aviso(const char* fmt, ...);
+  void cb(std::function<void(int)> f = [](int) {});
+  auto fim() -> Item;
+  int soma(int a) const;
+  int soma(int a);
+  virtual void pura() = 0;
+  int (*ponteiro)(double);
+};
+Registro novo(int id);
+}]]
+    local targets = {
+      "Conta(int a", "~Conta", "operator bool", "operator const", "void ajustar", "void zerar",
+      "Item* achar", "Lista todos", "Registro ultimo", "operator=", "pegar", "tabela", "aviso", "void cb", "fim()",
+      "soma(int a) const", "soma(int a);", "Registro novo",
+      "operator<<", "friend int", -- por último: friend abre o namespace, e o resto passaria a ir para dentro dele
+    }
+    -- .cpp novo: tudo qualificado; sem o corpo, só o -fsyntax-only (faltam os return)
+    H.caso("gera e compila", function()
+      local out, said = generate("nova", header, nil, targets)
+      local good, err = compiles("nova")
+      ok(good, "tudo o que gera compila (.cpp novo)", (err or "") .. out .. said)
+      ok(out:find("banco::Conta::Item* banco::Conta::achar(int id)", 1, true) or out:find("banco::Conta::Item *banco::Conta::achar(int id)", 1, true), "tipo de dentro da classe sai qualificado", out)
+      ok(out:find("int (*banco::Conta::pegar(int a))(double) {", 1, true), "função que devolve ponteiro para função", out)
+      ok(count(out, "soma(int a)") == 2, "soma() e soma() const são duas", out)
+      -- de novo em cada uma: nada duplica
+      local again = generate("nova", header, out, targets)
+      ok(again == out, "repetir em todas não duplica nenhuma", again)
+    end)
+    H.caso("namespace já aberto no .cpp", function()
+      local source = '#include "bloco.hpp"\n\nnamespace banco {\n\nint Conta::soma(int a) const {\n  return a;\n}\n\n}  // namespace banco'
+      local out, said = generate("bloco", header, source, targets)
+      ok(count(out, "soma(int a) const") == 1 and said:find("já existe"), "acha a que está em namespace x { }", out)
+      ok(not out:find("banco::", 1, true) and count(out, "namespace banco {") == 1, "escreve dentro do bloco, sem repetir o namespace", out)
+      ok(vim.endswith(out, "}\n}  // namespace banco") or vim.endswith(out, "}\n\n}  // namespace banco"), "o fim do namespace continua no fim", out)
+      local good, err = compiles("bloco")
+      ok(good, "tudo o que gera compila (dentro do namespace)", (err or "") .. out)
+    end)
+    H.caso("using namespace", function()
+      local source = '#include "uso.hpp"\nusing namespace banco;\nvoid Conta::ajustar(int valor) {\n}'
+      local out = generate("uso", header, source, { "void ajustar" })
+      ok(out == source, "acha a que depende de using namespace", out)
+    end)
+    H.caso("sem namespace", function()
+      local out = generate("solta", "class Conta {\npublic:\n  struct Item {};\n  Item um();\n  friend void ver(Item i);\n};\nint livre(int a = 1);", nil, { "Item um", "friend void", "int livre" })
+      ok(out:find("Conta::Item Conta::um() {", 1, true) and out:find("\nvoid ver(Conta::Item i) {", 1, true) and out:find("\nint livre(int a) {", 1, true), "classe, friend e função livre sem namespace", out)
+      ok(compiles("solta"), "compila")
+    end)
+    H.caso("recusa", function()
+      local out, said = generate("recusa", header, nil, { "virtual void pura", "int (*ponteiro)" })
+      ok(out == "" and said:find("pura/default/delete") and said:find("não é uma declaração de função"), "virtual pura e variável ponteiro: explica e não cria nada", said)
+    end)
+  end
+  vim.o.runtimepath = rtp
+end
+
 section("Cenários: executar arquivo (<leader>rf / <leader>rr)")
 do
   local user = H.user
@@ -77,7 +207,18 @@ do
       local res = vim.system({ "sh", "-c", ran.cmd }, { cwd = ran.cwd, text = true }):wait()
       ok(res.code == 0, "o programa compilado roda de verdade (gcc)", res.stderr)
     end
-    ok(R.last and R.last.redo == R.run_file, "<leader>rl recompila (redo)")
+    -- <leader>rl: recompila o último executado, mesmo com outro arquivo aberto
+    vim.fn.writefile({ "int main(){return 3;}" }, dir .. "/outro.c")
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/outro.c"))
+    vim.bo.filetype = "c"
+    ran = nil
+    R.rerun()
+    wait(function()
+      return ran ~= nil
+    end, 30000)
+    ok(ran and ran.cwd:find("com espaço", 1, true) and ran.cmd:find("m['\"]?$"), "<leader>rl recompila o último executado, não o arquivo aberto agora", ran and ran.cmd)
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/com espaço/m.c"))
+    vim.bo.filetype = "c"
     -- erro de compilação: quickfix com arquivo e linha, terminal não abre
     vim.fn.writefile({ "int main(){", "  return x;", "}" }, dir .. "/com espaço/m.c")
     vim.cmd("silent! edit!")
@@ -964,4 +1105,504 @@ do
     "e a conexão fica na lista do <leader>Dd (só nesta sessão)"
   )
   B.session = saved_session
+end
+
+section("Ajustes por projeto: erro no arquivo, disco desmontado e dois Neovims")
+H.caso("ajustes", function()
+  -- o projetos.json e o cmake.json numa pasta temporária, com os módulos recarregados
+  local state = H.tmp .. "/estado"
+  vim.fn.mkdir(state, "p")
+  local function open(name)
+    package.loaded[name] = nil
+    return H.with(vim.fn, {
+      stdpath = function()
+        return state
+      end,
+    }, function()
+      return require(name)
+    end)
+  end
+  local function disk(file)
+    return table.concat(vim.fn.readfile(state .. "/" .. file), "\n")
+  end
+  local before_r, before_c = package.loaded["custom.codigo.executar_projeto"], package.loaded["custom.codigo.cmake"]
+  local fine, err = pcall(function()
+    local proj = H.tmp .. "/proj-ajustes"
+    vim.fn.mkdir(proj, "p")
+    vim.fn.writefile({ "" }, proj .. "/CMakeLists.txt")
+    local fora = "/media/pendrive-desligado/robo"
+    -- disco desmontado: as escolhas do projeto de lá não somem
+    vim.fn.writefile({ vim.json.encode({ [fora] = { args = "--rapido" } }) }, state .. "/projetos.json")
+    vim.fn.writefile({ vim.json.encode({ [fora] = { build_type = "Release" } }) }, state .. "/cmake.json")
+    local R = open("custom.codigo.executar_projeto")
+    R.settings(proj).args = "-v"
+    R.save_settings()
+    ok(disk("projetos.json"):find("--rapido", 1, true) and disk("projetos.json"):find('"-v"', 1, true), "projetos.json: projeto num disco desmontado continua salvo", disk("projetos.json"))
+    -- outro Neovim, aberto ao mesmo tempo, mexe em outro projeto
+    local outro = H.tmp .. "/proj-outro"
+    vim.fn.mkdir(outro, "p")
+    local R2 = open("custom.codigo.executar_projeto")
+    R2.settings(outro).args = "--do-outro"
+    R2.save_settings()
+    R.settings(proj).args = "-vv"
+    R.save_settings()
+    ok(disk("projetos.json"):find("--do-outro", 1, true) and disk("projetos.json"):find("-vv", 1, true), "dois Neovims: um não apaga o que o outro salvou", disk("projetos.json"))
+    -- arquivo com erro de digitação
+    local bad = '{ "/a": { "args": "importante" }, }'
+    vim.fn.writefile({ bad }, state .. "/projetos.json")
+    local r = H.user({}, function(rr)
+      local R3 = open("custom.codigo.executar_projeto")
+      R3.settings(proj).args = "novo"
+      R3.save_settings()
+      ok(R3.settings(proj).args == "novo", "arquivo com erro: o projeto continua rodando com a escolha desta sessão")
+      wait(function()
+        return #rr.msgs > 0
+      end, 1000)
+    end)
+    ok(disk("projetos.json") == bad and r.said("tem um erro"), "projetos.json com erro: avisa e não apaga", disk("projetos.json"))
+    -- cmake.json: o mesmo cuidado
+    local C = open("custom.codigo.cmake")
+    vim.cmd.edit(vim.fn.fnameescape(proj .. "/CMakeLists.txt"))
+    H.with(C, { ensure = function() end }, function()
+      H.user({ "MinSizeRel" }, function()
+        C.select_build_type()
+      end)
+    end)
+    ok(disk("cmake.json"):find("pendrive", 1, true), "cmake.json: projeto num disco desmontado continua salvo", disk("cmake.json"))
+    ok(disk("cmake.json"):find("MinSizeRel", 1, true), "cmake.json: e a escolha nova é gravada", disk("cmake.json"))
+  end)
+  package.loaded["custom.codigo.executar_projeto"], package.loaded["custom.codigo.cmake"] = before_r, before_c
+  if not fine then
+    error(err, 0)
+  end
+end)
+
+section("Comandos que apagam coisas: repetir, kubectl e banco de outro lugar")
+H.caso("destrutivos", function()
+  local R = require("custom.codigo.executar_projeto")
+  local ran = {}
+  local saved = Snacks.terminal
+  Snacks.terminal = {
+    open = function(cmd)
+      ran[#ran + 1] = cmd
+    end,
+  }
+  local fine, err = pcall(function()
+    -- <leader>r l
+    for _, cmd in ipairs({ "kubectl delete -f 'a.yaml'", "docker compose down", "docker compose -f x.yml down -v" }) do
+      R.last = { cmd = cmd, cwd = H.tmp }
+      ran = {}
+      local r = H.user({ "Não" }, R.rerun)
+      ok(#ran == 0 and #r.prompts == 1, "repetir “" .. cmd .. "”: pergunta antes", vim.inspect(ran))
+    end
+    H.user({ "Sim" }, R.rerun)
+    ok(#ran == 1, "respondeu Sim: repete")
+    R.last, ran = { cmd = "npm run dev -- --model", cwd = H.tmp }, {}
+    local r = H.user({}, R.rerun)
+    ok(#ran == 1 and #r.prompts == 0, "comando comum: repete sem perguntar")
+
+    if O.is_win then
+      return
+    end
+    -- <leader>kka / <leader>kkd: o arquivo é o de quando o atalho foi apertado
+    local bin = H.fake_bin({ kubectl = 'case "$*" in *current-context*) sleep 0.3; echo producao ;; esac' })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    local keys = {}
+    for _, k in ipairs(dofile(H.root .. "/lua/plugins/kubernetes.lua")[1].keys) do
+      keys[k[1]] = k[2]
+    end
+    local a, b = H.tmp .. "/um.yaml", H.tmp .. "/outro.yaml"
+    vim.fn.writefile({ "a" }, a)
+    vim.fn.writefile({ "b" }, b)
+    for key, action in pairs({ ["<leader>kka"] = "apply", ["<leader>kkd"] = "delete" }) do
+      vim.cmd.edit(vim.fn.fnameescape(a))
+      ran = {}
+      r = H.user({ 1 }, function(rr)
+        keys[key]()
+        vim.cmd.edit(vim.fn.fnameescape(b)) -- trocou de arquivo enquanto o kubectl responde
+        wait(function()
+          return #rr.prompts > 0
+        end, 3000)
+      end)
+      local cmd = tostring(ran[1])
+      ok(cmd:find(action .. " -f", 1, true) and cmd:find("um.yaml", 1, true), key .. ": usa o arquivo confirmado, não o aberto depois", cmd)
+      ok((r.prompts[1] or ""):find("producao") and cmd:find("producao", 1, true), key .. ": mostra o contexto e aplica nele", r.prompts[1])
+      ran = {}
+      H.user({ 2 }, function(rr)
+        keys[key]()
+        wait(function()
+          return #rr.prompts > 0
+        end, 1500)
+      end)
+      ok(#ran == 0, key .. ": respondeu Não, nada roda", vim.inspect(ran))
+    end
+    vim.env.PATH = path
+  end)
+  Snacks.terminal = saved
+  if not fine then
+    error(err, 0)
+  end
+
+  -- <leader>Dr
+  local B = require("custom.codigo.banco_de_dados")
+  local where = {}
+  H.with(B, {
+    root = function()
+      return "/p"
+    end,
+    run_text = function(c)
+      where[#where + 1] = c.name
+    end,
+  }, function()
+    local function run_on(url, from, answers)
+      local c = B.parse_url(url, "conn")
+      c.from = from or c.from
+      where, B.last["/p"] = {}, "conn"
+      local r
+      H.with(B, {
+        collect = function()
+          return { c }
+        end,
+      }, function()
+        r = H.user(answers or {}, function()
+          B.run()
+        end)
+      end)
+      return #where, r.prompts[1]
+    end
+    local n, asked = run_on("postgres://u:p@banco.exemplo.com/loja", nil, { "Não" })
+    ok(n == 0 and (asked or ""):find("banco.exemplo.com", 1, true), "<leader>Dr num servidor: pergunta dizendo qual", asked)
+    ok(run_on("postgres://u:p@banco.exemplo.com/loja", nil, { "Sim" }) == 1, "respondeu Sim: roda")
+    n, asked = run_on("postgres://u:p@127.0.0.1:15432/loja", "stack", { "Não" })
+    ok(n == 0 and asked, "banco do servidor pelo túnel da stack (127.0.0.1): também pergunta")
+    for _, url in ipairs({ "postgres://u:p@127.0.0.1/app", "mysql://u:p@localhost/app", "dados/app.db", "postgres://u:p@db/app" }) do
+      n, asked = run_on(url)
+      ok(n == 1 and not asked, "banco deste PC roda direto: " .. url, asked)
+    end
+    local T = require("custom.servidores.tuneis_ssh")
+    T.active.teste = { tunnel = { ["local"] = 15433 } }
+    n = run_on("postgres://u:p@127.0.0.1:15433/loja", nil, { "Não" })
+    T.active.teste = nil
+    ok(n == 0, "banco por um túnel do <leader>kt: pergunta")
+  end)
+  vim.cmd("silent! %bwipeout!")
+end)
+
+section("<leader>sr: & e ~ no texto novo são texto")
+H.caso("substituir no projeto", function()
+  local dir = H.tmp .. "/trocar"
+  vim.fn.mkdir(dir, "p")
+  local cwd = vim.fn.getcwd()
+  vim.cmd.cd(vim.fn.fnameescape(dir))
+  local function replace(text, search, new)
+    vim.fn.writefile({ text }, dir .. "/x.txt")
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/x.txt"))
+    local spec, answers, saved = dofile(H.root .. "/lua/plugins/editor.lua"), { search, new }, Snacks.input
+    Snacks.input = function(_, cb)
+      cb(table.remove(answers, 1))
+    end
+    for _, k in ipairs(spec[1].keys) do
+      if k[1] == "<leader>sr" then
+        vim.api.nvim_feedkeys("a", "t", false) -- "todas" na confirmação do :s///c
+        local fine, err = pcall(k[2])
+        if not fine then
+          print(err)
+        end
+      end
+    end
+    Snacks.input = saved
+    vim.cmd("silent! %bwipeout!")
+    return vim.fn.readfile(dir .. "/x.txt")[1]
+  end
+  local got = replace("setor X", "X", "R&D")
+  ok(got == "setor R&D", "R&D continua R&D", got)
+  got = replace("pasta X", "X", "~/a/b")
+  ok(got == "pasta ~/a/b", "~/a/b continua ~/a/b", got)
+  got = replace("foo(1)", "foo(\\(\\d\\))", "bar[\\1]")
+  ok(got == "bar[1]", "grupos \\1 continuam funcionando", got)
+  got = replace("um X", "X", "a \\& b")
+  ok(got == "um a & b", "quem já escrevia \\& tem o mesmo resultado", got)
+  vim.cmd.cd(vim.fn.fnameescape(cwd))
+end)
+
+section("Etapa 2: executor, Docker e Claude")
+do
+  local R = require("custom.codigo.executar_projeto")
+  local dir = H.tmp .. "/etapa2"
+  vim.fn.mkdir(dir .. "/app/.git", "p")
+  vim.fn.mkdir(dir .. "/fora", "p")
+  local function open_term(text) -- janela de terminal com o foco nela
+    vim.cmd("botright 5split")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.bo[buf].buftype = "nofile"
+    return buf, text
+  end
+
+  H.caso("terminais", function()
+    local saved = Snacks.terminal
+    local opened = {}
+    Snacks.terminal = {
+      open = function(cmd)
+        local buf = vim.api.nvim_create_buf(false, true)
+        opened[#opened + 1] = { cmd = cmd, buf = buf }
+        return { buf = buf, close = function() end, valid = function() return true end }
+      end,
+    }
+    local alive = function(i)
+      return opened[i] ~= nil and vim.api.nvim_buf_is_valid(opened[i].buf)
+    end
+    local fine, err = pcall(function()
+      vim.fn.writefile({ "a" }, dir .. "/app/a.txt")
+      vim.fn.writefile({ "b" }, dir .. "/fora/b.txt")
+      vim.cmd.edit(vim.fn.fnameescape(dir .. "/fora/b.txt"))
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { "rascunho" })
+      vim.cmd("hide edit " .. vim.fn.fnameescape(dir .. "/app/a.txt"))
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { "novo" })
+      R.exec("npm run dev", dir .. "/app")
+      ok(vim.fn.readfile(dir .. "/app/a.txt")[1] == "novo", "executar salva os arquivos do projeto")
+      ok(vim.fn.readfile(dir .. "/fora/b.txt")[1] == "b", "executar não salva o que é de outra pasta")
+      vim.fn.writefile({ "services:", "  db:", "    image: postgres" }, dir .. "/app/compose.yaml")
+      local D = require("custom.codigo.docker")
+      local bin = H.fake_bin({ docker = "exit 0" })
+      local path = vim.env.PATH
+      vim.env.PATH = bin .. ":" .. path
+      open_term()
+      vim.cmd.lcd(vim.fn.fnameescape(H.tmp))
+      local r = H.user({ "Logs ao vivo" }, D.compose)
+      vim.env.PATH = path
+      ok(#opened == 2 and opened[2].cmd:find("logs -f", 1, true), "Compose com o foco no terminal acha o projeto do código", r.all())
+      ok(alive(1), "Docker abre em terminal próprio: o npm run dev continua")
+      R.exec("docker compose ps", dir .. "/app", { own = "docker" })
+      ok(alive(2) and alive(3), "os logs que ainda correm não são fechados pelo próximo comando do Docker")
+      R.exec("npm start", dir .. "/app")
+      ok(not alive(1) and alive(4), "app novo continua fechando o anterior (a porta fica livre)")
+    end)
+    Snacks.terminal = saved
+    R.close_term()
+    vim.cmd("silent! only!")
+    vim.cmd("silent! %bwipeout!")
+    if not fine then
+      error(err, 0)
+    end
+  end)
+
+  H.caso("prune", function()
+    local D = require("custom.codigo.docker")
+    local bin = H.fake_bin({ docker = "echo 'Images: 1GB'" })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    for choice, words in pairs({ ["volumes órfãos"] = "VOLUMES", ["TUDO"] = "TODAS as imagens" }) do
+      local r = H.user({ choice, "Não" }, function(rr)
+        D.prune()
+        wait(function()
+          return #rr.prompts > 1
+        end, 3000)
+      end)
+      ok((r.prompts[2] or ""):find(words, 1, true), "<leader>kdx: a pergunta diz o que “" .. choice .. "” apaga", r.prompts[2])
+    end
+    vim.env.PATH = path
+  end)
+
+  H.caso("maven", function()
+    local mv = dir .. "/mv"
+    vim.fn.mkdir(mv .. "/src/main/java/ex", "p")
+    vim.fn.writefile({ "<project/>" }, mv .. "/pom.xml")
+    vim.fn.writefile({ "package ex;", "class Nova { public static void main(String[] a) {} }" }, mv .. "/src/main/java/ex/Nova.java")
+    local s = R.settings(mv)
+    s.main = "ex.Velha"
+    H.with(R, { save_settings = function() end }, function()
+      R.choose_main(mv, function() end)
+    end)
+    ok(s.main == "ex.Nova", "Maven: classe principal que não existe mais é trocada", s.main)
+  end)
+
+  H.caso("claude", function()
+    local C = require("custom.codigo.pedidos_ao_claude")
+    local sent = {}
+    local function ask(answers)
+      sent = {}
+      return H.user(answers, function()
+        H.with(C, {
+          send = function(t)
+            sent[#sent + 1] = t
+          end,
+        }, function()
+          C.ask("explain")
+        end)
+      end)
+    end
+    vim.fn.mkdir(dir .. "/Área de trabalho", "p")
+    local f = dir .. "/Área de trabalho/x.lua"
+    vim.fn.writefile({ "a" }, f)
+    vim.cmd.edit(vim.fn.fnameescape(f))
+    ask({})
+    ok((sent[1] or ""):find('@"' .. f .. '"', 1, true), "Claude: caminho com espaço vai entre aspas", sent[1])
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "mudou" })
+    local r = ask({ H.ESC })
+    ok(#sent == 0 and #r.prompts == 1 and vim.fn.readfile(f)[1] == "a", "Claude: mudança não salva pergunta antes, e Esc não envia nem salva", sent[1])
+    ask({ "Salvar" })
+    ok(#sent == 1 and vim.fn.readfile(f)[1] == "mudou", "Claude: “Salvar e enviar” grava e manda")
+    -- Claude que não conecta: não cola o texto no shell
+    local pasted = 0
+    local timer_cb
+    local mods = { claudecode = package.loaded.claudecode, term = package.loaded["claudecode.terminal"] }
+    package.loaded.claudecode = { is_claude_connected = function() return false end }
+    package.loaded["claudecode.terminal"] = {
+      get_active_terminal_bufnr = function() end,
+      send_to_terminal = function()
+        pasted = pasted + 1
+      end,
+    }
+    pcall(vim.api.nvim_create_user_command, "ClaudeCode", function() end, {})
+    r = H.user({}, function(rr)
+      H.with(vim.uv, {
+        new_timer = function()
+          local closed = false
+          return {
+            start = function(_, _, _, cb) timer_cb = cb end,
+            stop = function() end,
+            close = function() closed = true end,
+            is_closing = function() return closed end,
+          }
+        end,
+      }, function()
+        C.send("oi")
+      end)
+      for _ = 1, 41 do
+        timer_cb()
+      end
+      wait(function()
+        return pasted > 0 or rr.said("NÃO foi enviado")
+      end, 3000)
+    end)
+    package.loaded.claudecode, package.loaded["claudecode.terminal"] = mods.claudecode, mods.term
+    pcall(vim.api.nvim_del_user_command, "ClaudeCode")
+    ok(pasted == 0 and r.said("NÃO foi enviado"), "Claude: sem conexão em 20 s, avisa e não envia", r.all())
+    vim.cmd("silent! %bwipeout!")
+  end)
+end
+
+section("Etapa 2: banco de dados")
+do
+  local B = require("custom.codigo.banco_de_dados")
+  local function url(u)
+    local c = B.parse_url(u)
+    return c and B.url(c) or "nil"
+  end
+  H.caso("modo seguro", function()
+    local got = url("mongodb+srv://u:p@c0.abc.mongodb.net/loja?retryWrites=true")
+    ok(got == "mongodb+srv://u:p@c0.abc.mongodb.net/loja?retryWrites=true", "Atlas: mongodb+srv sem porta e com os parâmetros", got)
+    got = B.client(B.parse_url("mongodb+srv://u:p@c0.abc.mongodb.net/loja"))[2]
+    ok(got:find("^mongodb%+srv://"), "Atlas no mongosh também", got)
+    got = url("rediss://default:pw@x.upstash.io:6379")
+    ok(got == "rediss://default:pw@x.upstash.io:6379/0", "rediss continua com TLS", got)
+    ok(vim.tbl_contains(B.client(B.parse_url("rediss://default:pw@x.upstash.io:6379")), "--tls"), "redis-cli com --tls")
+    got = url("sqlserver://sa:pw@db.exemplo.com:1433/app?encrypt=true")
+    ok(got:find("encrypt=true", 1, true), "SQL Server: encrypt=true é mantido", got)
+    local cmd = B.client(B.parse_url("sqlserver://sa:pw@db.exemplo.com:1433/app?encrypt=true"))
+    ok(not vim.tbl_contains(cmd, "-C") and vim.tbl_contains(cmd, "-N"), "sqlcmd: confere o certificado", vim.inspect(cmd))
+    local c = B.parse_url("jdbc:sqlserver://h.exemplo.com:1433;databaseName=app;encrypt=true;user=sa;password=pw")
+    ok(c.host == "h.exemplo.com" and c.port == 1433 and c.db == "app" and c.user == "sa", "SQL Server do JDBC (com ;)", vim.inspect(c))
+    local _, env = B.client(B.parse_url("postgres://u:p@h.exemplo.com/app?sslmode=require"))
+    ok(env.PGSSLMODE == "require", "psql: sslmode mantido", vim.inspect(env))
+  end)
+  H.caso("drivers", function()
+    ok((B.parse_url("postgresql+asyncpg://u:p@h/app") or {}).kind == "postgres", "postgresql+asyncpg é Postgres")
+    ok((B.parse_url("mysql+pymysql://u:p@h/app") or {}).kind == "mysql", "mysql+pymysql é MySQL")
+    local root = H.tmp .. "/prisma-proj"
+    vim.fn.mkdir(root .. "/prisma", "p")
+    vim.fn.writefile({ "" }, root .. "/prisma/schema.prisma")
+    vim.fn.writefile({ "" }, root .. "/prisma/dev.db")
+    vim.fn.writefile({ 'DATABASE_URL="file:./dev.db"' }, root .. "/.env")
+    local list = vim.tbl_filter(function(c)
+      return c.from ~= "sessão"
+    end, B.collect(root))
+    ok(#list == 1 and list[1].path == root .. "/prisma/dev.db", "Prisma: file:./dev.db é o prisma/dev.db, uma vez só", vim.inspect(list))
+    local c = B.from_env({ SPRING_DATASOURCE_URL = "jdbc:mysql://h:3306/app", SPRING_DATASOURCE_USERNAME = "u", SPRING_DATASOURCE_PASSWORD = "p" })[1]
+    ok(c.user == "u" and c.pass == "p", "Spring com MySQL: usuário e senha", vim.inspect(c))
+  end)
+  H.caso("compose", function()
+    local root = H.tmp .. "/compose4"
+    vim.fn.mkdir(root, "p")
+    vim.fn.writefile({ "POSTGRES_USER=app", "POSTGRES_PASSWORD=doarquivo" }, root .. "/db.env")
+    local text = table.concat({
+      "services:",
+      "# comentário na margem",
+      "    db:",
+      "        image: postgres:17",
+      "        env_file:",
+      "            - db.env",
+      "        ports:",
+      '            - "${DB_PORT:-5433}:5432"',
+      "    mongo:",
+      "        image: mongo:8",
+      "    painel:",
+      "        image: mongo-express:1",
+    }, "\n")
+    local by = {}
+    for _, c in ipairs(B.from_compose(text, {}, root)) do
+      by[c.service] = c
+    end
+    ok(by.db and by.db.port == 5433 and by.db.port_host, "compose com 4 espaços e ${VAR:-5433}", vim.inspect(by.db))
+    ok(by.db and by.db.user == "app" and by.db.pass == "doarquivo", "compose: senha do env_file")
+    ok(by.mongo and not by.painel, "mongo-express não é banco")
+    H.with(B, {
+      container = function()
+        return "abc"
+      end,
+    }, function()
+      local cmd = B.client(by.mongo or { kind = "mongodb", service = "mongo", db = "admin", root = root })
+      ok(not vim.tbl_contains(cmd, "-u") and cmd[#cmd] == "admin", "Mongo sem senha: mongosh sem -u", vim.inspect(cmd))
+    end)
+  end)
+end
+
+section("Etapa 2: CMake")
+do
+  local C = require("custom.codigo.cmake")
+  ok(
+    vim.deep_equal(C.split_args([[C:\dados\x.txt "C:\Meus Docs\a.txt" d'agua \"oi\"]], true), { [[C:\dados\x.txt]], [[C:\Meus Docs\a.txt]], "d'agua", '"oi"' }),
+    "argumentos no Windows mantêm a barra dos caminhos",
+    vim.inspect(C.split_args([[C:\dados\x.txt "C:\Meus Docs\a.txt" d'agua \"oi\"]], true))
+  )
+  H.caso("lentidão e kit", function()
+    local root = H.tmp .. "/cmk"
+    vim.fn.mkdir(root, "p")
+    vim.fn.writefile({ "project(x)" }, root .. "/CMakeLists.txt")
+    vim.fn.writefile({ '{"version":3,"configurePresets":[{"name":"meu"}]}' }, root .. "/CMakePresets.json")
+    local bin = H.fake_bin({ cmake = "sleep 1; echo; echo '  \"meu\" - Meu'", ["g++-99"] = "sleep 1; echo versao 99" })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":/bin"
+    local got
+    local t0 = vim.uv.hrtime()
+    local fine, err = pcall(C.presets, root, function(l)
+      got = l
+    end)
+    local ms = (vim.uv.hrtime() - t0) / 1e6
+    wait(function()
+      return got ~= nil
+    end, 4000)
+    ok(fine and ms < 500 and got and got[1].name == "meu", "presets: a tela não trava enquanto o cmake responde", err or ms)
+    local kits
+    t0 = vim.uv.hrtime()
+    pcall(C.kits, function(l)
+      kits = l
+    end)
+    ms = (vim.uv.hrtime() - t0) / 1e6
+    wait(function()
+      return kits ~= nil
+    end, 8000)
+    ok(ms < 700 and kits and #kits > 0, "kits: idem", ms)
+    vim.env.PATH = path
+    local st = C.state(root)
+    st.kit = { name = "g++-sumiu", cxx = "/nao/existe/g++-sumiu", version = "" }
+    local r = H.user({}, function()
+      if C.drop_missing_kit then
+        C.drop_missing_kit(root)
+      end
+    end)
+    ok(not table.concat(C.configure_cmd(root), " "):find("g++-sumiu", 1, true) and r.said("não existe mais"), "compilador salvo que sumiu: avisa e usa o padrão", r.all())
+  end)
 end

@@ -56,7 +56,8 @@ end
 --- Buscar e substituir no projeto (substitui o grug-far):
 --- regex do Vim -> quickfix -> :cdo s///gc (confirma cada troca) -> salva.
 local function project_replace()
-  local word = vim.fn.expand("<cword>")
+  local has_word, word = pcall(vim.fn.expand, "<cword>") -- linha vazia: dá erro (E348)
+  word = has_word and word or ""
   Snacks.input({ prompt = "Buscar (regex vim)", default = word }, function(search)
     if not search or search == "" then
       return
@@ -79,8 +80,9 @@ local function project_replace()
       local esc = function(s)
         return (s:gsub("/", "\\/"))
       end
+      local new = require("custom.projetos.buscar_e_substituir").escape_replace(replace)
       vim.cmd("copen")
-      vim.cmd(("cdo s/\\C%s/%s/gc | update"):format(esc(search), esc(replace)))
+      vim.cmd(("cdo s/\\C%s/%s/gc | update"):format(esc(search), new))
     end)
   end)
 end

@@ -121,7 +121,7 @@ Menu do servidor (`<leader>kr` → servidor, ou `Enter` nele no painel):
 | Abrir SSH | um terminal lá |
 | Status | carga, memória, disco, rede, processos que mais gastam CPU |
 | Portas escutando | o que está aberto lá |
-| Serviços (systemd) | status, logs ao vivo, reiniciar, parar |
+| Serviços (systemd) | os que rodam, os que **falharam** e os que você parou por aqui: status, logs ao vivo, iniciar, reiniciar, parar |
 | Docker | logs, shell no container, reiniciar, parar, iniciar, uso de CPU/memória |
 | Firewall (ufw) | regras, liberar porta ou IP, remover regra (a do SSH pede `SIM`), ativar (libera antes as portas que o SSH usa de verdade) |
 | Preparar servidor · Stack · Oracle: abrir portas | [Publicar](06-publicar.md#preparar-um-servidor) |
@@ -189,7 +189,7 @@ Tudo fica em `~/stack` no servidor, num `compose.yaml` gerado pelo Neovim.
 ## Ver o banco do servidor no seu PC
 
 1. `<leader>kx` → **Abrir um banco no editor** → escolha (Postgres, MySQL, Mongo…).
-2. O Neovim abre um túnel SSH (porta local = porta do banco + 10000, ex.: 15432), lê
+2. O Neovim abre um túnel SSH (porta local = porta do banco + 10000, ex.: 15432; ocupada, usa a próxima livre), lê
    a senha no servidor e abre a tela do banco já conectada (lazysql, dblab no Oracle, vi-mongo, iredis).
 3. Rode consultas como se o banco fosse local (`<leader>Dr` roda um `.sql` nele).
    A senha fica só na memória desta sessão. Mais em [Bancos de dados](10-bancos-de-dados.md).
@@ -214,6 +214,8 @@ aparece em `localhost:15432` aqui. Em `<leader>kit`: `A` cria, `<CR>` liga/desli
 | URL (`https://…`) | responde com HTTP 200–399 |
 | `host:porta` | a porta TCP aceita a conexão |
 
+Sem o `curl` neste PC, de uma URL só dá para conferir a porta (a tela diz isso).
+
 ## O que este PC está expondo
 
 `<leader>kz` lista tudo que está aberto, em duas seções:
@@ -221,7 +223,7 @@ aparece em `localhost:15432` aqui. Em `<leader>kit`: `A` cria, `<CR>` liga/desli
 | Seção | Exemplos | Teclas |
 |---|---|---|
 | **Aberto pelo Neovim** | links temporários, Live Server na rede, SSH deste PC, túneis | mostram **quando fecham** e quantos acessos; `x` fecha, `+` dá mais 30 min, `X` fecha tudo |
-| **Aberto por fora** | apps que você rodou com `--host`, containers publicados, SSH do sistema | mostram **há quanto tempo**; `K` encerra (com confirmação), `h` cuida do SSH |
+| **Aberto por fora** | apps que você rodou com `--host`, containers publicados, SSH do sistema | mostram **há quanto tempo**; `K` encerra (com confirmação; de outro usuário, só com `sudo`), `h` cuida do SSH |
 
 | Símbolo | Risco |
 |---|---|
@@ -238,6 +240,13 @@ que foi aberto por fora **nunca** é encerrado sozinho (pode ser seu); só avisa
 **Neovim fechado à força** (`kill`, travamento): os programas dos links continuam
 rodando. Cerca de 1 minuto depois da próxima abertura ele avisa quais são e pergunta se encerra.
 
+**Link que cai sozinho** sai da lista e você é avisado. **Porta liberada no ufw** para um
+compartilhamento é fechada quando ele termina; se você sair do Neovim antes (o `sudo` pede
+senha), a próxima abertura avisa e oferece fechar.
+
+Programas de outro usuário ou do sistema aparecem sem nome (`site (HTTP)`, `Samba`…): só o
+administrador vê qual é (`sudo ss -tlnp`).
+
 ## Serviços e firewall deste PC
 
 | | Linux | macOS | Windows |
@@ -245,6 +254,11 @@ rodando. Cerca de 1 minuto depois da próxima abertura ele avisa quais são e pe
 | **Serviços** (`<leader>kS`) | systemd: status, logs, reiniciar, parar | launchd: status, logs ao vivo, reiniciar, parar | serviços do Windows: status, eventos da última hora, reiniciar/parar |
 | **Firewall** (`<leader>kif`) | ufw: regras, liberar porta/IP, remover, ativar | firewall por aplicativo: estado, ativar, permitir programa | Firewall do Windows: regras, liberar porta só na rede local, remover as do Neovim |
 | **Portas** (`<leader>kp`) | `ss` | `lsof` | `netstat` + `tasklist` |
+
+Parar sempre pergunta. O que derrubaria a sua sessão (`lightdm`, `gdm`, `dbus`, `systemd-logind`,
+serviços essenciais do Windows, `com.apple.*`) **não roda por aqui**. Reiniciar a rede ou o Docker
+pergunta antes, e o SSH só reinicia com a configuração válida. `K` numa porta também recusa o
+próprio Neovim, programas da sessão gráfica e um número de processo que já mudou de dono.
 
 No Windows, ações de administrador abrem uma janela do PowerShell elevada: aceite o aviso (UAC).
 

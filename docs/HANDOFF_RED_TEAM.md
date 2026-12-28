@@ -115,5 +115,3 @@ nvim --headless -u NONE -l scripts/mapa.lua
 nvim --headless -u NONE -l tests/run.lua arsenal
 ~/.local/share/nvim/mason/bin/stylua --check lua/custom/arsenal tests/arsenal.lua
 ```
-
-O `plugin/tunel.lua` não é desta área e fica fora do git.

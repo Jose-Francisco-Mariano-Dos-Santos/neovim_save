@@ -61,7 +61,11 @@ for _, f in ipairs(files) do
   end
 end
 broken = vim.fn.uniq(vim.fn.sort(broken))
-ok(#broken == 0, #files .. " arquivos: toda referência a lua/custom existe", "\n    " .. table.concat(broken, "\n    "))
+ok(
+  #broken == 0,
+  #files .. " arquivos: toda referência a lua/custom existe",
+  "\n    " .. table.concat(broken, "\n    ")
+)
 
 ---------------------------------------------------------------
 section("Leitura de portas (saídas gravadas dos três sistemas)")
@@ -199,15 +203,170 @@ do
     return vim.uv.fs_stat(p).ino
   end
   ok(files == 2 and bytes == #grande + 19, "junta só os iguais (2 arquivos)", files .. " / " .. bytes)
-  ok(ino(ref .. "/igual.js") == ino(outra .. "/igual.js") and ino(ref .. "/sub/grande.bin") == ino(outra .. "/sub/grande.bin"), "os iguais viram o mesmo arquivo no disco")
-  ok(ino(ref .. "/diferente.js") ~= ino(outra .. "/diferente.js") and ino(ref .. "/fim-diferente.bin") ~= ino(outra .. "/fim-diferente.bin"), "conteúdo diferente (mesmo tamanho) fica separado")
-  ok(io.open(outra .. "/sub/grande.bin", "rb"):read("*a") == grande and io.open(outra .. "/so-aqui.js", "rb"):read("*a") == "y", "nenhum conteúdo muda")
+  ok(
+    ino(ref .. "/igual.js") == ino(outra .. "/igual.js")
+      and ino(ref .. "/sub/grande.bin") == ino(outra .. "/sub/grande.bin"),
+    "os iguais viram o mesmo arquivo no disco"
+  )
+  ok(
+    ino(ref .. "/diferente.js") ~= ino(outra .. "/diferente.js")
+      and ino(ref .. "/fim-diferente.bin") ~= ino(outra .. "/fim-diferente.bin"),
+    "conteúdo diferente (mesmo tamanho) fica separado"
+  )
+  ok(
+    io.open(outra .. "/sub/grande.bin", "rb"):read("*a") == grande
+      and io.open(outra .. "/so-aqui.js", "rb"):read("*a") == "y",
+    "nenhum conteúdo muda"
+  )
   ok(#vim.fn.glob(d .. "/**/*.repetido-tmp", false, true) == 0, "não sobra arquivo temporário")
   ok(select(1, R.run({ ref, outra })) == 0, "rodar de novo não faz nada")
   -- o mesmo pelo processo separado que o Mason dispara
   put(outra .. "/novo.js", "z")
   put(ref .. "/novo.js", "z")
-  local res = vim.system({ vim.v.progpath, "-l", root .. "/lua/custom/base/arquivos_repetidos.lua", ref, outra }, { text = true }):wait()
-  ok(res.code == 0 and res.stdout:find("arquivos=1 bytes=1", 1, true), "nvim -l arquivos_repetidos.lua ref pasta (o que roda depois do Mason)", res.stdout .. res.stderr)
-  ok(vim.tbl_contains(R.mason_groups[1], "css-lsp") and #R.mason_groups[1] == 4, "grupo do Mason: eslint, css, json e html-lsp")
+  local res = vim
+    .system({ vim.v.progpath, "-l", root .. "/lua/custom/base/arquivos_repetidos.lua", ref, outra }, { text = true })
+    :wait()
+  ok(
+    res.code == 0 and res.stdout:find("arquivos=1 bytes=1", 1, true),
+    "nvim -l arquivos_repetidos.lua ref pasta (o que roda depois do Mason)",
+    res.stdout .. res.stderr
+  )
+  ok(
+    vim.tbl_contains(R.mason_groups[1], "css-lsp") and #R.mason_groups[1] == 4,
+    "grupo do Mason: eslint, css, json e html-lsp"
+  )
+end
+
+section("Rede local, portas e processos: diz a verdade em qualquer PC")
+H.caso("rede e portas", function()
+  local uv = vim.uv
+  local function with_net(ifs, fn)
+    local out = {}
+    for name, a in pairs(ifs) do
+      out[name] = { { family = "inet", ip = a[1], netmask = a[2] or "255.255.255.0", internal = false } }
+    end
+    return H.with(uv, {
+      interface_addresses = function()
+        return out
+      end,
+    }, fn)
+  end
+  with_net(
+    {
+      CloudflareWARP = { "172.16.0.2" },
+      nordlynx = { "10.5.0.2" },
+      podman0 = { "10.88.0.1" },
+      wlan0 = { "192.168.0.7" },
+    },
+    function()
+      ok(O.lan_ip() == "192.168.0.7", "WARP, NordVPN e Podman ligados: usa o IP do Wi-Fi", O.lan_ip())
+    end
+  )
+  with_net({ tailscale0 = { "100.64.1.2" }, podman0 = { "10.88.0.1" } }, function()
+    local ip, name, vpn = O.lan_ip()
+    ok(
+      ip == "100.64.1.2" and name == "tailscale0" and vpn == true,
+      "só o Tailscale: o IP dele, dito como VPN",
+      vim.inspect({ ip, name, vpn })
+    )
+  end)
+  if O.lan_range then
+    with_net({ eth0 = { "10.20.37.9", "255.255.248.0" } }, function()
+      ok(
+        O.lan_range("10.20.37.9") == "10.20.32.0/21",
+        "firewall: a faixa de verdade da rede",
+        O.lan_range("10.20.37.9")
+      )
+    end)
+    with_net({ eth0 = { "200.10.20.30", "255.255.0.0" } }, function()
+      ok(O.lan_range("200.10.20.30") == "200.10.20.0/24", "IP público: não abre para a faixa inteira")
+    end)
+  else
+    ok(false, "firewall: a faixa de verdade da rede")
+  end
+  local both = O.parse_ss(
+    'tcp LISTEN 0 5 0.0.0.0:80 0.0.0.0:* users:(("a",pid=8080,fd=3))\ntcp LISTEN 0 5 0.0.0.0:808 0.0.0.0:* users:(("b",pid=0,fd=3))\ntcp LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:(("b",pid=80,fd=3))'
+  )
+  ok(#both == 3, "80 (PID 8080) e 8080 (PID 80) são duas portas", #both)
+  if not O.is_win then
+    local path, list, err = vim.env.PATH, nil, nil
+    vim.env.PATH = H.fake_bin({})
+    pcall(O.listening_ports, function(l, e)
+      list, err = l, e
+    end)
+    wait(function()
+      return list ~= nil
+    end, 5000)
+    vim.env.PATH = path
+    ok(err and err:find("falta o programa"), "sem o ss: avisa que não deu para verificar", vim.inspect({ list, err }))
+    local cmds = {}
+    H.with(vim, {
+      system = function(cmd)
+        cmds[#cmds + 1] = table.concat(cmd, " ")
+      end,
+    }, function()
+      O.process_ages({ 1 }, function() end)
+      O.process_names({ 1 }, function() end)
+    end)
+    ok(
+      not table.concat(cmds, "\n"):find("=,", 1, true),
+      "ps: uma coluna por -o (no macOS a vírgula vira título)",
+      table.concat(cmds, "\n")
+    )
+    local ages
+    O.process_ages({ uv.os_getpid() }, function(a)
+      ages = a
+    end)
+    wait(function()
+      return ages ~= nil
+    end, 5000)
+    ok(ages and ages[uv.os_getpid()], "idade de um processo")
+    if uv.getuid() ~= 0 then
+      local good, why = (O.terminate or function() end)(1)
+      ok(good == false and why:find("permiss"), "encerrar processo de outro usuário: diz que não conseguiu", why)
+    end
+  end
+end)
+
+section("Base: disco cheio não estraga arquivo")
+H.caso("gravar", function()
+  local Segura = require("custom.base.acao_segura")
+  local file, link = tmp .. "/gravar-teste", tmp .. "/gravar-link"
+  vim.fn.writefile({ "antigo" }, file)
+  uv.fs_symlink(file, link)
+  local good, err
+  H.with(uv, {
+    fs_write = function()
+      return 3 -- só parte coube
+    end,
+  }, function()
+    good, err = Segura.gravar(file, "novo\n")
+  end)
+  ok(not good and vim.fn.readfile(file)[1] == "antigo", "disco cheio: o arquivo de antes continua", err)
+  ok(#vim.fn.glob(file .. ".*", true, true) == 0, "não deixa arquivo temporário")
+  ok(Segura.gravar(link, "novo\n") and vim.fn.readfile(file)[1] == "novo", "link simbólico: grava no arquivo de verdade")
+  ok(uv.fs_lstat(link).type == "link", "e o link continua sendo link")
+end)
+
+section("Base: encerrar processo não atinge o Neovim, a sessão nem outro programa")
+if O.is_linux then
+  local good, why = O.terminate(uv.os_getpid(), "nvim")
+  ok(good == false and why:find("este Neovim"), "o próprio Neovim: recusa", why)
+  local p = vim.system({ "sleep", "30" })
+  wait(function()
+    return vim.fn.readfile("/proc/" .. p.pid .. "/comm")[1] == "sleep"
+  end, 2000)
+  good, why = O.terminate(p.pid, "node")
+  ok(good == false and why:find("outro programa") and uv.kill(p.pid, 0) == 0, "o número mudou de dono: recusa", why)
+  local bin = tmp .. "/sessao"
+  vim.fn.mkdir(bin, "p")
+  uv.fs_symlink(vim.fn.exepath("sleep"), bin .. "/gnome-shell")
+  local g = vim.system({ bin .. "/gnome-shell", "30" })
+  wait(function()
+    return vim.fn.readfile("/proc/" .. g.pid .. "/comm")[1] == "gnome-shell"
+  end, 2000)
+  good, why = O.terminate(g.pid, "gnome-shell")
+  ok(good == false and why:find("sessão") and uv.kill(g.pid, 0) == 0, "programa da sessão gráfica: recusa", why)
+  g:kill(9)
+  ok(O.terminate(p.pid, "sleep") == true, "o programa certo: encerra")
 end

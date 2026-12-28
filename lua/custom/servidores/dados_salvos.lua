@@ -169,13 +169,43 @@ function M.save(data)
   end
 end
 
---- Hosts do ~/.ssh/config (sem curingas)
-local function ssh_config_hosts()
-  local f = io.open(vim.fn.expand("~/.ssh/config"), "r")
-  if not f then
-    return {}
+--- arquivos de uma linha Include: "~" e curingas; caminho relativo parte do ~/.ssh
+local function included_files(value)
+  local files = {}
+  local words = {}
+  value = value:gsub('"([^"]*)"', function(w)
+    words[#words + 1] = w
+    return ""
+  end)
+  vim.list_extend(words, vim.split(value, "%s+", { trimempty = true }))
+  for _, w in ipairs(words) do
+    if w:sub(1, 1) == "~" then
+      w = vim.fn.expand("~") .. w:sub(2)
+    elseif not w:match("^[/\\]") and not w:match("^%a:") then
+      w = vim.fn.expand("~/.ssh") .. "/" .. w
+    end
+    vim.list_extend(files, vim.fn.glob(w, true, true))
   end
-  local hosts, current = {}, {}
+  return files
+end
+
+local MAX_INCLUDE = 100 -- arquivos lidos ao todo: um que inclui a si mesmo travaria o Neovim
+
+--- lê um arquivo de configuração do ssh, seguindo os Include
+---@param s { hosts:table[], open:table<string,boolean>, read:integer }
+---@param current table[] hosts do bloco em que o Include está
+local function read_ssh_config(path, s, current)
+  local real = uv.fs_realpath(path)
+  local st = real and uv.fs_stat(real)
+  if not st or st.type ~= "file" or s.open[real] or s.read >= MAX_INCLUDE then
+    return
+  end
+  local f = io.open(real, "r")
+  if not f then
+    return
+  end
+  s.open[real], s.read = true, s.read + 1
+  local hosts = s.hosts
   for line in f:lines() do
     local key, value = line:match("^%s*(%w+)%s*=?%s*(.-)%s*$")
     key = key and key:lower()
@@ -188,18 +218,44 @@ local function ssh_config_hosts()
           current[#current + 1] = h
         end
       end
+    elseif key == "match" then
+      current = {} -- o que vem abaixo não é do Host de cima
+    elseif key == "include" then
+      for _, file in ipairs(included_files(value)) do
+        read_ssh_config(file, s, current)
+      end
     elseif key == "hostname" or key == "user" or key == "port" then
       for _, h in ipairs(current) do
-        h[key == "hostname" and "host" or key] = value
+        local field = key == "hostname" and "host" or key
+        h[field] = h[field] or value -- como no ssh: vale o primeiro
       end
     end
   end
   f:close()
-  for _, h in ipairs(hosts) do
+  s.open[real] = nil
+end
+
+--- Hosts do ~/.ssh/config e dos arquivos que ele inclui (sem curingas)
+local function ssh_config_hosts()
+  local s = { hosts = {}, open = {}, read = 0 }
+  read_ssh_config(vim.fn.expand("~/.ssh/config"), s, {})
+  local out, seen = {}, {}
+  for _, h in ipairs(s.hosts) do
+    if not seen[h.name] then -- o mesmo Host em dois blocos: uma linha só
+      seen[h.name] = h
+      out[#out + 1] = h
+    else
+      for _, k in ipairs({ "host", "user", "port" }) do
+        seen[h.name][k] = seen[h.name][k] or h[k]
+      end
+    end
+  end
+  for _, h in ipairs(out) do
     h.host = h.host or h.name
   end
-  return hosts
+  return out
 end
+M.ssh_config_hosts = ssh_config_hosts
 
 --- Separa o que o usuário digitou em Host/IP: tira "http://", "usuário@",
 --- caminho e ":porta" → host, porta (ou nil), usuário (ou nil)

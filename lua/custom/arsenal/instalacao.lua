@@ -18,7 +18,7 @@ local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 
 -- campo da ferramenta = { comando, programa de que ele depende }
 local METHODS = {
-  apt = { "sudo apt-get install -y %s", "apt-get" },
+  apt = { "sudo apt-get install -y --no-remove %s", "apt-get" },
   brew = { "brew install %s", "brew" },
   choco = { "choco install -y %s", "choco" },
   snap = { "sudo snap install %s", "snap" },

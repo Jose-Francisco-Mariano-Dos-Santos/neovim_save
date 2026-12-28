@@ -127,9 +127,17 @@ function M.cmd(engine, tool, dir, name, args, logdir, log)
 end
 
 --- O fonte de um binário que não é ELF: o runner compila <pasta>/<nome>.cpp em
---- tmpbin/<nome>[.exe]; procura nos buffers abertos e na pasta atual
+--- tmpbin/<pasta>/<nome>[.exe]; procura nos buffers abertos e na pasta atual
 function M.source_for(path)
   local base = vim.fn.fnamemodify(path, ":t:r")
+  local out_path = require("custom.codigo.executar_projeto").out_path
+  -- primeiro o fonte exato (dois arquivos de mesmo nome em pastas diferentes)
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    local f = vim.api.nvim_buf_get_name(b)
+    if SOURCE[(f:match("%.(%w+)$") or ""):lower()] and vim.fs.normalize(out_path(f)) == vim.fs.normalize(path) then
+      return f
+    end
+  end
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     local f = vim.api.nvim_buf_get_name(b)
     if SOURCE[(f:match("%.(%w+)$") or ""):lower()] and vim.fn.fnamemodify(f, ":t:r") == base then

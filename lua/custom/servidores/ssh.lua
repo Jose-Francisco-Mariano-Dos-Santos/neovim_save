@@ -15,16 +15,32 @@ local notify = ui.notifier("Servidores")
 ---------------------------------------------------------------
 -- Execução local / remota
 ---------------------------------------------------------------
+-- servidores que o ssh alcança por ProxyJump/ProxyCommand (visto pelo M.route)
+M.proxied = {} ---@type table<string, boolean>
+
 --- Argumentos do ssh até o destino (sem comando remoto)
 local function ssh_base(s, opts)
   local cmd = { "ssh" }
+  local proxied = M.proxied[s.alias or s.host] -- por um salto ou pelo Tor, entrar demora mais
   if opts and opts.batch then
     -- accept-new: servidor novo entra sem precisar abrir o terminal antes para
     -- dizer "yes"; chave que MUDOU continua bloqueada (possível ataque)
-    vim.list_extend(cmd, { "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new" })
+    vim.list_extend(cmd, {
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=" .. (proxied and 30 or 6),
+      "-o",
+      "StrictHostKeyChecking=accept-new",
+    })
+    -- a rede caiu no meio: desiste em ~45 s. Comando demorado não é cortado, o servidor responde
+    vim.list_extend(cmd, { "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3" })
   else
     -- sem isto, servidor fora do alcance deixa o terminal vazio ~2 min
-    vim.list_extend(cmd, { "-o", "ConnectTimeout=10" })
+    vim.list_extend(cmd, { "-o", "ConnectTimeout=" .. (proxied and 30 or 10) })
+    -- a rede caiu: sem isto o terminal congela. Tolera 5 min para uma queda curta não
+    -- matar um Aplicar em andamento no servidor
+    vim.list_extend(cmd, { "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=10" })
   end
   if opts and opts.tty then
     cmd[#cmd + 1] = "-t"
@@ -42,6 +58,82 @@ local function ssh_base(s, opts)
   return cmd
 end
 M.ssh_base = ssh_base
+
+--- saída do `ssh -G` → { host, port, proxy? } (proxy = o salto ou comando usado)
+function M.parse_route(text)
+  local r = {}
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local k, v = line:match("^(%S+)%s+(.+)$")
+    if k == "hostname" then
+      r.host = v
+    elseif k == "port" then
+      r.port = tonumber(v)
+    elseif (k == "proxyjump" or k == "proxycommand") and v ~= "none" then
+      r.proxy = v
+    end
+  end
+  return r
+end
+
+--- por onde o ssh vai até o servidor, segundo o ~/.ssh/config. Só lê a configuração, sem
+--- conectar nem travar a tela → cb({ host?, port?, proxy? }); {} se não deu para saber
+function M.route(server, cb)
+  local key = server.alias or server.host
+  local cmd = ssh_base(server, { batch = true })
+  table.insert(cmd, 2, "-G")
+  local ok = pcall(
+    vim.system,
+    cmd,
+    { text = true, timeout = 5000 },
+    vim.schedule_wrap(function(res)
+      local r = res.code == 0 and M.parse_route(res.stdout) or {}
+      if key then
+        M.proxied[key] = r.proxy ~= nil or nil
+      end
+      cb(r)
+    end)
+  )
+  if not ok then
+    cb({})
+  end
+end
+
+--- túnel da Central (~/.local/bin/tunel) que sabe levar o SSH de um servidor → caminho ou nil
+function M.tunnel_bin()
+  local bin = vim.fn.exepath("tunel")
+  bin = bin ~= "" and bin or vim.fn.expand("~/.local/bin/tunel")
+  if vim.fn.executable(bin) ~= 1 or vim.fn.executable("socat") ~= 1 then
+    return nil
+  end
+  local f = io.open(bin, "r")
+  local text = f and f:read("*a") or ""
+  if f then
+    f:close()
+  end
+  return text:find("servidores_cmd", 1, true) and bin or nil
+end
+
+--- o túnel serve para este servidor? (pelo Tor só se chega a endereço público)
+local function tunnel_helps(server)
+  return server.host and not Dados.is_private(server.host) and M.tunnel_bin() ~= nil
+end
+
+--- a falha tem cara de rede que bloqueia SSH?
+function M.looks_blocked(stderr)
+  for _, p in ipairs({
+    "timed out",
+    "Connection reset",
+    "Connection closed",
+    "kex_exchange_identification",
+    "banner exchange",
+    "Network is unreachable",
+  }) do
+    if (stderr or ""):find(p, 1, true) then
+      return true
+    end
+  end
+  return false
+end
 
 --- Rede /24 de um IPv4 ("192.168.1.17" → "192.168.1")
 local function net24(ip)
@@ -79,7 +171,7 @@ local function blocked_by_network(host, port)
   return (
     "%s responde na porta %d, mas a porta SSH %d não chega: a rede deste PC (escola, empresa, Wi-Fi público)"
     .. " provavelmente bloqueia essa porta. Alternativas: fazer o SSH do servidor escutar também na porta 443"
-    .. " e usar 443 aqui (Corrigir IP/porta/usuário), ou usar a internet do celular neste PC"
+    .. " e usar 443 aqui (Corrigir IP/porta/usuário), ligar o túnel da Central (Tor) ou usar a internet do celular"
   ):format(host, other, port)
 end
 
@@ -131,6 +223,11 @@ function M.ssh_error_hint(server, stderr, quick)
       .. " (destino é um PC com este Neovim? lá: <leader>kh → Receber)"
   elseif stderr:find("Host key verification failed") or stderr:find("REMOTE HOST IDENTIFICATION HAS CHANGED") then
     return "a chave do servidor mudou ou é desconhecida: abra o SSH (terminal) uma vez para confirmar"
+  elseif M.looks_blocked(stderr) then
+    return "a conexão abriu e foi cortada antes do login: típico de rede que bloqueia SSH (escola, empresa,"
+      .. " Wi-Fi público), ou do servidor barrando este IP por um tempo (fail2ban). Saídas: "
+      .. (tunnel_helps(server) and "o túnel da Central (Tor), " or "")
+      .. "a internet do celular, ou o SSH do servidor na porta 443"
   end
   return "falha no SSH"
 end
@@ -169,8 +266,13 @@ end
 --- em segundo plano, como o envio do código no deploy
 function M.ensure_reachable(server, action, opts)
   opts = opts or {}
-  local function ask(why, problem)
-    vim.ui.select({ "Tentar de novo", "Corrigir IP/porta/usuário", "Continuar mesmo assim", "Cancelar" }, {
+  local TUNNEL = "Passar este servidor pelo túnel da Central (Tor)"
+  local function ask(why, problem, blocked)
+    local items = { "Tentar de novo", "Corrigir IP/porta/usuário", "Continuar mesmo assim", "Cancelar" }
+    if blocked and tunnel_helps(server) then
+      table.insert(items, 2, TUNNEL)
+    end
+    vim.ui.select(items, {
       prompt = ("%s %s: %s"):format(server.name, problem or "não responde", why),
     }, function(choice)
       if choice == "Tentar de novo" then
@@ -183,6 +285,10 @@ function M.ensure_reachable(server, action, opts)
         end)
       elseif choice == "Continuar mesmo assim" then
         action(server)
+      elseif choice == TUNNEL then
+        M.use_tunnel(server, function()
+          M.ensure_reachable(server, action, opts)
+        end)
       end
     end)
   end
@@ -194,31 +300,79 @@ function M.ensure_reachable(server, action, opts)
       if ok then
         return action(server)
       end
-      ask(M.ssh_error_hint(server, err), "não deixou entrar")
+      ask(M.ssh_error_hint(server, err), "não deixou entrar", M.looks_blocked(err))
     end)
   end
-  if not server.host then
-    return login() -- alias sem HostName: o ssh resolve sozinho
+  --- há um salto no caminho: a porta não se testa direto, quem testa é o próprio ssh
+  local function through(proxy)
+    notify(("Verificando %s (pelo ~/.ssh/config: %s)..."):format(server.name, proxy))
+    local cmd = vim.list_extend(ssh_base(server, { batch = true }), { "true" })
+    vim.system(
+      cmd,
+      { text = true, timeout = 60000 },
+      vim.schedule_wrap(function(res)
+        local err = res.stderr or ""
+        -- pediu senha: chegou no servidor; só importa para o que roda em segundo plano
+        if res.code ~= 255 and res.code ~= 124 or (not opts.login and err:find("Permission denied")) then
+          return action(server)
+        end
+        local why = err:find("Permission denied") and M.ssh_error_hint(server, err, true)
+          or (vim.trim(err):match("[^\n]*$") ~= "" and vim.trim(err):match("[^\n]*$") or "sem resposta em 60 s")
+        ask(("%s\n(o caminho até ele passa por: %s)"):format(why, proxy))
+      end)
+    )
   end
-  local target = (server.host:find(":") and "[%s]:%s" or "%s:%s"):format(server.host, server.port or 22)
-  notify("Verificando " .. server.name .. " (" .. target .. ")...")
-  Monitor.check(target, function(ok, detail)
-    if ok then
-      return login()
+  local function direct(host, port)
+    local target = (host:find(":") and "[%s]:%s" or "%s:%s"):format(host, port)
+    notify("Verificando " .. server.name .. " (" .. target .. ")...")
+    Monitor.check(target, function(ok, detail)
+      if ok then
+        return login()
+      end
+      -- erros do teste de porta (libuv) → mesmas mensagens do ssh
+      local stderr = detail
+      if detail:find("tempo esgotado") then
+        stderr = "timed out"
+      elseif detail:find("recusada") then
+        stderr = "Connection refused"
+      elseif detail:find("EHOSTUNREACH") or detail:find("ENETUNREACH") then
+        stderr = "No route to host"
+      elseif detail:find("^DNS") then
+        stderr = "Could not resolve"
+      end
+      ask(M.ssh_error_hint(server, stderr), nil, M.looks_blocked(stderr))
+    end)
+  end
+  M.route(server, function(route)
+    if route.proxy then
+      return through(route.proxy)
+    elseif not server.host then
+      return login() -- alias sem HostName: o ssh resolve sozinho
     end
-    -- erros do teste de porta (libuv) → mesmas mensagens do ssh
-    local stderr = detail
-    if detail:find("tempo esgotado") then
-      stderr = "timed out"
-    elseif detail:find("recusada") then
-      stderr = "Connection refused"
-    elseif detail:find("EHOSTUNREACH") or detail:find("ENETUNREACH") then
-      stderr = "No route to host"
-    elseif detail:find("^DNS") then
-      stderr = "Could not resolve"
-    end
-    ask(M.ssh_error_hint(server, stderr))
+    direct(route.host or server.host, route.port or server.port or 22)
   end)
+end
+
+--- põe o servidor na lista do túnel da Central e liga o Tor; o comando mostra o que muda
+--- no ~/.ssh/config e pergunta antes. done() só se deu certo
+function M.use_tunnel(server, done)
+  local bin = vim.fn.shellescape(M.tunnel_bin() or "tunel")
+  local Exec = require("custom.servidores.executar_com_previa")
+  Exec.confirm_run(
+    nil,
+    "SSH de " .. server.name .. " pelo túnel",
+    ("%s servidores add %s && { %s _ssh-ativo || %s tor; }"):format(bin, vim.fn.shellescape(server.host), bin, bin),
+    function(code)
+      Exec.finished("Túnel")(code)
+      if code == 0 then
+        done()
+      end
+    end,
+    {
+      "Só o SSH deste servidor passa pelo Tor, e só com o túnel ligado (desligar: tunel down).",
+      "Use só onde você tem permissão: escola ou empresa pode proibir túnel.",
+    }
+  )
 end
 
 --- Roda `sh` (string de shell) local (server=nil) ou via ssh, sem interação.

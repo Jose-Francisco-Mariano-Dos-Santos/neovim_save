@@ -42,7 +42,7 @@ local function keys()
     "<leader>ko",
     function()
       require("custom.servidores.gerenciar_servidores").pick_server(
-        require("custom.servidores.gerenciar_servidores").run_command
+        require("custom.servidores.gerenciar_servidores").run_command_checked
       )
     end,
     desc = "Servidor: Executar comando",

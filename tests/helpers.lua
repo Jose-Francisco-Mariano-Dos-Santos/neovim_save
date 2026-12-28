@@ -150,7 +150,7 @@ end
 
 --- Servidor de mentira: um "ssh" no PATH que roda o comando neste PC, com a
 --- pasta pessoal trocada por uma temporária. fn(home) — nada sai da máquina.
---- O arquivo home/containers lista os containers que o "docker" mostra.
+--- home/sem-rsync: o servidor não tem rsync. home/containers lista os containers que o "docker" mostra.
 function H.fake_server(fn)
   local home = H.tmp .. "/servidor-" .. vim.uv.hrtime()
   vim.fn.mkdir(home, "p")
@@ -160,7 +160,9 @@ while [ $# -gt 0 ]; do case "$1" in -o|-p|-i|-l) shift 2 ;; -*) shift ;; *) brea
 shift
 HOME='%s'; export HOME; cd "$HOME" || exit 255
 if [ -e "$HOME/rede-cai" ]; then case "$*" in *"tar -xzf"*) head -c 20 | sh -c "$*"; exit 255 ;; esac; fi
-exec sh -c "$*"]]):format(home),
+cmd="$*"
+if [ -e "$HOME/sem-rsync" ]; then cmd=$(printf '%%s' "$cmd" | sed 's/command -v rsync/false/'); case "$cmd" in rsync*) echo "bash: rsync: command not found" >&2; exit 127 ;; esac; fi
+exec sh -c "$cmd"]]):format(home),
     docker = 'case "$1" in ps) cat "$HOME/containers" 2>/dev/null ;; esac; exit 0',
   })
   local path = vim.env.PATH
@@ -253,6 +255,7 @@ H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
 require("custom.servidores.seguranca.acessos_abertos").config.state_file = H.tmp .. "/seguranca.json"
+require("custom.servidores.servicos").stopped_file = H.tmp .. "/servicos-parados.json"
 -- nem o firewall real: com o ufw ligado, abrir porta pediria sudo no meio do teste
 -- (o teste da porta temporária liga o ufw de mentira quando precisa)
 require("custom.servidores.seguranca.porta_temporaria").ufw_on = function()

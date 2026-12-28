@@ -8,6 +8,7 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
+local Segura = require("custom.base.acao_segura")
 local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 local notify = require("custom.base.avisos_e_perguntas").notifier("SSH deste PC")
 
@@ -64,15 +65,14 @@ function M.authorize_key(key, manter)
   local lines = read_keys()
   local new, removed, present = Sistema.authorized_keys_update(lines, key, manter)
   if #lines > 0 and not vim.deep_equal(lines, new) then
-    if vim.fn.writefile(lines, file .. ".bak-nvim") ~= 0 then
+    if not Segura.gravar(file .. ".bak-nvim", table.concat(lines, "\n") .. "\n") then
       return notify("Não consegui guardar a cópia de " .. file .. ": nada mudou", vim.log.levels.ERROR)
     end
-    uv.fs_chmod(file .. ".bak-nvim", tonumber("600", 8))
   end
-  if vim.fn.writefile(new, file) ~= 0 then
-    return notify("Não consegui gravar " .. file, vim.log.levels.ERROR)
+  local saved, err = Segura.gravar(file, table.concat(new, "\n") .. "\n")
+  if not saved then
+    return notify(("Não consegui gravar %s (%s): ficou como estava"):format(file, err), vim.log.levels.ERROR)
   end
-  uv.fs_chmod(file, tonumber("600", 8))
   local msg = present and "Chave já estava autorizada: " or "Chave autorizada: "
   msg = msg .. key.fingerprint .. (key.comment ~= "" and (" (" .. key.comment .. ")") or "")
   if #removed > 0 then

@@ -12,8 +12,8 @@
 | Atalho / comando | Faz |
 |---|---|
 | `<leader>Tn` ou `:Template` (ou `t` na tela inicial) | **novo a partir de template**: escolhe o template e onde criar |
-| `<leader>Ta` ou `:TemplateApply` | aplica um template de arquivo no arquivo atual |
-| `<leader>Te` ou `:TemplateExport [pasta]` | **exporta pastas/arquivos existentes como template** |
+| `<leader>Ta` ou `:TemplateApply` | aplica um template de arquivo no arquivo atual (com conteúdo, pergunta antes de trocar) |
+| `<leader>Te` ou `:TemplateExport [pasta]` | **exporta pastas/arquivos existentes como template**. Senhas e chaves (`.env`, `*.pem`, `id_*`…) e a `.venv` ficam de fora; o `.env.example` vai |
 | `T` no explorador | marque pastas/arquivos com `<Tab>` e aperte `T` para exportar |
 | `<leader>To` | abre a pasta de templates |
 | `<leader>Ts` ou `:SnippetNew` | cria um snippet (no modo visual, a seleção vira o corpo) |
@@ -136,7 +136,7 @@ Depois, abra o `.tree` gerado (`<leader>To`) e troque o nome fixo do projeto por
 | `{{_ask:Nome_}}` | pergunta **uma vez** por nome (vários `{{_ask:Projeto_}}` = uma pergunta) |
 | `{{_lua:expressão_}}` | resultado de uma expressão Lua (ex.: `{{_lua:os.date("%Y")_}}`) |
 
-Autor e e-mail vêm de um `lua/uteis.lua` opcional (`return { author = "...", email = "..." }`).
+Autor e e-mail vêm do seu `git config` (`user.name`, `user.email`) ou, se existir, de `lua/uteis.lua` (`return { author = "...", email = "..." }`). Sem nenhum dos dois, o arquivo sai sem cabeçalho.
 
 **Exemplo de template de arquivo** (`templates/cpp/classe.hpp`):
 
@@ -208,6 +208,8 @@ EOF,
 
 Ficam em `snippets/<tipo-de-arquivo>.json`, no formato do VS Code (`snippets/all.json`
 vale em qualquer arquivo). **Digite o prefixo** e o snippet aparece no autocompletar.
+Se um arquivo editado à mão ficar com erro (vírgula sobrando, por exemplo), o Neovim avisa
+e não grava nada nele até você corrigir.
 
 **Criar um:** selecione um trecho que você repete, `<leader>Ts`, dê o prefixo e a
 descrição. No corpo:

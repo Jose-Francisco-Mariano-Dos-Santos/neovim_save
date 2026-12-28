@@ -128,3 +128,38 @@ local go = vim.tbl_filter(function(c)
   return c.name == "Go (módulos)"
 end, E.caches)[1]
 ok(go and go.clean[1] == "go", "módulos do Go são apagados pelo próprio go (arquivos somente leitura)")
+
+H.section("Espaço: limpar cache não desinstala programa")
+for _, c in ipairs(require("custom.manutencao.espaco_em_disco").caches) do
+  local p = c.path:sub(#vim.fs.normalize("~") + 1)
+  if p == "/.julia" or p == "/.platformio" or p == "/.cargo" or p == "/go" or p == "/.m2" or p == "/.gradle" then
+    H.ok(false, c.name .. ": apagaria a ferramenta inteira", c.path)
+  end
+end
+H.ok(true, "só pastas de cache na lista")
+
+H.section("Espaço: o que você gerou não some junto com o cache do Neovim")
+do
+  local dir = tmp .. "/espaco/cache-nvim"
+  for _, p in ipairs({ "luac/a", "reverso/core-1", "dap-chrome/logins" }) do
+    vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. p), "p")
+    vim.fn.writefile({ "x" }, dir .. "/" .. p)
+  end
+  local real = vim.tbl_filter(function(c)
+    return c.name == "Neovim (cache)"
+  end, E.caches)[1]
+  local gone = E.delete_cache({ path = dir, keep = real.keep })
+  ok(gone and not vim.uv.fs_stat(dir .. "/luac"), "o cache de verdade é apagado")
+  ok(
+    vim.uv.fs_stat(dir .. "/reverso/core-1") and vim.uv.fs_stat(dir .. "/dap-chrome/logins"),
+    "core dumps, cópias de memória e o perfil do Chrome ficam"
+  )
+  for _, name in ipairs(real.keep) do
+    ok(
+      vim.iter(E.caches):any(function(c)
+        return vim.fs.basename(c.path) == name
+      end),
+      name .. ": tem linha própria na tela"
+    )
+  end
+end

@@ -27,7 +27,18 @@ local VPN_PATTERNS = {
   "^mullvad",
   "wireguard",
   "openvpn",
+  "^cloudflarewarp",
 }
+
+-- proxies locais que este PC pode ter ligados, pela porta. Só os Tor são Tor:
+-- 10808 é o Xray e 40000 o WARP (portas da Central, ~/.local/bin/tunel)
+M.LOCAL = {
+  { port = 9050, name = "Tor", tor = true },
+  { port = 9150, name = "Tor da Central ou do Tor Browser", tor = true },
+  { port = 10808, name = "Xray" },
+  { port = 40000, name = "WARP (Cloudflare)" },
+}
+local HTTP_PORTS = { [9151] = "Tor da Central", [10809] = "Xray" } -- os mesmos, por HTTP
 
 --- o nome da interface tem cara de VPN?
 function M.is_vpn_name(name)
@@ -67,6 +78,98 @@ end
 --- interfaces ativas com cara de VPN → { {name, ip} }
 function M.vpn_interfaces()
   return M.vpn_from(uv.interface_addresses())
+end
+
+--- a VPN por onde a internet sai de verdade: a interface dona do IP `exit_ip`. Uma VPN
+--- ligada sem ser a saída (Tailscale só com a malha) → nil
+function M.vpn_in_use(ifaces, exit_ip)
+  for _, v in ipairs(M.vpn_from(ifaces)) do
+    for _, a in ipairs(ifaces[v.name]) do
+      if exit_ip and a.ip == exit_ip then
+        return v.name
+      end
+    end
+  end
+end
+
+--- IP desta máquina na rota para a internet. "Conectar" um UDP só consulta a rota:
+--- nenhum pacote sai, vale nos três sistemas e não bloqueia
+function M.exit_ip()
+  local udp = uv.new_udp()
+  if not udp then
+    return nil
+  end
+  local ok, name = pcall(function()
+    assert(udp:connect("1.1.1.1", 53))
+    return assert(udp:getsockname())
+  end)
+  udp:close()
+  return ok and name.ip or nil
+end
+
+--- quais de M.LOCAL estão ligados → cb({ {port, name, tor?} })
+function M.local_proxies(cb)
+  local open, left = {}, #M.LOCAL
+  for i, p in ipairs(M.LOCAL) do
+    local tcp, timer = uv.new_tcp(), uv.new_timer()
+    local done = false
+    local function finish(up)
+      if done then
+        return
+      end
+      done = true
+      tcp:close()
+      timer:close()
+      open[i] = up and p or false
+      left = left - 1
+      if left == 0 then
+        vim.schedule(function()
+          cb(vim.tbl_filter(function(x)
+            return x ~= false
+          end, open))
+        end)
+      end
+    end
+    timer:start(600, 0, function()
+      finish(false)
+    end)
+    tcp:connect("127.0.0.1", p.port, function(err)
+      finish(err == nil)
+    end)
+  end
+end
+
+--- "Tor", "Xray"… se `url` aponta para um dos proxies locais conhecidos
+function M.proxy_name(url)
+  local host, port = (url or ""):match("([%w%.%-]+):(%d+)/?$")
+  if host ~= "127.0.0.1" and host ~= "localhost" then
+    return nil
+  end
+  port = tonumber(port)
+  for _, p in ipairs(M.LOCAL) do
+    if p.port == port then
+      return p.name
+    end
+  end
+  return HTTP_PORTS[port]
+end
+
+--- pergunta ao site do Tor, pela porta `port`, se é Tor mesmo → comando do curl
+function M.tor_test_cmd(port)
+  return {
+    "curl",
+    "-s",
+    "--max-time",
+    "10",
+    "--socks5-hostname",
+    "127.0.0.1:" .. port,
+    "https://check.torproject.org/api/ip",
+  }
+end
+
+--- resposta do site → IP de saída, ou nil se não passou pelo Tor
+function M.tor_ip(text)
+  return (text or ""):find('"IsTor"%s*:%s*true') and text:match('"IP"%s*:%s*"([^"]+)"') or nil
 end
 
 --- proxy ativo nas variáveis de ambiente do Neovim (o que proxy.lua liga)
@@ -111,26 +214,92 @@ end
 -- curl com e sem o proxy ativo: o teste de vazamento compara os dois IPs
 local IPIFY = "https://api.ipify.org"
 
-local function tasks()
+---@param locals table[] proxies locais ligados (M.local_proxies)
+function M.tasks(locals)
   local t = {
     direto = { "curl", "-s", "--max-time", "5", "--noproxy", "*", IPIFY },
-    pais = { "curl", "-s", "--max-time", "5", "http://ip-api.com/line/?fields=country,isp,query" },
+    -- sem o proxy: a tela diz "do IP direto"
+    pais = { "curl", "-s", "--max-time", "5", "--noproxy", "*", "http://ip-api.com/line/?fields=country,isp,query" },
   }
   -- com o proxy (se houver) para comparar; sem proxy, o curl ignora a var
   local p = M.env_proxy()
   if p then
     t.via_proxy = { "curl", "-s", "--max-time", "6", "--proxy", p, IPIFY }
   end
-  -- há algo escutando em 9050? então Tor provavelmente está de pé
-  t.tor = { "curl", "-s", "--max-time", "8", "--socks5-hostname", "127.0.0.1:9050", IPIFY }
+  for _, l in ipairs(locals or {}) do
+    if l.tor then
+      t["tor" .. l.port] = M.tor_test_cmd(l.port)
+    end
+  end
   -- servidores DNS em uso (quem resolve os nomes — também "vaza" o que você acessa)
   t.dns = O.dns_cmd()
   return t
 end
 
 -- guardado para as teclas y (copiar IP) e R (copiar relatório)
+--- por onde este Neovim sai, a partir do que foi medido (sem rede: testável)
+---@param s {proxy?:string, vpn?:string, vpns:table[], locals:table[], r:table}
+---@return string via, string[] avisos, string[] ligados_sem_uso
+function M.summary(s)
+  local via, warn, idle = {}, {}, {}
+  if s.vpn then
+    via[#via + 1] = "VPN (" .. s.vpn .. ")"
+  end
+  local used = M.proxy_name(s.proxy)
+  if s.proxy then
+    if s.r.via_proxy == "" then
+      warn[#warn + 1] = ("o proxy %s não responde: curl, git e npm deste Neovim vão falhar (x em <leader>kip desliga)"):format(
+        s.proxy
+      )
+    end
+    via[#via + 1] = ("proxy %s%s, só para quem lê as variáveis (o ssh sai direto)"):format(
+      s.proxy,
+      used and (" = " .. used) or ""
+    )
+  end
+  for _, v in ipairs(s.vpns) do
+    if v.name ~= s.vpn then
+      idle[#idle + 1] = ("%s: VPN ligada, mas a internet não sai por ela"):format(v.name)
+    end
+  end
+  for _, l in ipairs(s.locals) do
+    if l.name ~= used then
+      local ip = l.tor and M.tor_ip(s.r["tor" .. l.port])
+      idle[#idle + 1] = ("%s em 127.0.0.1:%d: ligado%s, mas este Neovim não usa"):format(
+        l.name,
+        l.port,
+        l.tor and (ip and (" (sai por " .. ip .. ")") or " (ainda sem resposta)") or ""
+      )
+    end
+  end
+  return #via > 0 and table.concat(via, " + ") or "direto (sem VPN nem proxy)", warn, idle
+end
+
 M.last_ip = nil ---@type string?
 M.last_report = nil ---@type string?
+
+--- MAC aleatório numa conexão salva; a volta devolve o valor que estava gravado → cb(script|nil)
+function M.mac_script(conn, cb)
+  vim.system(
+    { "nmcli", "-g", "802-11-wireless.cloned-mac-address", "connection", "show", "id", conn },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        return cb(nil)
+      end
+      local q = vim.fn.shellescape
+      local before = vim.trim((res.stdout or ""):gsub("\\(.)", "%1"))
+      local function set(mac)
+        return ("nmcli connection modify id %s wifi.cloned-mac-address %s && nmcli connection up id %s"):format(
+          q(conn),
+          mac,
+          q(conn)
+        )
+      end
+      cb(require("custom.base.acao_segura").script({ fazer = set("random"), desfazer = set(q(before)) }))
+    end)
+  )
+end
 
 function M.open()
   Lista.view({
@@ -138,91 +307,83 @@ function M.open()
     fit = true,
     every = 15,
     render = function(set)
-      parallel(tasks(), function(r)
-        local lines, hl = {}, {}
-        local function title(s)
-          lines[#lines + 1] = s
-          hl[#hl + 1] = { #lines - 1, "Title" }
-        end
+      M.local_proxies(function(locals)
+        parallel(M.tasks(locals), function(r)
+          local lines, hl = {}, {}
+          local function title(s)
+            lines[#lines + 1] = s
+            hl[#hl + 1] = { #lines - 1, "Title" }
+          end
 
-        title("  COMO ESTA MÁQUINA SAI")
-        local vpns = M.vpn_interfaces()
-        local proxy = M.env_proxy()
-        local via = {}
-        if #vpns > 0 then
-          via[#via + 1] = "VPN ("
-            .. table.concat(
-              vim.tbl_map(function(v)
-                return v.name
-              end, vpns),
-              ", "
-            )
-            .. ")"
-        end
-        if proxy then
-          via[#via + 1] = "proxy " .. proxy
-        end
-        if r.tor and r.tor ~= "" then
-          via[#via + 1] = "Tor (127.0.0.1:9050)"
-        end
-        lines[#lines + 1] = "    " .. (#via > 0 and table.concat(via, " + ") or "direto (sem VPN/proxy/Tor)")
-        hl[#hl + 1] = { #lines - 1, #via > 0 and "DiagnosticOk" or "Comment" }
-
-        lines[#lines + 1] = ""
-        title("  IP PÚBLICO (visto pela internet)")
-        lines[#lines + 1] = "    direto: " .. (r.direto ~= "" and r.direto or "(sem internet?)")
-        if r.via_proxy and r.via_proxy ~= "" then
-          lines[#lines + 1] = "    via proxy: " .. r.via_proxy
-          -- teste de vazamento: proxy ligado mas o IP é o mesmo = não está passando
-          if r.direto ~= "" and r.via_proxy == r.direto then
-            lines[#lines + 1] = "    ⚠ VAZAMENTO: o proxy está ligado mas o IP é o mesmo do direto"
+          title("  COMO ESTA MÁQUINA SAI")
+          local ifaces = uv.interface_addresses() or {}
+          local vpn = M.vpn_in_use(ifaces, M.exit_ip())
+          local proxy = M.env_proxy()
+          local via, warn, idle =
+            M.summary({ proxy = proxy, vpn = vpn, vpns = M.vpn_from(ifaces), locals = locals, r = r })
+          lines[#lines + 1] = "    " .. via
+          hl[#hl + 1] = { #lines - 1, (vpn or proxy) and "DiagnosticOk" or "Comment" }
+          for _, w in ipairs(warn) do
+            lines[#lines + 1] = "    ⚠ " .. w
             hl[#hl + 1] = { #lines - 1, "DiagnosticWarn" }
-          elseif r.via_proxy ~= r.direto then
-            lines[#lines + 1] = "    ✓ o proxy troca o seu IP (direto ≠ via proxy)"
-            hl[#hl + 1] = { #lines - 1, "DiagnosticOk" }
           end
-        end
-        if r.tor and r.tor ~= "" then
-          lines[#lines + 1] = "    via Tor: " .. r.tor
-        end
+          for _, i in ipairs(idle) do
+            lines[#lines + 1] = "    · " .. i
+            hl[#hl + 1] = { #lines - 1, "Comment" }
+          end
 
-        M.last_ip = r.direto ~= "" and r.direto or nil
-
-        if r.pais and r.pais ~= "" then
-          local country, isp, query = r.pais:match("([^\n]*)\n([^\n]*)\n([^\n]*)")
           lines[#lines + 1] = ""
-          title("  LOCAL E PROVEDOR (do IP direto)")
-          lines[#lines + 1] = ("    %s · %s · %s"):format(country or "?", isp or "?", query or "")
-        end
-
-        if r.dns and r.dns ~= "" then
-          lines[#lines + 1] = ""
-          title("  DNS (quem resolve os nomes que você acessa)")
-          for l in r.dns:gmatch("[^\n]+") do
-            if not l:match(":%s*$") then -- resolvectl lista interfaces sem DNS
-              lines[#lines + 1] = "    " .. vim.trim(l)
+          title("  IP PÚBLICO (visto pela internet)")
+          lines[#lines + 1] = "    direto: " .. (r.direto ~= "" and r.direto or "(sem internet?)")
+          if r.via_proxy and r.via_proxy ~= "" then
+            lines[#lines + 1] = "    via proxy: " .. r.via_proxy
+            -- teste de vazamento: proxy ligado mas o IP é o mesmo = não está passando
+            if r.direto ~= "" and r.via_proxy == r.direto then
+              lines[#lines + 1] = "    ⚠ VAZAMENTO: o proxy está ligado mas o IP é o mesmo do direto"
+              hl[#hl + 1] = { #lines - 1, "DiagnosticWarn" }
+            elseif r.direto ~= "" then
+              lines[#lines + 1] = "    ✓ o proxy troca o seu IP (direto ≠ via proxy)"
+              hl[#hl + 1] = { #lines - 1, "DiagnosticOk" }
             end
           end
-        end
+          M.last_ip = r.direto ~= "" and r.direto or nil
 
-        lines[#lines + 1] = ""
-        title("  INTERFACES (IPv4)")
-        local lan = O.lan_ip()
-        for name, addrs in pairs(uv.interface_addresses() or {}) do
-          for _, a in ipairs(addrs) do
-            if (a.family == "inet" or a.family == "ipv4") and not a.internal then
-              local tag = M.is_vpn_name(name) and "  ← VPN" or (a.ip == lan and "  ← rede local" or "")
-              lines[#lines + 1] = ("    %-16s %-16s%s"):format(name, a.ip, tag)
+          if r.pais and r.pais ~= "" then
+            local country, isp, query = r.pais:match("([^\n]*)\n([^\n]*)\n([^\n]*)")
+            lines[#lines + 1] = ""
+            title("  LOCAL E PROVEDOR (do IP direto)")
+            lines[#lines + 1] = ("    %s · %s · %s"):format(country or "?", isp or "?", query or "")
+          end
+
+          if r.dns and r.dns ~= "" then
+            lines[#lines + 1] = ""
+            title("  DNS (quem resolve os nomes que você acessa)")
+            for l in r.dns:gmatch("[^\n]+") do
+              if not l:match(":%s*$") then -- resolvectl lista interfaces sem DNS
+                lines[#lines + 1] = "    " .. vim.trim(l)
+              end
             end
           end
-        end
 
-        lines[#lines + 1] = ""
-        lines[#lines + 1] = "  Ligar/desligar: proxy <leader>kip · VPN kiv · Tor kio · y copia IP · R relatório"
-        hl[#hl + 1] = { #lines - 1, "Comment" }
-        -- relatório = tudo da tela, menos o rodapé de ajuda (para colar num chamado)
-        M.last_report = table.concat(vim.list_slice(lines, 1, #lines - 1), "\n")
-        set(lines, {}, hl)
+          lines[#lines + 1] = ""
+          title("  INTERFACES (IPv4)")
+          local lan = O.lan_ip()
+          for name, addrs in pairs(uv.interface_addresses() or {}) do
+            for _, a in ipairs(addrs) do
+              if (a.family == "inet" or a.family == "ipv4") and not a.internal then
+                local tag = M.is_vpn_name(name) and "  ← VPN" or (a.ip == lan and "  ← rede local" or "")
+                lines[#lines + 1] = ("    %-16s %-16s%s"):format(name, a.ip, tag)
+              end
+            end
+          end
+
+          lines[#lines + 1] = ""
+          lines[#lines + 1] = "  Ligar/desligar: proxy <leader>kip · VPN kiv · Tor kio · y copia IP · R relatório"
+          hl[#hl + 1] = { #lines - 1, "Comment" }
+          -- relatório = tudo da tela, menos o rodapé de ajuda (para colar num chamado)
+          M.last_report = table.concat(vim.list_slice(lines, 1, #lines - 1), "\n")
+          set(lines, {}, hl)
+        end)
       end)
     end,
     keys = {
@@ -258,17 +419,19 @@ function M.open()
             if conn == "" then
               return
             end
-            require("custom.servidores.executar_com_previa").confirm_run(
-              nil,
-              "MAC aleatório em " .. conn,
-              ("nmcli connection modify %s wifi.cloned-mac-address random && nmcli connection up %s"):format(
-                vim.fn.shellescape(conn),
-                vim.fn.shellescape(conn)
-              ),
-              require("custom.servidores.executar_com_previa").finished("MAC aleatório", function()
-                v.refresh()
-              end)
-            )
+            M.mac_script(conn, function(script)
+              if not script then
+                return notify("Não achei a conexão “" .. conn .. "”: nada mudou", vim.log.levels.WARN)
+              end
+              require("custom.servidores.executar_com_previa").confirm_run(
+                nil,
+                "MAC aleatório em " .. conn,
+                script,
+                require("custom.base.acao_segura").terminou("MAC aleatório", function()
+                  v.refresh()
+                end)
+              )
+            end)
           end)
         end,
         "MAC aleatório (nmcli)",
@@ -289,9 +452,10 @@ function M.status()
     return status_cache.v
   end
   local v = ""
-  local vpns = M.vpn_interfaces()
-  if #vpns > 0 then
-    v = "󰖂 " .. vpns[1].name
+  local ifaces = uv.interface_addresses() or {}
+  local vpn = #M.vpn_from(ifaces) > 0 and M.vpn_in_use(ifaces, M.exit_ip())
+  if vpn then
+    v = "󰖂 " .. vpn
   elseif M.env_proxy() then
     v = "󰖟 proxy"
   end

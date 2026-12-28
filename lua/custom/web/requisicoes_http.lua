@@ -101,14 +101,39 @@ end
 
 local parsers = {}
 
+--- caminho nos argumentos de um @...Mapping: value/path = "/x", ou o primeiro texto solto
+--- (produces = "application/json" não é caminho)
+local function spring_path(args)
+  return args:match('%f[%w]value%s*=%s*{?%s*"([^"]*)"')
+    or args:match('%f[%w]path%s*=%s*{?%s*"([^"]*)"')
+    or args:match('^%(%s*{?%s*"([^"]*)"')
+    or ""
+end
+
 function parsers.java(text, add)
   -- prefixo da classe: @RequestMapping("/base") antes de "class"
-  local class_pos = text:find("%f[%w]class%s") or #text
-  local base = text:sub(1, class_pos):match('@RequestMapping%s*%(%s*[%w_]*%s*=?%s*"([^"]*)"') or ""
+  local class_pos = ("\n" .. text):find("\n[%l \t]*%f[%w]class%s+%u") or text:find("%f[%w]class%s") or #text
+  local base = spring_path(text:sub(1, class_pos):match("@RequestMapping%s*(%b())") or "")
   for pos, verb, args in text:gmatch("()@(%a+)Mapping%s*(%b())") do
     local method = methods[verb:lower()]
     if method then
-      add(method, join(base, args:match('"([^"]*)"') or ""), pos)
+      add(method, join(base, spring_path(args)), pos)
+    end
+  end
+  -- @RequestMapping(value = "/x", method = RequestMethod.POST) num método (sem method: aceita todos)
+  for pos, args in text:gmatch("()@RequestMapping%s*(%b())") do
+    if pos > class_pos then
+      local path, any = join(base, spring_path(args)), false
+      local list = args:match("%f[%w]method%s*=%s*(%b{})") or args:match("%f[%w]method%s*=%s*([%w_.]+)") or ""
+      for verb in list:gmatch("%f[%u](%u+)%f[^%u]") do
+        if methods[verb:lower()] then
+          any = true
+          add(verb, path, pos)
+        end
+      end
+      if not any and list == "" then
+        add("GET", path, pos)
+      end
     end
   end
   for pos, verb in text:gmatch("()@(%a+)Mapping%f[^%w(]") do
@@ -141,7 +166,7 @@ function parsers.js(text, add)
       or obj == "r"
       or obj:lower():find("route")
     if method and server then
-      add(method, path, pos)
+      add(method, path, pos, obj)
     end
   end
   for pos, obj, verb, path in text:gmatch("()([%w_]+)%.(%a+)%s*%(%s*['\"`](/[^'\"`]*)['\"`]") do
@@ -155,8 +180,95 @@ function parsers.js(text, add)
   for pos, body in text:gmatch("()%.route%s*%(%s*(%b{})") do
     local m, url = body:match("method%s*:%s*['\"](%a+)['\"]"), body:match("url%s*:%s*['\"]([^'\"]+)['\"]")
     if m and url then
-      add(m:upper(), url, pos)
+      add(m:upper(), url, pos, text:sub(1, pos - 1):match("([%w_]+)$"))
     end
+  end
+end
+
+--- Express/Hono/Fastify: onde cada roteador é montado (app.use('/api', rotas),
+--- app.route('/api', rotas), register(rotas, { prefix: '/api' })), seguindo o import
+--- até o arquivo dele. → prefixos(arquivo, objeto): {"/api", …} ({""} = nenhum)
+local function js_mounts(texts)
+  local mounts = {} ---@type {file:string, obj:string, prefix:string, to:string, to_obj?:string}[]
+  local function resolve(from, spec)
+    if not spec:match("^%.") then
+      return nil -- pacote do npm
+    end
+    local base = vim.fs.normalize(vim.fs.dirname(from) .. "/" .. spec)
+    local stem = base:gsub("%.[mc]?[jt]s$", "")
+    for _, p in ipairs({ base, stem }) do
+      for _, ext in ipairs({ "", ".js", ".ts", ".mjs", ".cjs", "/index.js", "/index.ts" }) do
+        if texts[p .. ext] then
+          return p .. ext
+        end
+      end
+    end
+  end
+  for file, text in pairs(texts) do
+    local from = {} -- nome importado → arquivo
+    local function import(names, spec)
+      local target = resolve(file, spec)
+      for name in (target and names or ""):gsub("[%w_$]+%s+as%s+", ""):gsub("[%w_$]+%s*:%s*", ""):gmatch("[%w_$]+") do
+        from[name] = target
+      end
+    end
+    for names, spec in text:gmatch("import%s+([^;'\"]-)%s+from%s*['\"]([^'\"]+)['\"]") do
+      import(names, spec)
+    end
+    for names, spec in text:gmatch("[%l]+%s+([%w_$]+)%s*=%s*require%s*%(%s*['\"]([^'\"]+)['\"]") do
+      import(names, spec)
+    end
+    for names, spec in text:gmatch("[%l]+%s+(%b{})%s*=%s*require%s*%(%s*['\"]([^'\"]+)['\"]") do
+      import(names, spec)
+    end
+    for obj, verb, args in text:gmatch("([%w_]+)%.(%a+)%s*(%b())") do
+      if verb == "use" or verb == "route" or verb == "register" then
+        local prefix = verb == "register" and args:match("prefix%s*:%s*['\"`](/[^'\"`]*)['\"`]")
+          or verb ~= "register" and args:match("^%(%s*['\"`](/[^'\"`]*)['\"`]")
+          or ""
+        local function mount(to, to_obj)
+          mounts[#mounts + 1] = { file = file, obj = obj, prefix = prefix, to = to, to_obj = to_obj }
+        end
+        for spec in args:gmatch("require%s*%(%s*['\"]([^'\"]+)['\"]") do
+          local target = resolve(file, spec)
+          if target then
+            mount(target)
+          end
+        end
+        for name in args:gmatch("%f[%w_$]([%a_$][%w_$]*)") do
+          if from[name] then
+            mount(from[name])
+          elseif name ~= obj and name:lower():find("route") then
+            mount(file, name) -- roteador criado neste mesmo arquivo
+          end
+        end
+      end
+    end
+  end
+  local function prefixes(file, obj, depth)
+    local out, seen, own = {}, {}, false
+    if depth > 6 then
+      return { "" }
+    end
+    for _, m in ipairs(mounts) do
+      own = own or (m.to == file and m.to_obj == obj)
+    end
+    for _, m in ipairs(mounts) do
+      -- montado por nome no próprio arquivo: vale essa montagem, não a do arquivo inteiro
+      if m.to == file and m.to_obj == (own and obj or nil) and not (m.file == file and m.obj == obj) then
+        for _, up in ipairs(prefixes(m.file, m.obj, depth + 1)) do
+          local full = up .. m.prefix:gsub("/+$", "")
+          if not seen[full] then
+            seen[full] = true
+            out[#out + 1] = full
+          end
+        end
+      end
+    end
+    return #out > 0 and out or { "" }
+  end
+  return function(file, obj)
+    return prefixes(file, obj, 0)
   end
 end
 
@@ -197,15 +309,28 @@ end
 ---@return Route[]
 function M.scan(root)
   local routes, seen = {}, {}
-  for _, f in ipairs(source_files(root)) do
+  local files, texts, js = source_files(root), {}, {}
+  for _, f in ipairs(files) do
     local text = read(f.path)
     if #text < 512 * 1024 then
-      parsers[f.lang](text, function(method, path, pos)
-        local key = method .. " " .. path
-        if not seen[key] then
-          seen[key] = true
-          routes[#routes + 1] =
-            { method = method, path = path, file = vim.fs.relpath(root, f.path) or f.path, line = line_of(text, pos) }
+      f.path = vim.fs.normalize(f.path)
+      texts[f.path] = text
+      js[f.path] = f.lang == "js" and text or nil
+    end
+  end
+  local prefixes = js_mounts(js)
+  for _, f in ipairs(files) do
+    local text = texts[f.path]
+    if text then
+      parsers[f.lang](text, function(method, path, pos, obj)
+        for _, prefix in ipairs(obj and prefixes(f.path, obj) or { "" }) do
+          local full = prefix ~= "" and join(prefix, path) or path
+          local key = method .. " " .. full
+          if not seen[key] then
+            seen[key] = true
+            routes[#routes + 1] =
+              { method = method, path = full, file = vim.fs.relpath(root, f.path) or f.path, line = line_of(text, pos) }
+          end
         end
       end, f.path)
     end
@@ -220,7 +345,7 @@ end
 function M.base_url(root)
   local function port_in(files, pattern)
     for _, f in ipairs(files) do
-      local p = read(root .. "/" .. f):match(pattern)
+      local p = ("\n" .. read(root .. "/" .. f)):match(pattern)
       if p then
         return p
       end
@@ -232,7 +357,7 @@ function M.base_url(root)
     or vim.uv.fs_stat(root .. "/build.gradle")
     or vim.uv.fs_stat(root .. "/build.gradle.kts")
   then
-    port = port_in({ "src/main/resources/application.properties" }, "server%.port%s*=%s*(%d+)")
+    port = port_in({ "src/main/resources/application.properties" }, "\n%s*server%.port%s*=%s*(%d+)")
       or port_in({ "src/main/resources/application.yml", "src/main/resources/application.yaml" }, "\n%s*port:%s*(%d+)")
       or "8080"
   elseif vim.uv.fs_stat(root .. "/artisan") then
@@ -240,7 +365,9 @@ function M.base_url(root)
   elseif vim.uv.fs_stat(root .. "/go.mod") then
     port = port_in({ "main.go", "cmd/main.go", "cmd/server/main.go", "cmd/api/main.go" }, '"[%w%.]*:(%d+)"') or "8080"
   else
-    port = port_in({ ".env" }, "PORT%s*=%s*(%d+)")
+    -- a variável inteira: DB_PORT e REDIS_PORT não são a porta do servidor
+    port = port_in({ ".env" }, "\n%s*PORT%s*=%s*[\"']?(%d+)")
+      or port_in({ ".env" }, "\n%s*export%s+PORT%s*=%s*[\"']?(%d+)")
       or port_in({
         "src/index.ts",
         "src/main.ts",
@@ -251,7 +378,10 @@ function M.base_url(root)
         "app.js",
         "src/index.js",
       }, "listen%s*%(%s*[{%s%w:]*(%d%d%d%d)")
-      or port_in({ "src/index.ts", "src/main.ts", "src/server.ts", "index.js", "server.js" }, "PORT[^\n]-(%d%d%d%d)")
+      or port_in(
+        { "src/index.ts", "src/main.ts", "src/server.ts", "index.js", "server.js" },
+        "%f[%w_]PORT[^\n]-(%d%d%d%d)"
+      )
       or "3000"
   end
   return "http://localhost:" .. port

@@ -27,8 +27,10 @@ local function compose_cmd()
   end
 end
 
---- pasta do compose mais próxima (acima do arquivo atual)
+--- pasta do compose mais próxima (acima do arquivo atual). Com o foco no terminal
+--- ou no explorer, volta antes para o código: o "arquivo atual" é o dele
 local function compose_root()
+  runner().focus_code()
   return vim.fs.root(0, { "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml" })
 end
 
@@ -53,11 +55,12 @@ function M.compose()
   ui.select(actions, "Compose em " .. vim.fn.fnamemodify(root, ":~"), function(a)
     return a[2]
   end, function(a)
-    runner().exec(a[3], root)
+    runner().exec(a[3], root, { own = "docker" })
   end)
 end
 
 function M.build()
+  runner().focus_code()
   local root = vim.fs.root(0, "Dockerfile") or vim.fn.getcwd()
   if vim.fn.filereadable(root .. "/Dockerfile") == 0 then
     return notify("Nenhum Dockerfile em " .. vim.fn.fnamemodify(root, ":~"), vim.log.levels.WARN)
@@ -67,7 +70,7 @@ function M.build()
     if tag == "" then
       return
     end
-    runner().exec(("docker build -t %s ."):format(vim.fn.shellescape(tag)), root)
+    runner().exec(("docker build -t %s ."):format(vim.fn.shellescape(tag)), root, { own = "docker" })
   end)
 end
 
@@ -128,16 +131,32 @@ function M.prune()
   local function menu(reclaimable)
     ui.select(
       {
-        { "safe", "Limpar o que não está em uso (prune -f)", "docker system prune -f" },
-        { "volumes", "Limpar também volumes órfãos (prune -f --volumes)", "docker system prune -f --volumes" },
-        { "all", "Limpar TUDO que não está em uso, inclusive imagens (prune -af)", "docker system prune -af" },
+        {
+          "safe",
+          "Limpar o que não está em uso (prune -f)",
+          "docker system prune -f",
+          "Isso remove containers parados, redes sem uso e imagens sem nome.",
+        },
+        {
+          "volumes",
+          "Limpar também volumes órfãos (prune -f --volumes)",
+          "docker system prune -f --volumes",
+          "Isso remove containers parados, redes sem uso, imagens sem nome e os VOLUMES sem container, com os dados deles"
+            .. " (Docker 23 ou mais novo: só os sem nome; em versões antigas, também os com nome, como o de um banco parado).",
+        },
+        {
+          "all",
+          "Limpar TUDO que não está em uso, inclusive imagens (prune -af)",
+          "docker system prune -af",
+          "Isso remove containers parados, redes sem uso e TODAS as imagens sem container (terão de ser baixadas ou construídas de novo).",
+        },
       },
       "Liberar espaço do Docker" .. (reclaimable and (" · recuperável: " .. reclaimable) or ""),
       function(x)
         return x[2]
       end,
       function(x)
-        ui.ask_yes("Isso remove containers parados, redes e imagens sem uso. Continuar?", function()
+        ui.ask_yes(x[4] .. " Continuar?", function()
           require("custom.servidores.executar_com_previa").confirm_run(nil, "Docker prune", x[3], function(code)
             if code == 0 then
               notify("Limpeza concluída")

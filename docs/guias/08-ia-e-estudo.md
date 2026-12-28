@@ -29,6 +29,8 @@ Selecione um trecho (ou deixe o cursor na linha; sem seleção, vale o arquivo) 
 | `<leader>am` | escolhe o modelo |
 | `<leader>aq` | fecha os diffs pendentes |
 
+Com o arquivo não salvo, os pedidos perguntam: o Claude lê o que está no disco.
+
 **Controlar a conversa:**
 
 | Atalho | Faz |

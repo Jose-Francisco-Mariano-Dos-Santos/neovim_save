@@ -84,8 +84,11 @@ do
         shown[#shown + 1] = script
         pending_cb = cb
       end,
-      run_script = function(_, script)
+      run_script = function(_, script, _, cb)
         deleted[#deleted + 1] = script
+        if cb then
+          cb(0)
+        end
       end,
     }, function()
       local h = PT.open(5500, "192.168.15.10", "teste")
@@ -267,3 +270,168 @@ if H.O.is_linux then
     end
   end)
 end
+
+section("Tela de Segurança: encerrar, prazo e portas do sistema")
+H.caso("tela", function()
+  local O = H.O
+  local Varredura = require("custom.servidores.seguranca.procurar_portas_abertas")
+  local EstePC = require("custom.servidores.este_pc.servidor_ssh")
+  local function scan(ports, err, docker)
+    local got
+    local bin = H.fake_bin({ docker = docker or "exit 1" })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    H.with(O, {
+      listening_ports = function(cb)
+        cb(ports, err)
+      end,
+    }, function()
+      H.with(EstePC, {
+        ssh_server_status = function(cb)
+          cb({ on = true, port = 22, ports = { 22 }, password = false })
+        end,
+      }, function()
+        Varredura.scan(function(r)
+          got = r
+        end)
+        wait(function()
+          return got ~= nil
+        end, 8000)
+      end)
+    end)
+    vim.env.PATH = path
+    return got
+  end
+  if not O.is_win then
+    local function open(port, addr)
+      return { proto = "tcp", port = port, exp = "todas", addrs = { addr or "0.0.0.0" } }
+    end
+    local r = scan(
+      { open(22), open(80), open(445), open(5355), open(9000) },
+      nil,
+      "printf 'web\\t2 hours ago\\t0.0.0.0:9000->80/tcp\\n'"
+    )
+    local ports = vim.tbl_map(function(e)
+      return e.port
+    end, r and r.ports or {})
+    ok(
+      vim.deep_equal(ports, { 80, 445 }),
+      "site na 80 e Samba aparecem (sem repetir o SSH e o container)",
+      vim.inspect(ports)
+    )
+    ok(
+      r and Varredura.port_label and Varredura.port_label(r.ports[2]):find("Samba"),
+      "programa de outro usuário: diz o que costuma ser"
+    )
+    r = scan({}, "falta o ss")
+    ok(r and r.err == "falta o ss", "sem o ss: a tela sabe que não deu para verificar")
+    if Varredura.docker_timeout then
+      Varredura.docker_timeout = 500
+    end
+    local t0 = vim.uv.now()
+    r = scan({}, nil, "exec sleep 9")
+    ok(r and vim.uv.now() - t0 < 5000, "Docker travado não segura a tela")
+    Varredura.docker_timeout = 5000
+  end
+
+  -- teclas da tela, com uma varredura de mentira
+  local Tela = require("custom.servidores.seguranca")
+  local function key(k, e, port)
+    Registro.items = e and { [e.id] = e } or {}
+    return user({}, function()
+      H.with(vim.fn, {
+        confirm = function()
+          return 1
+        end,
+      }, function()
+        H.with(Varredura, {
+          scan = function(cb)
+            vim.schedule(function()
+              cb({ ports = port and { port } or {}, containers = {}, ssh = { on = false } })
+            end)
+          end,
+        }, function()
+          Tela.open()
+          wait(function()
+            return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("TECLAS") ~= nil
+          end, 3000)
+          vim.api.nvim_feedkeys(k, "x", false)
+          vim.api.nvim_win_close(0, true)
+        end)
+      end)
+    end)
+  end
+  local e =
+    { id = "z", label = "app", audience = "internet", risk = "alto", started = os.time() - 60, close = function() end }
+  key("+", e)
+  ok(e.ttl == nil, "+ num item sem prazo não cria um limite de 30 min", e.ttl)
+  e.ttl = 600
+  key("+", e)
+  ok(e.ttl == 2400, "+ estende o prazo que existe", e.ttl)
+  if not O.is_win and vim.uv.getuid() ~= 0 then
+    local r = key("K", nil, { proto = "tcp", port = 80, exp = "todas", addrs = { "0.0.0.0" }, proc = "init", pid = 1 })
+    ok(r.said("permiss") and not r.said("Encerrado"), "K sem permissão: diz que não encerrou", r.all())
+  end
+  Registro.items = {}
+end)
+
+section("Porta temporária que ficou aberta ao sair do Neovim")
+H.caso("regra que ficou", function()
+  local PT = require("custom.servidores.seguranca.porta_temporaria")
+  local dir = vim.fs.dirname(Registro.config.state_file) .. "/portas-temporarias"
+  local ran = {}
+  local function with_exec(fn)
+    H.with(PT, {
+      ufw_on = function()
+        return true
+      end,
+    }, function()
+      H.with(require("custom.servidores.executar_com_previa"), {
+        confirm_run = function(_, _, script, cb)
+          ran[#ran + 1] = script
+          cb(0)
+        end,
+        run_script = function(_, script, _, cb)
+          ran[#ran + 1] = script
+          if cb then
+            cb(0)
+          end
+        end,
+      }, fn)
+    end)
+  end
+  local mine = ("%s/%d.json"):format(dir, vim.uv.os_getpid())
+  with_exec(function()
+    local h = PT.open(5500, "192.168.15.10")
+    ok(vim.uv.fs_stat(mine), "a liberação fica anotada enquanto está aberta")
+    h.close()
+    ok(not vim.uv.fs_stat(mine), "fechou: a anotação sai")
+  end)
+  -- outro Neovim (PID que não existe) que saiu sem poder apagar
+  vim.fn.mkdir(dir, "p")
+  local file = dir .. "/99999999.json"
+  local rule = "allow from 192.168.15.0/24 to any port 5500 proto tcp"
+  local function left(rules)
+    vim.fn.writefile({ vim.json.encode(rules) }, file)
+  end
+  left({ rule, "allow 22; rm -rf /" })
+  ran = {}
+  local check = PT.check_leftover or function() end
+  local r
+  with_exec(function()
+    r = user({ H.ESC }, check)
+  end)
+  ok(
+    (r.prompts[1] or ""):find("5500") and #ran == 0 and vim.uv.fs_stat(file),
+    "próxima abertura: avisa; Esc não mexe em nada",
+    r.all()
+  )
+  with_exec(function()
+    r = user({ "Fechar no firewall" }, check)
+  end)
+  ok(
+    #ran == 1 and ran[1] == "sudo ufw delete " .. rule and not vim.uv.fs_stat(file),
+    "fechar: apaga só a regra anotada (texto estranho é ignorado)",
+    vim.inspect(ran)
+  )
+end)

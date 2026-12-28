@@ -33,7 +33,12 @@ function M.check_long_running()
       local key = "port:" .. e.port .. ":" .. (e.pid or "")
       if e.age and e.age > Registro.config.long_running and not warned[key] then
         warned[key] = true
-        msgs[#msgs + 1] = ("%s %s (porta %d) aberto na rede há %s"):format(MED, e.proc, e.port, Registro.human(e.age))
+        msgs[#msgs + 1] = ("%s %s (porta %d) aberto na rede há %s"):format(
+          MED,
+          Varredura.port_label(e),
+          e.port,
+          Registro.human(e.age)
+        )
       end
     end
     for _, c in ipairs(r.containers) do
@@ -83,6 +88,7 @@ function M.watch()
     ttl_timer:start(30000, 30000, vim.schedule_wrap(check_ttls))
     -- uma vez por abertura: programas que um Neovim morto deixou rodando
     vim.schedule(Registro.check_orphans)
+    vim.defer_fn(require("custom.servidores.seguranca.porta_temporaria").check_leftover, 3000)
   end
   if not scan_timer then
     scan_timer = uv.new_timer()

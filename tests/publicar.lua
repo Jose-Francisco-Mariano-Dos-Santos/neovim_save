@@ -112,10 +112,10 @@ do
   ok(
     up_bancos
       and up_bancos < up_tudo
-      and script:find("CREATE DATABASE IF NOT EXISTS minha_loja", 1, true)
+      and script:find("CREATE DATABASE IF NOT EXISTS \\`minha_loja\\`", 1, true)
       and script:find("createAppUser app_9notas", 1, true)
       and script:find("CREATE DATABASE [app_9notas]", 1, true)
-      and script:find("CREATE KEYSPACE IF NOT EXISTS app_9notas", 1, true),
+      and script:find('CREATE KEYSPACE IF NOT EXISTS \\"app_9notas\\"', 1, true),
     "os bancos sobem antes das apps e o banco de cada app é criado",
     script
   )
@@ -848,6 +848,27 @@ esac]]):format(etc, etc),
     )
   end)
 
+  H.caso("ssh na 443", function()
+    local etc = new_etc()
+    write(etc .. "/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\n")
+    local D = etc .. "/ssh/sshd_config.d/01-porta-443.conf"
+    -- sshd que recusa a porta 443, como faria com um erro de verdade no arquivo
+    local extra = {
+      sshd = ('[ "$1" = -t ] && grep -qs 443 "%s" && { echo ruim >&2; exit 1; }; exit 0'):format(D),
+      ss = "echo 'LISTEN 0 128 *:443 *:*'",
+    }
+    local script = Preparar.ssh443_script({ firewall = "ufw" })
+    local code, out = sandbox(etc, script, extra)
+    ok(code ~= 0 and not read(D), "passo 6: o sshd recusou a 443, o arquivo ruim não fica gravado", out)
+    ok(not (read(etc .. "/systemctl.log") or ""):find("reload"), "passo 6: e nada é recarregado")
+    write(D, "Port 2200\n")
+    code = sandbox(etc, script, extra)
+    ok(code ~= 0 and read(D) == "Port 2200\n", "passo 6: volta o arquivo que já existia", read(D))
+    extra.sshd = "exit 0"
+    code, out = sandbox(etc, script, extra)
+    ok(code == 0 and (read(D) or ""):find("Port 443"), "passo 6: aceito, a porta fica gravada", out)
+  end)
+
   H.caso("endurecer", function()
     local with_include = "Include /etc/ssh/sshd_config.d/*.conf\nPort 2222\n"
     local etc = new_etc()
@@ -960,3 +981,379 @@ esac]]):format(etc, etc),
     )
   end)
 end
+
+section("Modo systemd: compila neste PC e envia só o que o servidor usa")
+if unix then
+  H.caso("java", function()
+    H.fake_server(function(home)
+      local dir = tmp .. "/java-" .. uv.hrtime()
+      write(dir .. "/pom.xml", "<project/>")
+      write(dir .. "/src/A.java", "class A{}")
+      write(
+        dir .. "/mvnw",
+        "#!/bin/sh\nmkdir -p target/classes; echo novo > target/app-2.jar; echo x > target/classes/A.class; echo f > target/app-2-sources.jar\n"
+      )
+      vim.fn.setfperm(dir .. "/mvnw", "rwxr-xr-x")
+      write(home .. "/apps/loja/target/app-1.jar", "velho")
+      local d =
+        { name = "loja", server = "vps", dir = dir, mode = "systemd", port = 8080, exec = "java -jar target/*.jar" }
+      local built, res
+      H.user({}, function()
+        Publicar.build_here(d, function(x)
+          built = x
+        end)
+        wait(function()
+          return built ~= nil
+        end, 8000)
+      end)
+      ok(vim.deep_equal(built, { "target/app-2.jar" }), "Maven: compila aqui e acha o .jar", vim.inspect(built))
+      for _, no_rsync in ipairs({ false, true }) do
+        res = nil
+        H.user({ "Continuar" }, function()
+          H.with(O, {
+            has = function(b)
+              return not (no_rsync and b == "rsync") and vim.fn.executable(b) == 1
+            end,
+          }, function()
+            Publicar.upload(d, { name = "vps", host = "1.2.3.4" }, function(...)
+              res = { ... }
+            end, { compilado = built })
+            wait(function()
+              return res ~= nil
+            end, 15000)
+          end)
+        end)
+        local app = home .. "/apps/loja/"
+        ok(
+          res[1]
+            and read(app .. "target/app-2.jar")
+            and not uv.fs_stat(app .. "target/classes")
+            and not read(app .. "target/app-2-sources.jar"),
+          "vai o .jar, e o resto do target/ não " .. (no_rsync and "(tar)" or "(rsync)"),
+          vim.inspect(res) .. table.concat(vim.fn.glob(app .. "**", true, true), " ")
+        )
+        vim.fn.delete(app .. "target/app-2.jar")
+      end
+      local s = Publicar.systemd_script(d, built)
+      ok(
+        s:find("java -jar target/app-2.jar", 1, true),
+        "o serviço usa o .jar novo, não o que sobrou da versão anterior",
+        s
+      )
+    end)
+  end)
+  H.caso("node", function()
+    local dir = tmp .. "/node-" .. uv.hrtime()
+    write(dir .. "/package.json", '{"scripts":{"build":"x","start":"node dist/a.js"}}')
+    write(dir .. "/dist/a.js", "1")
+    local bin = H.fake_bin({ npm = "exit 0" })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    local d, built = { name = "web", server = "vps", dir = dir, mode = "systemd", port = 3000, exec = "npm start" }, nil
+    H.user({}, function()
+      Publicar.build_here(d, function(x)
+        built = x
+      end)
+      wait(function()
+        return built ~= nil
+      end, 5000)
+    end)
+    vim.env.PATH = path
+    ok(vim.deep_equal(built, { "dist" }), "Node: compila aqui e envia o dist/", vim.inspect(built))
+    local s = Publicar.systemd_script(d, built)
+    ok(
+      s:find("npm ci", 1, true) and s:find("npm ci", 1, true) < s:find("systemctl restart", 1, true),
+      "Node: instala as dependências no servidor antes de reiniciar",
+      s
+    )
+    ok(vim.system({ "bash", "-n" }, { stdin = s }):wait().code == 0, "script sem erro de sintaxe")
+  end)
+  H.caso("rsync só neste PC", function()
+    if vim.fn.executable("rsync") == 0 then
+      return
+    end
+    H.fake_server(function(home)
+      write(home .. "/sem-rsync", "")
+      write(home .. "/apps/api/app.js", "velho")
+      local dir, res = tmp .. "/sem-rsync-" .. uv.hrtime(), nil
+      write(dir .. "/app.js", "novo")
+      H.user({ "Continuar" }, function()
+        Publicar.upload(
+          { name = "api", server = "vps", dir = dir, mode = "docker", port = 3000 },
+          { name = "vps", host = "1.2.3.4" },
+          function(...)
+            res = { ... }
+          end
+        )
+        wait(function()
+          return res ~= nil
+        end, 15000)
+      end)
+      ok(res[1] and read(home .. "/apps/api/app.js") == "novo", "servidor sem rsync: envia por tar", vim.inspect(res))
+    end)
+  end)
+  H.caso("build no git", function()
+    local dir = tmp .. "/git-build"
+    write(dir .. "/build/regras.js", "código")
+    write(dir .. "/build/gerado.bin", "gigabytes")
+    write(dir .. "/dist/x.js", "gerado")
+    vim.system({ "sh", "-c", "git init -q && git add build/regras.js" }, { cwd = dir }):wait()
+    ok(
+      vim.deep_equal(Publicar.project_files(dir), { "build/regras.js" }),
+      "pasta build/: vai o que está no git, o compilado não",
+      vim.inspect(Publicar.project_files(dir))
+    )
+  end)
+end
+
+section("Assistente: bancos do compose e Go com cmd/")
+H.caso("adivinha", function()
+  local dir = tmp .. "/adivinha2"
+  write(
+    dir .. "/compose.yaml",
+    'services:\n  db:\n    image: "postgres:17-alpine"\n  m:\n    image: mariadb:11\n  tela:\n    image: mongo-express\n'
+  )
+  ok(
+    vim.deep_equal(Publicar.guess_dbs(dir), { "postgres", "mysql" }),
+    "imagem entre aspas e mariadb",
+    vim.inspect(Publicar.guess_dbs(dir))
+  )
+  local go = tmp .. "/go-cmd"
+  write(go .. "/go.mod", "module x")
+  write(go .. "/cmd/worker/main.go", "package main")
+  write(go .. "/cmd/api/main.go", "// comentário\npackage main\n")
+  local pkg = Publicar.go_package and Publicar.go_package(go, "api")
+  ok(pkg == "./cmd/api", "Go: compila cmd/<nome da app>", pkg)
+  write(go .. "/main.go", "package main")
+  ok(Publicar.go_package and Publicar.go_package(go, "api") == ".", "Go com main.go na raiz: como antes")
+end)
+
+section("“No ar” desconfia da página de bloqueio da rede")
+H.caso("mesma resposta", function()
+  local S = Publicar.same_answer or function() end
+  ok(S(200, "<title>Bloqueado</title>", 200, "<title>Loja</title>") == false, "outro título: avisa")
+  ok(S(200, "bloqueado", 404, "") == false, "outro código HTTP: avisa")
+  ok(S(404, "nada", 404, "nada mesmo") == true, "API sem página em / (404 dos dois lados): certa")
+  ok(S(200, "x", 301, "") == nil and S(200, "x", nil, nil) == nil, "não dá para comparar: não avisa")
+end)
+
+section("Stack: só systemd, porta antiga, token e nomes do SQL")
+if unix then
+  local function run(script, bin, home)
+    vim.fn.mkdir(home, "p")
+    local res = vim
+      .system({ "bash", "-c", script }, {
+        text = true,
+        env = { HOME = home, PATH = bin .. ":" .. vim.env.PATH, SSH_CONNECTION = "1.1.1.1 5 2.2.2.2 2222" },
+      })
+      :wait(20000)
+    return res.code, (res.stdout or "") .. (res.stderr or "")
+  end
+  H.caso("só systemd", function()
+    -- docker compose de verdade recusa "up" com a lista vazia
+    local bin = H.fake_bin({
+      docker = 'case "$*" in *" up "*|*config*) echo "no service selected" >&2; exit 1 ;; esac; exit 0',
+      curl = "exit 0",
+      sudo = 'exec env "$@"',
+    })
+    local app = { name = "bot", mode = "systemd", port = 4000, publish = { mode = "privado" } }
+    local code, out = run(Stack.stack_script({ server = "vps" }, { app }, { check = app }), bin, tmp .. "/so-systemd")
+    ok(code == 0 and out:find("OK: bot respondeu"), "app só em systemd: o deploy termina bem", out)
+  end)
+  H.caso("fecha a porta antiga", function()
+    local log = tmp .. "/firewall.log"
+    local bin = H.fake_bin({
+      docker = 'case "$*" in *config*) echo web ;; esac; exit 0',
+      curl = "exit 0",
+      sudo = 'exec env "$@"',
+    })
+    local function calls(apps)
+      local s = Stack.stack_script({ server = "vps", proxy = "caddy" }, apps, {})
+      s = s:gsub("command %-v ufw >/dev/null && grep %-qs '%^ENABLED=yes' /etc/ufw/ufw.conf", "true")
+        :gsub("sudo ufw", "echo ufw")
+        :gsub("set %-e", "set -e; exec >>'" .. log .. "' 2>&1", 1)
+      uv.fs_unlink(log)
+      run(s, bin, tmp .. "/porta-antiga")
+      return read(log) or ""
+    end
+    local web = {
+      name = "web",
+      mode = "docker",
+      port = 8080,
+      bancos = {},
+      fechar = 18081,
+      publish = { mode = "sslip", domain = "a.b.c" },
+    }
+    ok(
+      calls({ web }):find("ufw delete allow 18081/tcp", 1, true),
+      "de IP:porta para domínio: fecha a porta antiga",
+      calls({ web })
+    )
+    local other = { name = "x", mode = "docker", port = 9, bancos = {}, publish = { mode = "ip", public_port = 18081 } }
+    ok(not calls({ web, other }):find("delete allow", 1, true), "outra app usa a porta: fica aberta")
+    web.fechar = 2222
+    ok(not calls({ web }):find("delete allow", 1, true), "a porta do SSH nunca fecha")
+    web.fechar = 443
+    ok(not calls({ web }):find("delete allow", 1, true), "80 e 443 nunca fecham")
+  end)
+  H.caso("nomes do SQL", function()
+    local Bancos = require("custom.servidores.publicar.bancos_do_servidor")
+    -- como roda lá: sh -c '<criar>' com um mysql/cqlsh que só mostra o que recebeu
+    local bin = H.fake_bin({
+      mysql = 'for a; do s="$a"; done; echo "$s"',
+      cqlsh = 'for a; do s="$a"; done; echo "$s"',
+      order = "echo EXECUTOU",
+    })
+    local function got(id)
+      return select(
+        2,
+        run("sh -c " .. "'" .. Bancos.por_id[id].criar("order"):gsub("'", [['\'']]) .. "'", bin, tmp .. "/sql")
+      )
+    end
+    ok(
+      got("mysql"):find("CREATE DATABASE IF NOT EXISTS `order`; GRANT ALL PRIVILEGES ON `order`.*", 1, true),
+      "MySQL: nome entre crases, sem o shell executar",
+      got("mysql")
+    )
+    ok(
+      got("cassandra"):find('KEYSPACE IF NOT EXISTS "order" WITH', 1, true),
+      "Cassandra: nome entre aspas",
+      got("cassandra")
+    )
+  end)
+end
+H.caso("token do túnel", function()
+  H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } } }, function(Dd)
+    local Comum = require("custom.servidores.publicar.dados_de_publicacao")
+    local scripts = {}
+    local function apply(answers)
+      return H.user(answers, function()
+        H.with(require("custom.servidores.executar_com_previa"), {
+          explain = function() end,
+          confirm_run = function(_, _, s)
+            scripts[#scripts + 1] = s -- a pessoa fechou a prévia com q
+          end,
+        }, function()
+          H.with(Stack, {
+            compare = function(_, st, _, _, cb)
+              cb(st, {})
+            end,
+          }, function()
+            Stack.stack_menu(Dd.load().servers[1])
+          end)
+        end)
+      end)
+    end
+    apply({ "Cloudflare", "TOKEN-1" })
+    ok(scripts[1] and scripts[1]:find("CF_TUNNEL_TOKEN=TOKEN-1", 1, true), "o token vai no script")
+    apply({ "▶ Aplicar" })
+    ok(scripts[2] and scripts[2]:find("CF_TUNNEL_TOKEN=TOKEN-1", 1, true), "cancelou a prévia: o token não se perde")
+    if Stack.cf_token then
+      Stack.cf_token = {} -- outro Neovim, ou este reaberto
+    end
+    apply({ "▶ Aplicar", "TOKEN-2" })
+    ok(
+      scripts[3] and scripts[3]:find("CF_TUNNEL_TOKEN=TOKEN-2", 1, true),
+      "reabriu o Neovim sem ter aplicado: pede o token de novo"
+    )
+    if Stack.applied then
+      Stack.applied("vps", true)
+    end
+    ok(not Comum.stack_of("vps").cf_pendente, "aplicado: não pede mais")
+    if Stack.cf_token then
+      Stack.cf_token = {}
+    end
+  end)
+end)
+
+section("Preparar: root sem sudo, Fedora e Amazon Linux, SSH na 443 com proxy")
+H.caso("sistemas", function()
+  local function firewall_of(id, like)
+    local f
+    H.with(require("custom.servidores.ssh"), {
+      run = function(_, _, cb)
+        cb(true, ("id=%s\nlike=%s\nhas_dnf=1\nuid=0\n"):format(id, like), "")
+      end,
+    }, function()
+      Preparar.facts({}, function(x)
+        f = x
+      end)
+    end)
+    return f
+  end
+  local fed, amz = firewall_of("fedora", ""), firewall_of("amzn", "fedora")
+  ok(not Preparar.fail2ban_script(fed, 22):find("epel", 1, true), "Fedora: sem EPEL")
+  ok(
+    Preparar.docker_script(fed):find("linux/fedora/docker-ce.repo", 1, true),
+    "Fedora: repositório do Docker para Fedora"
+  )
+  ok(
+    amz.firewall == "firewalld" and not Preparar.firewall_script(amz, { 22 }):find("apt%-get"),
+    "Amazon Linux: firewalld, sem apt-get"
+  )
+  ok(
+    not Preparar.docker_script(amz):find("linux/centos", 1, true)
+      and Preparar.docker_script(amz):find("docker-compose-linux", 1, true),
+    "Amazon Linux: Docker do repositório dela + Compose"
+  )
+  if unix then
+    -- PATH sem sudo: os scripts têm de rodar como root mesmo assim
+    local bin = H.fake_bin({
+      dnf = 'echo "dnf $*"',
+      ["firewall-cmd"] = "exit 0",
+      systemctl = "exit 0",
+      sshd = "exit 0",
+      ["apt-get"] = 'echo "apt $DEBIAN_FRONTEND"',
+      ["fail2ban-client"] = "exit 0",
+      install = "exit 0",
+      tee = "cat >/dev/null",
+    })
+    for _, tool in ipairs({
+      "bash",
+      "sh",
+      "env",
+      "awk",
+      "sort",
+      "grep",
+      "seq",
+      "tr",
+      "cat",
+      "sleep",
+      "mkdir",
+      "echo",
+      "printf",
+    }) do
+      local real = vim.fn.exepath(tool)
+      if real ~= "" and not uv.fs_stat(bin .. "/" .. tool) then
+        uv.fs_symlink(real, bin .. "/" .. tool)
+      end
+    end
+    for name, s in pairs({
+      firewall = Preparar.firewall_script(fed, { 22 }),
+      fail2ban = Preparar.fail2ban_script({ pm = "apt" }, 22),
+    }) do
+      local res = vim
+        .system(
+          { bin .. "/bash", "-c", (s:gsub("/etc/", tmp .. "/etc-sem-sudo/")) },
+          { text = true, clear_env = true, env = { PATH = bin } }
+        )
+        :wait(20000)
+      ok(
+        res.code == 0 and not (res.stderr or ""):find("sudo", 1, true),
+        "root sem sudo instalado: " .. name,
+        (res.stdout or "") .. (res.stderr or "")
+      )
+    end
+    ok(vim.system({ "bash", "-n" }, { stdin = Preparar.harden_script }):wait().code == 0, "endurecer: sintaxe")
+  end
+  H.with_data({
+    servers = {},
+    stacks = { { server = "vps", proxy = "caddy" } },
+    deploys = { { name = "a", server = "vps", port = 1, publish = { mode = "dominio", domain = "a.b" } } },
+  }, function()
+    ok(
+      Preparar.proxy_wants_443 and Preparar.proxy_wants_443("vps") and not Preparar.proxy_wants_443("outro"),
+      "SSH na 443: recusa se o proxy deste servidor usa HTTPS"
+    )
+  end)
+end)

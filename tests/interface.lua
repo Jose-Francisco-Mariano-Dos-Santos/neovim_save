@@ -277,3 +277,46 @@ do
   ok(reads == 2, "e de novo quando o arquivo muda", reads)
   package.loaded["mason-registry.sources.github"] = nil
 end
+
+section("Janela de lista: ao atualizar, o cursor segue o item")
+H.caso("cursor", function()
+  local items = { { name = "b", age = 1 }, { name = "c", age = 1 } }
+  local got
+  local stage
+  local v = require("custom.base.janela_de_lista").view({
+    title = "Teste",
+    keys = {
+      {
+        "d",
+        function(it)
+          got = it and it.name
+        end,
+        "x",
+      },
+    },
+    render = function(set)
+      local lines, by = { "título" }, {}
+      if stage ~= "verificando" then
+        for _, it in ipairs(items) do
+          lines[#lines + 1] = it.name
+          by[#lines] = it
+        end
+      end
+      set(lines, by)
+    end,
+  })
+  vim.api.nvim_win_set_cursor(v.win, { 3, 0 }) -- "c"
+  items = { { name = "a", age = 2 }, { name = "b", age = 2 }, { name = "c", age = 2 } }
+  v.refresh()
+  vim.api.nvim_feedkeys("d", "x", false)
+  ok(got == "c", "entrou um item acima: a tecla age no mesmo item", got)
+  stage = "verificando"
+  v.refresh()
+  stage = nil
+  v.refresh()
+  ok(v.item() and v.item().name == "c", "tela que redesenha em duas etapas: volta para o item", vim.inspect(v.item()))
+  items = { items[1], items[2], { name = "d" } }
+  v.refresh()
+  ok(vim.api.nvim_win_get_cursor(v.win)[1] == 4, "o item sumiu: fica na linha", vim.api.nvim_win_get_cursor(v.win)[1])
+  v.close()
+end)

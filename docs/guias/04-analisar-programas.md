@@ -28,7 +28,7 @@ aberto, o programa que o `<leader>r` compilou dele; senão, pergunta. `o` troca 
 | `c` | descompila de volta para C (radare2 ou Ghidra), Java, Python, Android, WebAssembly |
 | `s` | textos dentro do arquivo, com a posição (offset) |
 | `y` `S` `b` | símbolos (`nm`) · seções (`readelf`) · bibliotecas que ele pede (lidas do arquivo, sem executar) |
-| `x` | editor hexadecimal: mude bytes e salve com `:w` (o original vira `.bak`, que nunca é trocado depois) |
+| `x` | editor hexadecimal: mude bytes e salve com `:w` (o original vira `.bak`, que nunca é trocado; recompilou o programa? a cópia nova vai para `.bak2`, `.bak3`…) |
 | `p` | `patchelf`: ver ou trocar o carregador (`ld.so`) e o rpath de um ELF, também com `.bak` |
 
 | Letra | Programa rodando |
@@ -61,7 +61,8 @@ Escolha um processo seu e:
 - copie uma região da memória para o editor hex;
 - gere um core dump (`gcore`) ou veja as variáveis de ambiente.
 
-No Ubuntu/Mint o kernel só deixa anexar a processos filhos (`ptrace_scope=1`). O
+No Ubuntu/Mint o kernel só deixa anexar a processos filhos (`ptrace_scope=1`), e isso
+barra o gdb e o strace até num programa aberto pelo Neovim. O
 painel explica e deixa escolher: `sudo` só naquele comando, ou liberar até
 reiniciar (o comando aparece numa prévia antes). Nada no sistema muda sozinho.
 

@@ -34,6 +34,8 @@ local mime = {
   pdf = "application/pdf",
   zip = "application/zip",
   mp4 = "video/mp4",
+  m4v = "video/mp4",
+  mov = "video/quicktime",
   webm = "video/webm",
   mp3 = "audio/mpeg",
   ogg = "audio/ogg",
@@ -143,8 +145,9 @@ end
 function M.resolve(root, rel)
   local parts = {}
   for seg in rel:gmatch("[^/\\]+") do
-    -- sem subir na árvore, sem ocultos e sem truques do Windows (C:, fluxos "arq:dados")
-    if seg == ".." or seg == "." or seg:sub(1, 1) == "." or seg:find("%z") or seg:find(":") then
+    -- sem subir na árvore, sem ocultos e sem truques do Windows (C:, fluxos "arq:dados");
+    -- em Linux e macOS o ":" é uma letra qualquer do nome (captura de tela com hora)
+    if seg == ".." or seg:sub(1, 1) == "." or seg:find("%z") or (O.is_win and seg:find(":")) then
       return nil
     end
     parts[#parts + 1] = seg
@@ -172,6 +175,27 @@ local function respond(client, status, ctype, body, head_only)
   client:write(head .. (head_only and "" or body), function()
     client:close()
   end)
+end
+
+--- cabeçalho Range → início, fim (contados de 0) | nil (mandar inteiro) | false (fora do arquivo).
+--- O iPhone só toca vídeo de servidor que responde em partes.
+function M.parse_range(header, size)
+  local from, to = (header or ""):match("^%s*bytes%s*=%s*(%d*)%s*%-%s*(%d*)%s*$")
+  if not from or (from == "" and to == "") then
+    return nil -- sem Range, ou várias partes de uma vez: vale responder com o arquivo inteiro
+  end
+  local a, b = tonumber(from), tonumber(to)
+  if not a then -- "-500": os últimos 500
+    if b == 0 or size == 0 then
+      return false
+    end
+    return math.max(0, size - b), size - 1
+  elseif b and b < a then
+    return nil
+  elseif a >= size then
+    return false
+  end
+  return a, math.min(b or size - 1, size - 1)
 end
 
 local function listing(real, urlpath, name, root)
@@ -260,7 +284,11 @@ function M.serve(root, host, key, name)
         if not st then
           return respond(client, "404 Not Found", "text/plain", "não encontrado", head_only)
         end
-        stats.hits = stats.hits + 1
+        local range = buf:match("\r\n[Rr][Aa][Nn][Gg][Ee]:([^\r\n]*)")
+        -- um vídeo é pedido em dezenas de partes: conta só a primeira
+        if not range or range:find("=%s*0%-") then
+          stats.hits = stats.hits + 1
+        end
         if st.type == "directory" then
           if path:sub(-1) ~= "/" then
             client:write(
@@ -281,23 +309,40 @@ function M.serve(root, host, key, name)
         if not fd then
           return respond(client, "404 Not Found", "text/plain", "não encontrado", head_only)
         end
+        local first, last = M.parse_range(range, st.size)
+        if first == false then
+          uv.fs_close(fd)
+          client:write(
+            ("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */%d\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"):format(
+              st.size
+            ),
+            function()
+              client:close()
+            end
+          )
+          return
+        end
+        local partial = first ~= nil
+        first, last = first or 0, last or st.size - 1
         local head = table.concat({
-          "HTTP/1.1 200 OK",
+          partial and ("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes %d-%d/%d"):format(first, last, st.size)
+            or "HTTP/1.1 200 OK",
           "Content-Type: " .. (mime[ext] or "application/octet-stream"),
-          "Content-Length: " .. st.size,
+          "Content-Length: " .. (last - first + 1),
+          "Accept-Ranges: bytes",
           "Cache-Control: no-store",
           "X-Content-Type-Options: nosniff",
           "Connection: close",
           "",
           "",
         }, "\r\n")
-        local offset = 0
+        local offset = first
         local function pump()
-          if head_only or offset >= st.size then
+          if head_only or offset > last then
             uv.fs_close(fd)
             return client:close()
           end
-          local data = uv.fs_read(fd, 65536, offset)
+          local data = uv.fs_read(fd, math.min(65536, last - offset + 1), offset)
           if not data or #data == 0 then
             uv.fs_close(fd)
             return client:close()

@@ -416,9 +416,9 @@ end
 local function kh(ligado, answers)
   local shown = {}
   local r
-  H.with(require("custom.servidores.seguranca.procurar_portas_abertas"), {
-    scan = function(cb)
-      cb({ ssh = { on = ligado, password = true }, ports = {}, containers = {} })
+  H.with(require("custom.servidores.este_pc.servidor_ssh"), {
+    ssh_server_status = function(cb)
+      cb({ on = ligado, password = true, port = 22 })
     end,
   }, function()
     H.with(require("custom.servidores.executar_com_previa"), {
@@ -536,4 +536,156 @@ if not O.is_win then
       H.ok(vim.deep_equal(now, { old_same }), "Esc na pergunta: nada muda", vim.inspect(now))
     end)
   end)
+end
+
+H.section("SSH deste PC: outra porta e configuração que só o root lê")
+H.caso("estado do SSH", function()
+  if H.O.is_win then
+    return
+  end
+  local dir = H.tmp .. "/sshd-estado"
+  vim.fn.mkdir(dir, "p")
+  local file = dir .. "/sshd_config"
+  local function status(conf, ports, ssh_says, err)
+    vim.fn.writefile(conf, file)
+    local got
+    local bin = H.fake_bin({ ssh = ("echo '%s' >&2; exit 255"):format(ssh_says or "") })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    H.with(H.O, {
+      listening_ports = function(cb)
+        cb(
+          vim.tbl_map(function(p)
+            return { proto = "tcp", port = p, exp = "todas", addrs = { "0.0.0.0" } }
+          end, ports),
+          err
+        )
+      end,
+    }, function()
+      H.with(Sistema, {
+        sshd_config_files = function()
+          return { file }
+        end,
+      }, function()
+        Sistema.ssh_server_status(function(s)
+          got = s
+        end)
+        H.wait(function()
+          return got ~= nil
+        end, 8000)
+      end)
+    end)
+    vim.env.PATH = path
+    return got or {}
+  end
+  local s = status({ "Port 2222", "PasswordAuthentication no" }, { 2222 })
+  H.ok(s.on and s.port == 2222 and s.password == false, "SSH na 2222: aparece ligado", vim.inspect(s))
+  s = status({ "PasswordAuthentication no" }, { 80 })
+  H.ok(s.on == false, "nada na porta do SSH: desligado")
+  if vim.uv.getuid() ~= 0 then
+    vim.fn.writefile({}, file)
+    local function closed(says)
+      vim.fn.setfperm(file, "rw-------")
+      local real = io.open
+      return H.with(io, {
+        open = function(p, m)
+          if p == file and m == "r" then
+            return nil
+          end
+          return real(p, m)
+        end,
+      }, function()
+        return status({}, { 22 }, says)
+      end)
+    end
+    s = closed("nvim@127.0.0.1: Permission denied (publickey,gssapi-with-mic).")
+    H.ok(
+      s.on and s.password == false,
+      "Fedora (só o root lê): pergunta ao sshd e vê que é só chave",
+      vim.inspect(s)
+    )
+    s = closed("nvim@127.0.0.1: Permission denied (publickey,password).")
+    H.ok(s.password == true, "Fedora: aceita senha")
+    s = closed("Connection reset")
+    H.ok(s.on and s.password == nil, "não respondeu: diz que não sabe, em vez de supor senha", vim.inspect(s))
+  end
+end)
+
+H.section("Acesso .onion: pontes e progresso")
+H.caso("pontes", function()
+  H.ok(
+    Onion.bootstrap_percent("Bootstrapped 95% (x): y\nBootstrapped 100% (done): Done") == 100,
+    "95% e 100% juntos: vale 100"
+  )
+  local lines, kind = Onion.parse_bridges(
+    "# nota\nobfs4 1.2.3.4:443 AAA cert=x iat-mode=0\nBridge obfs4 [2001:db8::1]:443 BBB cert=y\nlixo\n"
+  )
+  H.ok(
+    #lines == 2 and kind == "obfs4" and lines[1]:find("^Bridge obfs4 1.2.3.4"),
+    "lê as pontes com ou sem “Bridge”",
+    vim.inspect(lines)
+  )
+  local t = Onion.torrc("/x", 22, { lines = lines, kind = kind, client = "/bin/obfs4proxy" })
+  H.ok(
+    t:find("UseBridges 1", 1, true)
+      and t:find("ClientTransportPlugin obfs4 exec /bin/obfs4proxy", 1, true)
+      and t:find(lines[1], 1, true),
+    "o torrc do .onion usa as pontes",
+    t
+  )
+end)
+if not H.O.is_win then
+  H.caso("rede que bloqueia o Tor", function()
+    local state, path = H.tmp .. "/onion-estado", vim.env.PATH
+    vim.fn.mkdir(state .. "/acesso_onion/hs", "p")
+    vim.fn.writefile({ "obfs4 1.2.3.4:443 AAA cert=x iat-mode=0" }, state .. "/acesso_onion/pontes.txt")
+    vim.fn.writefile({ "abc.onion" }, state .. "/acesso_onion/hs/hostname")
+    vim.env.PATH = H.fake_bin({
+      obfs4proxy = "exit 0",
+      tor = 'if grep -q UseBridges "$2"; then echo "Bootstrapped 95%"; echo "Bootstrapped 100%"; else echo "Bootstrapped 10%"; fi; exec sleep 30',
+    }) .. ":" .. path
+    local real, got, proc, kind = vim.fn.stdpath, nil, nil, nil
+    local after = Onion.BLOCKED_AFTER
+    Onion.BLOCKED_AFTER = 500
+    pcall(H.with, vim.fn, {
+      stdpath = function(w)
+        return w == "state" and state or real(w)
+      end,
+    }, function()
+      Onion.start(function(onion, p)
+        got, proc = onion, p
+      end, {
+        on_bridges = function(k)
+          kind = k
+        end,
+      })
+      H.wait(function()
+        return got ~= nil
+      end, 8000)
+    end)
+    Onion.BLOCKED_AFTER, vim.env.PATH = after, path
+    pcall(function()
+      proc:kill(9)
+    end)
+    H.ok(kind == "obfs4" and got == "abc.onion", "Tor parado em 10%: tenta de novo com as pontes e abre", tostring(got))
+  end)
+end
+
+H.section("Desligar o SSH: só diz que desligou se desligou")
+if H.O.is_linux then
+  local script = (require("custom.servidores.este_pc.servidor_ssh").ssh_disable_script())
+  local real = vim.env.PATH
+  local function run(bin, input, ssh)
+    local env = { PATH = H.fake_bin(bin) .. ":" .. real, SSH_CONNECTION = ssh or "" }
+    local r = vim.system({ "bash", "-c", script }, { text = true, env = env, stdin = input or "" }):wait()
+    return r.code, r.stdout
+  end
+  local code, out = run({ sudo = "exit 1", systemctl = "exit 0" })
+  H.ok(code ~= 0 and out:find("nada mudou"), "sudo recusado: não diz que desligou", out)
+  code, out = run({ sudo = "exit 0", systemctl = 'case "$*" in *is-active*) exit 0;; esac' })
+  H.ok(code ~= 0 and out:find("NÃO desligou"), "o serviço continuou no ar: avisa", out)
+  code, out = run({ sudo = "exit 0", systemctl = "exit 3" })
+  H.ok(code == 0 and out:find("desligado"), "desligou de verdade", out)
+  code, out = run({ sudo = "exit 0", systemctl = "exit 3" }, "s\n", "1 2 3 4")
+  H.ok(code == 3, "você está por SSH: só com SIM por extenso", out)
 end

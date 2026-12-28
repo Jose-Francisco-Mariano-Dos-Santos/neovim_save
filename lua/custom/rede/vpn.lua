@@ -8,6 +8,7 @@ local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 local ui = require("custom.base.avisos_e_perguntas")
 local Lista = require("custom.base.janela_de_lista")
 local Exec = require("custom.servidores.executar_com_previa")
+local Segura = require("custom.base.acao_segura")
 local notify = ui.notifier("VPN")
 
 ---------------------------------------------------------------
@@ -166,6 +167,24 @@ function M.wg_command(item, action)
   return ("sudo wg-quick %s %s"):format(action, vim.fn.shellescape(item.name))
 end
 
+--- ligar vai protegido (sem internet pela VPN = desliga sozinho); desligar já é a volta
+function M.wg_script(item, action)
+  if action ~= "up" then
+    return M.wg_command(item, action)
+  end
+  return Segura.script({
+    fazer = M.wg_command(item, "up"),
+    desfazer = M.wg_command(item, "down"),
+    ja = item.via == "nmcli" and ("nmcli -t -f NAME connection show --active | grep -qxF %s"):format(
+      vim.fn.shellescape((item.name:gsub("[\\:]", "\\%0"))) -- o nmcli -t escapa ":" e "\"
+    ) or ("ip link show dev %s >/dev/null 2>&1 || [ -e %s ]"):format(
+      vim.fn.shellescape(item.name),
+      vim.fn.shellescape("/var/run/wireguard/" .. item.name .. ".name") -- macOS
+    ),
+    sudo = item.via ~= "nmcli",
+  })
+end
+
 --- importa um .conf. Já existe outro com o mesmo nome: pergunta no terminal (a pasta é só
 --- do root, daqui não dá para saber) e guarda o antigo. Sai com 3 se a pessoa não quiser trocar.
 function M.wg_import_script(path, dir)
@@ -302,8 +321,8 @@ function M.open()
               Exec.confirm_run(
                 nil,
                 ("WireGuard %s %s"):format(action, item.name),
-                M.wg_command(item, action),
-                Exec.finished("WireGuard " .. action, function()
+                M.wg_script(item, action),
+                Segura.terminou("WireGuard " .. action, function()
                   v.refresh()
                 end)
               )
@@ -335,12 +354,19 @@ function M.open()
               )
             end, "file")
           elseif it.kind == "tailscale" then
-            local cmd = it.on and "tailscale down" or "tailscale up"
+            -- ligar pode abrir o navegador para entrar na conta: prazo maior
+            local cmd = it.on and "tailscale down"
+              or Segura.script({
+                fazer = "tailscale up",
+                desfazer = "tailscale down",
+                ja = "tailscale status >/dev/null 2>&1",
+                prazo = 300,
+              })
             Exec.confirm_run(
               nil,
               "Tailscale",
               cmd,
-              Exec.finished("Tailscale", function()
+              Segura.terminou("Tailscale", function()
                 v.refresh()
               end)
             )

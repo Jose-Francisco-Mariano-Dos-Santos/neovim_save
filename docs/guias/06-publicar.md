@@ -57,8 +57,8 @@ Tudo que está aberto fica em `<leader>kz`, com `x` para fechar na hora.
 
 **Como o link funciona:** usa o `cloudflared` (grátis, **sem conta**); o túnel **sai**
 do seu PC, então não precisa abrir porta no roteador (funciona até com CGNAT). O
-endereço muda a cada vez. Em rede que bloqueia a Cloudflare (escolas, empresas), o
-Neovim troca sozinho para o **link reserva** do pinggy.io pela porta 443
+endereço muda a cada vez. Em rede que bloqueia a Cloudflare (escolas, empresas), ou
+se o `cloudflared` falhar, o Neovim troca sozinho para o **link reserva** do pinggy.io pela porta 443
 (`https://….free.pinggy.net/<código>/`, no máximo 1 hora). Se até isso for
 bloqueado, a cascata ainda tenta o seu servidor **chisel** e, por fim, a internet
 do celular — veja [Independência de rede](18-independencia-de-rede.md) (`<leader>kiP`).
@@ -97,6 +97,9 @@ No fim: **"No ar: https://app.1-2-3-4.sslip.io"**.
 em containers (bancos, proxy com HTTPS, Cloudflare Tunnel, as suas apps). **Todo
 script aparece antes numa prévia editável:** `<CR>` executa, `q` cancela.
 
+Funciona em Ubuntu, Debian, Oracle Linux, RHEL e parecidos, Fedora e Amazon Linux
+(neste, o fail2ban pode não existir: o passo diz isso).
+
 `<leader>kb` inspeciona o servidor (sistema, usuário, sudo, firewall, Docker, se é
 Oracle) e marca com **✓** os passos já feitos. Rode na ordem:
 
@@ -107,7 +110,7 @@ Oracle) e marca com **✓** os passos já feitos. Rode na ordem:
 | 3. Firewall | escolha "SSH + 80/443" se vai ter sites (ufw no Ubuntu/Debian, firewalld no Oracle Linux). Lista as portas em uso que vão fechar; marque as que continuam abertas | só o necessário aberto |
 | 4. fail2ban | bloqueia por 1 h quem erra o login 5 vezes; um `jail.local` seu não é alterado | |
 | 5. Docker + Compose | instala e limita os logs dos containers (10 MB × 3); um `daemon.json` seu não é alterado, e reiniciar com containers rodando é perguntado | onde tudo vai rodar |
-| 6. SSH também na 443 | entrar de redes que só liberam sites (escola, empresa) | a porta antiga continua valendo |
+| 6. SSH também na 443 | entrar de redes que só liberam sites (escola, empresa) | a porta antiga continua valendo; se o SSH recusar a mudança, volta tudo como estava. Não serve para servidor com sites em HTTPS: a 443 é do proxy |
 
 Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
 **Oracle Cloud: abrir portas**.
@@ -120,15 +123,16 @@ Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
 |---|---|
 | Nome da app | vira o nome do container/serviço (nomes de serviços, como `redis` e `caddy`, são recusados) |
 | Servidor | um dos cadastrados |
-| Como rodar | **Container** (recomendado; se não houver `Dockerfile`, oferece criar para Node, Maven, Gradle ou Go) ou **serviço systemd** (o runtime precisa estar no servidor) |
+| Como rodar | **Container** (recomendado; se não houver `Dockerfile`, oferece criar para Node, Maven, Gradle ou Go) ou **serviço systemd** (o Java ou o Node precisa estar no servidor; Maven, Gradle e o `npm run build` rodam **neste PC** antes do envio) |
 | Porta | detectada: Node 3000, Java/Go 8080. Se já for de outra app do servidor, pede outra |
 | Bancos que a app usa | já sugeridos pelo `compose.yaml` do projeto; banco que não estava no servidor é ligado sozinho |
 | Como publicar | uma das [5 formas](#as-5-formas-de-publicar) |
 
 **O que o deploy faz:**
 1. Envia o código para `~/apps/<nome>`, **sem** `.git`, `node_modules`, `target`,
-   `build`, `dist` e `.env` (Linux/macOS com `rsync`, que manda só o que mudou;
-   Windows com `tar` + `ssh`, numa pasta temporária que só troca no fim).
+   `build`, `dist` e `.env` (com `rsync` nos dois lados, manda só o que mudou; no
+   Windows ou sem ele no servidor, `tar` + `ssh`, numa pasta temporária que só troca no fim).
+   - Arquivo de `build/` ou `dist/` que **está no git** é código seu e vai.
    - **Só existe no servidor** (uploads, banco SQLite, código que você apagou aqui)?
      Aparece uma lista: tudo **fica**, e você marca o que apagar.
    - **`.env.production`, `.env.local`…** podem ter senhas: ele avisa e você escolhe
@@ -137,7 +141,8 @@ Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
    deste PC (publicado de outro computador, ou removido só da lista) aparece para
    você dizer o que **fica** e o que **sai**.
 3. No servidor, atualiza a stack, reconstrói e reinicia a app e libera as portas.
-4. Avisa: **"No ar: https://…"**.
+4. Avisa: **"No ar: https://…"**. Se a resposta que chega aqui não é a mesma que a app
+   dá dentro do servidor, avisa: pode ser a página de bloqueio da rede em que você está.
 
 Os arquivos anteriores da stack ficam em `~/stack/copias` (as 10 últimas). No envio
 por `tar`, se a app nova não responder, o código anterior continua em `~/apps/.<nome>.antigo`.
@@ -174,6 +179,8 @@ ordem: Postgres, MySQL, Oracle, SQL Server. Trocar: `<leader>kw` → **Bancos de
 | 5. Privado | `http://localhost:4000` via túnel | painel interno, banco, testes |
 
 Cada app do mesmo servidor pode usar uma forma diferente; troque em `<leader>kw` → **Mudar forma de publicar**.
+Ao sair de **IP:porta**, a porta antiga é fechada no firewall do servidor no próximo Aplicar ou
+deploy (menos se for a do SSH, 80, 443 ou de outra app).
 
 ### Receita: domínio próprio
 
@@ -198,7 +205,8 @@ Precisa de conta Cloudflare e de um domínio gerenciado por ela.
 
 1. https://one.dash.cloudflare.com → **Networks → Tunnels → Create a tunnel** → **Cloudflared** → um nome.
 2. Copie o **token** (o texto depois de `--token`).
-3. `<leader>kw` → **Cloudflare Tunnel** → cole o token (vai só para `~/stack/.env` no servidor).
+3. `<leader>kw` → **Cloudflare Tunnel** → cole o token (vai só para `~/stack/.env` no servidor;
+   se você fechar o Neovim antes do deploy, ele pede o token de novo).
 4. Deploy.
 5. No painel do túnel → **Public Hostname → Add**: subdomínio e, em *Service*, `HTTP` → `localhost:<porta da app>`.
 

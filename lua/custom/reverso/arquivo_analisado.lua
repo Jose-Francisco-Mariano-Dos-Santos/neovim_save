@@ -14,6 +14,7 @@ local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Reverso")
 
 M.path = nil ---@type string? alvo desta sessão
+M.chosen = false -- escolhido pela pessoa (fica); senão acompanha o arquivo aberto
 
 M.names = {
   elf = "ELF (Linux)",
@@ -119,6 +120,7 @@ end
 --- troca o alvo da sessão (caminho já conferido por quem chama)
 function M.set(path)
   M.path = path
+  M.chosen = path ~= nil
 end
 
 --- pergunta o arquivo (Tab completa); valor errado explica e pergunta de novo
@@ -136,20 +138,24 @@ function M.choose(cb)
     end
     return true
   end, function(v)
-    M.path = full(v)
+    M.set(full(v))
     cb(M.path)
   end, { completion = "file" })
 end
 
---- alvo atual; sem ele, o melhor candidato; sem candidato, pergunta
+--- alvo escolhido; sem escolha, o do arquivo aberto agora (não o do primeiro arquivo
+--- da sessão); sem nenhum, o último usado; senão, pergunta
 function M.get(cb)
-  if M.path and uv.fs_stat(M.path) then
+  local alive = M.path and uv.fs_stat(M.path)
+  if alive and M.chosen then
     return cb(M.path)
   end
   local first = M.candidates()[1]
   if first then
-    M.path = first
+    M.path, M.chosen = first, false
     return cb(first)
+  elseif alive then
+    return cb(M.path)
   end
   M.choose(cb)
 end

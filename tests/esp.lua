@@ -165,6 +165,33 @@ E.build()
 ok(last() == "build -e uno", "build usa a placa escolhida", last())
 E.build("-v")
 ok(last() == "build -e uno -v", "argumentos extras do :Esp vão depois", last())
+-- gravar: mostra projeto e placa; várias placas sem escolha ou arquivo de fora → pergunta
+do
+  local chosen = state[mroot].esp_env
+  local antes = #calls
+  r = user({}, function()
+    E.upload()
+  end)
+  ok(last() == "upload -e uno" and #r.prompts == 0 and r.said("multi") and r.said("uno"), "gravar diz o projeto e a placa", r.all())
+  state[mroot].esp_env, antes = nil, #calls
+  r = user({ ESC }, function()
+    E.upload()
+  end)
+  ok(#calls == antes and (r.prompts[1] or ""):find("multi", 1, true), "várias placas e nenhuma escolhida: pergunta antes de gravar", r.prompts[1])
+  user({ "uno" }, function()
+    E.upload()
+  end)
+  ok(last() == "upload -e uno" and state[mroot].esp_env == nil, "a placa respondida vale só desta vez", last())
+  state[mroot].esp_env = chosen
+  vim.fn.writefile({ "x" }, base .. "/de-fora.txt")
+  vim.cmd.edit(vim.fn.fnameescape(base .. "/de-fora.txt"))
+  antes = #calls
+  r = user({ "Não" }, function()
+    E.upload()
+  end)
+  ok(#calls == antes and (r.prompts[1] or ""):find("não é deste projeto", 1, true), "arquivo de fora aberto: pergunta dizendo o projeto", r.prompts[1])
+  vim.cmd.edit(vim.fn.fnameescape(multi .. "/platformio.ini"))
+end
 r = user({}, function()
   E.ambiente("naotem")
 end)
@@ -176,9 +203,28 @@ E.tamanho()
 ok(last() == "tamanho -e uno", "tamanho não recebe porta", last())
 state[mroot].esp_port = "/dev/ttyNAOEXISTE9"
 r = user({}, function()
+  E.monitor()
+end)
+ok(r.said("não está conectada") and last() == "monitor -e uno", "porta desconectada: o monitor avisa e usa a automática", r.all() .. " / " .. last())
+-- gravar/apagar: a automática pode ser a OUTRA placa ligada
+for _, acao in ipairs({ "upload", "up", "fs", "teste" }) do
+  local antes = #calls
+  r = user({ ESC }, function()
+    E[acao]()
+  end)
+  ok(#calls == antes and (r.prompts[1] or ""):find("ttyNAOEXISTE9"), acao .. " com a porta desconectada: para e pergunta", last())
+end
+do
+  local antes = #calls
+  r = user({ "Sim", ESC }, function()
+    E.apagar()
+  end)
+  ok(#calls == antes and #r.prompts == 2, "apagar a flash com a porta desconectada: para e pergunta", last())
+end
+user({ "automática" }, function()
   E.upload()
 end)
-ok(r.said("não está conectada") and last() == "upload -e uno", "porta desconectada: avisa e usa a automática", r.all() .. " / " .. last())
+ok(last() == "upload -e uno", "a pessoa escolheu a automática: grava", last())
 user({}, function()
   E.porta("auto")
 end)
@@ -232,7 +278,7 @@ user({ ESC }, function()
   E.apagar()
 end)
 ok(#calls == before, "apagar: “Não” e Esc não apagam nada")
-r = user({ "Sim" }, function()
+r = user({ "Sim", "Todas" }, function()
   E.apagar()
 end)
 ok(last() == "apagar" and r.prompts[1]:find("TODA"), "apagar: só roda depois do Sim", last())
@@ -329,6 +375,66 @@ if bin and not has_pio then
   end
   local function slurp(path)
     return vim.fn.filereadable(path) == 1 and table.concat(vim.fn.readfile(path), "\n") or ""
+  end
+
+  -- importar: um main.cpp na pasta do sketch não toma o lugar dele
+  local sk = base .. "/sketchs/pisca"
+  vim.fn.mkdir(sk, "p")
+  vim.fn.writefile({ "void setup() {}", "// SKETCH" }, sk .. "/pisca.ino")
+  vim.fn.writefile({ "// OUTRO" }, sk .. "/main.cpp")
+  res = esp({ "importar", sk .. "/pisca.ino", "uno", "p_pisca" })
+  ok(slurp(work .. "/p_pisca/src/main.cpp"):find("SKETCH", 1, true), "importar: src/main.cpp é o sketch", slurp(work .. "/p_pisca/src/main.cpp"))
+  ok(slurp(work .. "/p_pisca/src/main_da_pasta.cpp"):find("OUTRO", 1, true) and res.stderr:find("main_da_pasta", 1, true), "importar: o main.cpp da pasta vai com outro nome, e avisa", res.stderr)
+  -- pasta com outro nome: leva o que o sketch inclui e diz o que ficou
+  local dl = base .. "/sketchs/Meus Downloads"
+  vim.fn.mkdir(dl, "p")
+  vim.fn.writefile({ '#include "motor.h"', "void setup() {}" }, dl .. "/robo.ino")
+  vim.fn.writefile({ '#include "pinos.h"' }, dl .. "/motor.h")
+  vim.fn.writefile({ "// motor" }, dl .. "/motor.cpp")
+  vim.fn.writefile({ "#define P 2" }, dl .. "/pinos.h")
+  vim.fn.writefile({ "// nada a ver" }, dl .. "/outro.h")
+  res = esp({ "importar", dl .. "/robo.ino", "uno", "p_robo" })
+  local src = work .. "/p_robo/src/"
+  ok(vim.uv.fs_stat(src .. "motor.h") and vim.uv.fs_stat(src .. "motor.cpp") and vim.uv.fs_stat(src .. "pinos.h"), "importar de pasta com outro nome: leva os .h incluídos", res.stderr)
+  ok(not vim.uv.fs_stat(src .. "outro.h") and res.stderr:find("ficaram", 1, true) and res.stderr:find("outro.h", 1, true), "importar: diz o que ficou para trás", res.stderr)
+
+  -- gravar sem porta serial: ST-Link e Wi-Fi podem; as outras mostram o diagnóstico
+  if not H.O.is_win and vim.fn.glob("/dev/ttyUSB*") == "" and vim.fn.glob("/dev/ttyACM*") == "" then
+    vim.fn.writefile({
+      "#!/usr/bin/env bash",
+      'case "$*" in "project config"*) cat platformio.json ;; *) echo "$*" >>"$PIO_LOG" ;; esac',
+    }, fake .. "/pio-conf")
+    local plain = vim.fn.readfile(fake .. "/pio")
+    vim.fn.writefile(vim.fn.readfile(fake .. "/pio-conf"), fake .. "/pio")
+    local function up(options, sub)
+      local dir = base .. "/semporta"
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({ "[env:x]" }, dir .. "/platformio.ini")
+      vim.fn.writefile({ vim.json.encode({ { "platformio", {} }, { "env:x", options } }) }, dir .. "/platformio.json")
+      return esp({ sub or "upload" }, dir)
+    end
+    res = up({ { "platform", "ststm32@^17" }, { "board", "bluepill_f103c8" } })
+    ok(res.code == 0 and res.pio[1] == "run -t upload", "STM32 grava por ST-Link sem porta serial", res.stdout .. res.stderr)
+    res = up({ { "platform", "espressif32" }, { "upload_port", "192.168.0.50" } })
+    ok(res.code == 0 and res.pio[1] == "run -t upload", "ESP32 por Wi-Fi (upload_port com IP) grava sem porta serial", res.stdout .. res.stderr)
+    res = up({ { "platform", "atmelavr" }, { "upload_protocol", "usbasp" } })
+    ok(res.code == 0, "Arduino com USBasp grava sem porta serial", res.stdout .. res.stderr)
+    res = up({ { "platform", "espressif32" } })
+    ok(res.code ~= 0 and #res.pio == 0 and res.stdout:find("nenhuma placa", 1, true), "ESP32 comum sem porta: continua no diagnóstico", res.stdout)
+    res = up({ { "platform", "ststm32" }, { "upload_protocol", "serial" } })
+    ok(res.code ~= 0 and res.stdout:find("nenhuma placa", 1, true), "STM32 com upload_protocol=serial: precisa da porta", res.stdout)
+    -- grupo da porta serial no Arch
+    vim.fn.writefile({ "#!/bin/sh", '[ "$2" = uucp ] && echo "uucp:x:14:" || exit 2' }, fake .. "/getent")
+    vim.fn.writefile({ "#!/bin/sh", "echo users" }, fake .. "/id")
+    vim.fn.setfperm(fake .. "/getent", "rwxr-xr-x")
+    vim.fn.setfperm(fake .. "/id", "rwxr-xr-x")
+    if H.O.is_linux then
+      res = esp({ "portas" })
+      ok(res.stdout:find("usermod -aG uucp", 1, true) and not res.stdout:find("dialout", 1, true), "Arch: o grupo da porta serial é o uucp", res.stdout)
+    end
+    vim.fn.delete(fake .. "/getent")
+    vim.fn.delete(fake .. "/id")
+    vim.fn.writefile(plain, fake .. "/pio")
   end
 
   -- a lista do Neovim e a do script são a mesma

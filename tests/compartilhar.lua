@@ -444,3 +444,133 @@ else
     ok(closed and not Registro.items[e.id], "fechar na Segurança derruba o link")
   end
 end
+
+section("Compartilhar: link que caiu, Cloudflare com defeito, vídeo em partes")
+H.caso("link que caiu", function()
+  local Share = require("custom.servidores.compartilhar")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
+  local Cloudflare = require("custom.servidores.compartilhar.link_cloudflare")
+  local Pinggy = require("custom.servidores.compartilhar.link_pinggy")
+  local stop, used
+  local function share(cf_err)
+    local r
+    H.with(O, {
+      listening_ports = function(cb)
+        cb({ { proto = "tcp", port = 5199, proc = "node" } })
+      end,
+    }, function()
+      H.with(Cloudflare, {
+        ensure = function(cb)
+          cb()
+        end,
+        quick_tunnel = function(_, cb, _, on_stop)
+          stop = on_stop
+          vim.schedule(function()
+            cb(not cf_err and "https://a-b.trycloudflare.com" or nil, cf_err)
+          end)
+          return { kill = function() end }
+        end,
+      }, function()
+        H.with(Pinggy, {
+          tunnel = function(_, _, cb)
+            used = "pinggy"
+            vim.schedule(function()
+              cb("https://x.free.pinggy.net")
+            end)
+            return { kill = function() end }
+          end,
+        }, function()
+          H.with(require("custom.rede.chisel"), {
+            server = function() end,
+          }, function()
+            r = H.user({ "5199", "1 hora" }, function(rr)
+              Share.app()
+              wait(function()
+                return rr.said("no ar") or rr.said("Não consegui")
+              end, 3000)
+              if stop and not cf_err then
+                stop(1)
+              end
+            end)
+          end)
+        end)
+      end)
+    end)
+    return r
+  end
+  local r = share()
+  ok(
+    not Registro.items["app:5199:internet"] and r.said("caiu"),
+    "o cloudflared parou: o link sai de <leader>kz e avisa",
+    r.all()
+  )
+  Registro.items["app:5199:internet"] = nil
+  r = share("cloudflared terminou (código 1)")
+  ok(used == "pinggy" and r.said("no ar"), "falha comum do cloudflared: tenta o link reserva", r.all())
+  Registro.items["app:5199:internet"] = nil
+end)
+H.caso("programa do link parou", function()
+  if O.is_win then
+    return
+  end
+  local bin = H.fake_bin({
+    cloudflared = "echo 'https://abc-def.trycloudflare.com' >&2; echo 'Registered tunnel connection' >&2; sleep 0.5; exit 3",
+  })
+  local path, code = vim.env.PATH, nil
+  vim.env.PATH = bin .. ":" .. path
+  require("custom.servidores.compartilhar.link_cloudflare").quick_tunnel(4321, function() end, nil, function(c)
+    code = c
+  end)
+  wait(function()
+    return code ~= nil
+  end, 5000)
+  vim.env.PATH = path
+  ok(code == 3, "avisa quando o cloudflared para depois de o link estar no ar", code)
+end)
+H.caso("pasta", function()
+  local dir = tmp .. "/partes"
+  vim.fn.mkdir(dir, "p")
+  local f = assert(io.open(dir .. "/v.mp4", "wb"))
+  f:write("0123456789")
+  f:close()
+  if not O.is_win then
+    vim.fn.writefile({ "print" }, dir .. "/Captura 10:30:12.txt")
+  end
+  local srv = Pasta.serve(uv.fs_realpath(dir), "127.0.0.1", "k", "partes")
+  local function get(path, range)
+    local cmd = { "curl", "-s", "-i", ("http://127.0.0.1:%d/k/%s"):format(srv.port, path) }
+    if range then
+      vim.list_extend(cmd, { "-H", "Range: " .. range })
+    end
+    local res
+    vim.system(cmd, { text = true }, function(x)
+      res = x.stdout
+    end)
+    wait(function()
+      return res ~= nil
+    end, 8000)
+    return res or ""
+  end
+  if not O.is_win then
+    ok(get("Captura%2010%3A30%3A12.txt"):find("200 OK"), "arquivo com : no nome abre (Linux e macOS)")
+    H.with(O, { is_win = true }, function()
+      ok(Pasta.resolve(dir, "v.mp4:dados") == nil, "no Windows o : continua bloqueado")
+    end)
+  end
+  local r = get("v.mp4", "bytes=2-5")
+  ok(
+    r:find("206 Partial") and r:find("Content%-Range: bytes 2%-5/10") and r:match("\n([^\n]*)$") == "2345",
+    "pedido em partes (iPhone): manda só a parte",
+    r
+  )
+  r = get("v.mp4", "bytes=-3")
+  ok(r:find("206") and r:match("\n([^\n]*)$") == "789", "os últimos bytes", r)
+  ok(get("v.mp4", "bytes=50-"):find("416"), "parte que não existe: 416")
+  r = get("v.mp4")
+  ok(
+    r:find("200 OK") and r:find("Accept%-Ranges: bytes") and r:match("\n([^\n]*)$") == "0123456789",
+    "sem partes: o arquivo inteiro",
+    r
+  )
+  srv.close()
+end)

@@ -142,6 +142,16 @@ local function pubkeys()
   return keys
 end
 
+--- nome para uma VPS nova → ok, motivo
+function M.check_vps_name(name)
+  if vim.trim(name) == "" then
+    return false, "Nome vazio: dê um apelido para a VPS (ex: vps-oracle)"
+  elseif Dados.server_by_name(name) then
+    return false, "Já existe um servidor chamado " .. name .. ": escolha outro nome"
+  end
+  return true
+end
+
 --- Assistente: criar VPS na Oracle (CLI) ou explicar o painel
 function M.oci_create()
   M.oci_status(function(ok, tenancy, ads)
@@ -174,7 +184,13 @@ function M.oci_create()
         end)
       end)
     end
-    input("Nome da VPS: ", "vps-oracle", function(name)
+    -- com dois servidores de mesmo nome, abrir portas e publicar iriam para o mais antigo
+    local suggestion, n = "vps-oracle", 1
+    while Dados.server_by_name(suggestion) do
+      n = n + 1
+      suggestion = "vps-oracle-" .. n
+    end
+    ui.input_valid("Nome da VPS: ", suggestion, M.check_vps_name, function(name)
       select(
         {
           { "VM.Standard.A1.Flex", "Ampere ARM — grátis até 4 núcleos / 24 GB (recomendado)", arm = true },

@@ -20,12 +20,12 @@ compartilhamento entra na tela de Segurança (`<leader>kz`), com prazo.
 
 | Atalho | Faz |
 |---|---|
-| `<leader>kis` | **Saída**: como esta máquina chega na internet agora (IP direto × via proxy), país/provedor, DNS, VPN/Tor ativos, **teste de vazamento** e **MAC aleatório** |
+| `<leader>kis` | **Saída**: como esta máquina chega na internet agora (IP direto × via proxy), país/provedor, DNS, o que está ligado e o que está **em uso** (VPN, Tor, Xray, WARP), **teste de vazamento** e **MAC aleatório** |
 | `<leader>kiP` | **Publicar de qualquer rede** (cascata: cloudflared → pinggy → chisel → celular) |
 | `<leader>kip` | **Proxy do terminal**: perfis http/socks5, SOCKS via `ssh -D`, `proxychains` |
 | `<leader>kiv` | **VPN**: WireGuard, OpenVPN, Tailscale (subir/derrubar, status, importar) |
-| `<leader>kio` | **Tor**: SOCKS 9050, identidade nova, `torsocks`, usar como proxy do editor |
-| `<leader>kih` | **Hotspot / internet do celular**: trocar a saída, criar hotspot |
+| `<leader>kio` | **Tor**: SOCKS 9050 (e o da Central, 9150), identidade nova, `torsocks`, usar como proxy do editor |
+| `<leader>kih` | **Hotspot / internet do celular**: trocar a saída, criar e desligar hotspot |
 | `<leader>kic` | **Chisel**: túnel TCP sobre HTTP(S), passa onde SSH e cloudflared são bloqueados |
 | `<leader>kit` | **Túneis SSH** (porta de um servidor → local) |
 | `<leader>kie` | **Compartilhar** pasta ou app ([Publicar](06-publicar.md#compartilhar-uma-pasta)) |
@@ -68,8 +68,10 @@ No `<leader>kic`: tecla `S` grava a URL (`https://suavps:8080`), `A` abre o tún
 
 ## Fazer o editor sair por um proxy: `<leader>kip`
 
-Liga um proxy para **tudo** que o Neovim dispara (terminal, deploy, git, curl),
-escrevendo `http_proxy`/`https_proxy`/`all_proxy`. Perfis:
+Liga um proxy para os programas que o Neovim abre, escrevendo
+`http_proxy`/`https_proxy`/`all_proxy`. Vale para quem lê essas variáveis: curl, git por
+https, npm, pip. **O ssh não lê**: deploy, servidores, túneis e `git@…` continuam direto
+(para eles, veja [SSH bloqueado](#ssh-bloqueado-pela-rede)). Perfis:
 
 | Tipo | Exemplo | Para quê |
 |---|---|---|
@@ -81,7 +83,9 @@ Teclas na tela: `A` novo perfil · `Enter` liga · `x` desliga · `t` **testa** 
 por qual IP você sai) · `e` edita o `no_proxy` · `p` roda um comando por
 `proxychains` (para programas que ignoram as variáveis). Ao ligar, o editor
 confere sozinho se o proxy responde e avisa se não — assim você não fica com todo
-comando falhando em silêncio.
+comando falhando em silêncio. Com SOCKS, o nome do site também é resolvido pelo proxy
+(`socks5h`). Desligar devolve o proxy que o sistema já tinha, se havia um. O `ssh -D` só
+aparece como ligado depois de entrar no servidor, e abrir outro encerra o anterior.
 
 ## VPN: `<leader>kiv`
 
@@ -95,7 +99,8 @@ vista antes, porque WireGuard e OpenVPN pedem administrador):
 
 ## Tor: `<leader>kio`
 
-SOCKS em `127.0.0.1:9050`. Liga de três jeitos, conforme o que o PC permite — a
+Reconhece o Tor em `127.0.0.1:9050` e o da Central ou do Tor Browser em `9150`, e confirma
+com o site do Tor se a saída é mesmo por ele. Liga de três jeitos, conforme o que o PC permite — a
 tela só oferece os possíveis:
 
 - **usuário** (`systemctl --user`) — não precisa de root;
@@ -104,15 +109,25 @@ tela só oferece os possíveis:
   só no Tor aberto por esta tela, não no da Central nem no do endereço `.onion`.
 
 Teclas: `s` liga · `x` desliga · `n` identidade nova (novo circuito) · `t` usa o
-Tor como proxy do editor · `w` roda um comando por `torsocks`.
+Tor como proxy do editor · `w` roda um comando por `torsocks` · `b` abre o arquivo das
+**pontes** do acesso `.onion` (rede que bloqueia o Tor): sem nada nele, valem as da Central.
 
 ## Internet do celular: `<leader>kih`
 
 Quando a rede bloqueia tudo, a saída mais simples é o celular. A tela mostra a
 rota padrão de agora e os dispositivos (um celular por cabo USB aparece como
 `usb…`/`gsm`). Teclas: `w` conecta a um Wi-Fi (hotspot do telefone), `h` cria um
-hotspot deste PC, `Enter` num dispositivo o usa como saída. Usa o NetworkManager
-(`nmcli`).
+hotspot deste PC, `x` desliga o hotspot, `Enter` num dispositivo o usa como saída até ele
+desconectar (nada fica gravado). Se a única placa Wi-Fi estiver em uso, criar o hotspot
+derruba essa conexão: ele pergunta antes, e o `x` volta para ela. Usa o NetworkManager (`nmcli`).
+
+**Se der errado, desfaz sozinho.** Ligar WireGuard ou Tailscale, trocar a saída, conectar a
+outro Wi-Fi, criar hotspot e usar MAC aleatório agendam a volta **antes** de rodar. Se o comando
+falhar, a internet cair ou o Neovim fechar no meio, a rede volta a ser como era (o terminal diz
+o motivo). Sem conseguir agendar a volta, o comando nem roda. Quando o hotspot derruba o Wi-Fi
+em uso, ou quando você está por SSH, é preciso digitar `ok` no prazo. A volta com a janela
+fechada depende do systemd (Linux); no macOS ela só vale com o terminal aberto. O OpenVPN fica
+de fora: `Ctrl+C` no terminal dele desliga.
 
 > Dica: no celular, ligue por cabo e ative **ancoragem USB** (USB tethering) —
 > costuma ser mais estável que o Wi-Fi do hotspot.
@@ -121,10 +136,32 @@ hotspot deste PC, `Enter` num dispositivo o usa como saída. Usa o NetworkManage
 
 Uma tela só de leitura que responde "por onde esta máquina está saindo agora":
 IP direto, IP **via proxy** (para comparar), país e provedor, servidores DNS,
-interfaces, e se há VPN/Tor ativos. O **teste de vazamento** avisa se o proxy
+interfaces, e se a VPN ou o proxy estão mesmo em uso (um Tor ou Tailscale só ligado
+aparece à parte). Proxy fora do ar dá aviso. O **teste de vazamento** avisa se o proxy
 está ligado mas o IP é o mesmo do direto (ou seja, não está passando). Teclas:
 `y` copia o IP, `R` copia o relatório inteiro (para colar num chamado), `m`
 randomiza o MAC de uma conexão Wi-Fi (`nmcli`).
+
+## SSH bloqueado pela rede
+
+Escola, empresa e Wi-Fi público costumam cortar a porta 22: o deploy falha com "timed out",
+"Connection reset" ou "Connection closed". Tente nesta ordem:
+
+1. **SSH na porta 443** do servidor, se ele permitir e nenhum site usar a 443;
+2. **Tor, pela Central** (Linux): ao falhar, o Neovim oferece **Passar este servidor pelo túnel**.
+   O comando mostra as linhas que entram no fim do `~/.ssh/config`, pergunta e guarda uma cópia;
+3. **internet do celular** (`<leader>kih`).
+
+Só o SSH dos servidores da lista passa pelo túnel, e só com ele ligado; o GitHub e o resto
+seguem direto. No terminal: `tunel servidores` (lista), `tunel servidores add <IP>`,
+`tunel servidores rm <IP>`, `tunel down` (desliga). O Tor é mais lento e só alcança servidor
+com endereço público. Para abrir um programa só pelo túnel: `tunel abrir nvim`
+(ou `terminal`, `claude`, `navegador`).
+
+Servidor atrás de outro (`ProxyJump` ou `ProxyCommand` no `~/.ssh/config`): o teste antes do
+deploy já passa pelo mesmo caminho.
+
+> Use só onde você tem permissão: escola ou empresa pode proibir túnel.
 
 ## Qual usar quando a rede bloqueia
 
@@ -133,6 +170,7 @@ randomiza o MAC de uma conexão Wi-Fi (`nmcli`).
 | deixa sair HTTP/HTTPS normal | **cloudflared** (`<leader>kiP`) — já é o primeiro passo |
 | bloqueia a porta 7844 da Cloudflare | **pinggy 443** (automático na cascata) |
 | bloqueia SSH e cloudflared | **chisel** (`<leader>kic`) com uma VPS sua |
+| bloqueia o SSH do seu servidor | [porta 443, Tor ou celular](#ssh-bloqueado-pela-rede) |
 | bloqueia **tudo** | **internet do celular** (`<leader>kih`) |
 | você quer trocar/esconder o IP de saída | **VPN** (`<leader>kiv`) ou **Tor** (`<leader>kio`) + conferir em `<leader>kis` |
 | um CLI ignora o proxy | **proxychains** (`<leader>kip` → `p`) |

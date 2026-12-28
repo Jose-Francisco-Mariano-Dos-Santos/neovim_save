@@ -200,6 +200,78 @@ function M.envs(root)
   return out
 end
 
+--- placas do default_envs ([platformio]): só elas são usadas quando nenhuma foi escolhida
+---@return string[]
+function M.default_envs(root)
+  local out, section, inside = {}, nil, false
+  local f = io.open(root .. "/platformio.ini")
+  if not f then
+    return out
+  end
+  for line in f:lines() do
+    line = line:gsub("%s*[;#].*$", "")
+    section = line:match("^%[([^%]]+)%]") or section
+    local first = section == "platformio" and line:match("^default_envs%s*=%s*(.*)$")
+    inside = first ~= nil and first ~= false or (inside and line:match("^%s+%S") ~= nil)
+    if inside then
+      for env in (first or line):gmatch("[^,%s]+") do
+        out[#out + 1] = env
+      end
+    end
+  end
+  f:close()
+  return out
+end
+
+--- o arquivo aberto é de fora de `root`? (o projeto veio da pasta atual do Neovim)
+function M.foreign(root)
+  local file = vim.api.nvim_buf_get_name(0)
+  if file == "" or vim.bo.buftype ~= "" then
+    return false
+  end
+  local function real(p)
+    return vim.fs.normalize(uv.fs_realpath(p) or p)
+  end
+  return vim.fs.relpath(real(root), real(file)) == nil
+end
+
+--- "blink" (~/projetos/blink)
+local function project_label(root)
+  return ("“%s” (%s)"):format(vim.fs.basename(root), vim.fn.fnamemodify(root, ":~"))
+end
+
+--- Antes de gravar/apagar: mostra projeto e placa. Pergunta quando dá para errar: arquivo
+--- aberto de fora do projeto, ou várias placas e nenhuma escolhida. cb(placa só desta vez | nil)
+function M.confirm_target(root, what, cb)
+  local chosen = M.state(root).esp_env
+  local envs = M.envs(root)
+  chosen = chosen and vim.tbl_contains(envs, chosen) and chosen or nil
+  local defaults = M.default_envs(root)
+  local targets = chosen and { chosen } or (#defaults > 0 and defaults or envs)
+  local foreign = M.foreign(root) and "O arquivo aberto não é deste projeto. " or ""
+  if #targets > 1 then
+    local items = vim.list_extend(vim.deepcopy(targets), { "" }) -- "" = todas
+    return ui.select(
+      items,
+      ("%s%s %s: em qual placa? (<leader>Ee fixa a escolha)"):format(foreign, what, project_label(root)),
+      function(e)
+        return e ~= "" and e or ("Todas, uma depois da outra: " .. table.concat(targets, ", "))
+      end,
+      function(e)
+        cb(e ~= "" and e or nil)
+      end
+    )
+  end
+  local text = ("%s %s na placa %s"):format(what, project_label(root), targets[1] or "?")
+  if foreign ~= "" then
+    return ui.ask_yes(foreign .. text .. "?", function()
+      cb(nil)
+    end, true)
+  end
+  notify(text)
+  cb(nil)
+end
+
 --- bibliotecas do lib_deps (todas as placas do projeto, sem repetir)
 ---@return string[]
 function M.libs(root)
@@ -234,24 +306,33 @@ end
 
 --- opções do script com o que foi escolhido para o projeto: -e <placa> e
 --- --porta <porta>. Escolha que deixou de existir é ignorada (com aviso).
----@param want {env?:boolean, port?:boolean}
+--- want.port_ok: a porta já foi conferida (M.with_port) · want.only: placa só desta vez
+---@param want {env?:boolean, port?:boolean, port_ok?:boolean, only?:string}
 ---@return string[]
 function M.options(root, want)
   local s, out = M.state(root), {}
-  if want.env and s.esp_env then
+  if want.only then
+    vim.list_extend(out, { "-e", want.only })
+  elseif want.env and s.esp_env then
     if vim.tbl_contains(M.envs(root), s.esp_env) then
       vim.list_extend(out, { "-e", s.esp_env })
     else
-      notify("A placa “" .. s.esp_env .. "” saiu do platformio.ini: usando todas. Escolha outra com <leader>Ee", vim.log.levels.WARN)
+      notify(
+        "A placa “" .. s.esp_env .. "” saiu do platformio.ini: usando todas. Escolha outra com <leader>Ee",
+        vim.log.levels.WARN
+      )
       s.esp_env = nil
       M.save_state()
     end
   end
   if want.port and s.esp_port then
-    if uv.fs_stat(s.esp_port) then
+    if want.port_ok or uv.fs_stat(s.esp_port) then
       vim.list_extend(out, { "--porta", s.esp_port })
     else
-      notify("A porta " .. s.esp_port .. " não está conectada: usando a automática. Troque com <leader>Eo", vim.log.levels.WARN)
+      notify(
+        "A porta " .. s.esp_port .. " não está conectada: usando a automática. Troque com <leader>Eo",
+        vim.log.levels.WARN
+      )
     end
   end
   return out
@@ -282,7 +363,7 @@ function M.term(args, cwd, on_ok)
   if not need_bin() then
     return
   end
-  pcall(vim.cmd, "silent! wall")
+  require("custom.codigo.executar_projeto").save_files(cwd)
   local cmd = M.cmd(args)
   local win = Snacks.terminal.open(cmd, {
     cwd = cwd,
@@ -393,7 +474,13 @@ function M.importar(file, board)
     return with_file(file)
   end
   local current = vim.api.nvim_buf_get_name(0)
-  ui.input_valid("Sketch da Arduino IDE (.ino): ", current:match("%.ino$") and current or "", check_file, with_file, { completion = "file" })
+  ui.input_valid(
+    "Sketch da Arduino IDE (.ino): ",
+    current:match("%.ino$") and current or "",
+    check_file,
+    with_file,
+    { completion = "file" }
+  )
 end
 
 ---------------------------------------------------------------
@@ -507,24 +594,81 @@ end
 -- Compilar / gravar / monitor
 ---------------------------------------------------------------
 --- comando que roda na raiz do projeto, com a placa/porta escolhidas
----@param want? {env?:boolean, port?:boolean}
+--- want.write: grava ou apaga a placa. A porta fixada sumiu: para e pergunta, porque a
+--- automática pode ser OUTRA placa ligada.
+---@param want? {env?:boolean, port?:boolean, write?:boolean}
 local function in_project(sub, want)
+  want = want or {}
   return function(...)
-    local root = need_root()
-    if root then
-      local args = vim.list_extend({ sub }, M.options(root, want or {}))
-      M.term(vim.list_extend(args, { ... }), root)
+    local root, extra = need_root(), { ... }
+    if not root then
+      return
     end
+    local function run(w)
+      local args = vim.list_extend({ sub }, M.options(root, w))
+      M.term(vim.list_extend(args, extra), root)
+    end
+    local port = M.state(root).esp_port
+    if not want.write then
+      if M.foreign(root) then
+        notify("O arquivo aberto não é deste projeto. Usando " .. project_label(root))
+      end
+      return run(want)
+    end
+    local function go(only)
+      if not port then
+        return run({ env = want.env, port = want.port, only = only })
+      end
+      M.port_connected(port, function(on)
+        if on then
+          return run({ env = want.env, port = true, port_ok = true, only = only })
+        end
+        vim.ui.select({ "Escolher a porta", "Usar a automática só desta vez" }, {
+          prompt = ("A porta %s deste projeto não está conectada. Parei para não mexer em outra placa"):format(port),
+        }, function(_, idx)
+          if idx == 1 then
+            M.porta()
+          elseif idx == 2 then
+            run({ env = want.env, only = only })
+          end
+        end)
+      end)
+    end
+    if vim.tbl_contains(extra, "-e") then
+      return go(nil) -- :Esp upload -e uno: a placa já foi dita
+    end
+    M.confirm_target(root, sub == "apagar" and "Apagar a flash de" or sub == "teste" and "Testar" or "Gravar", go)
   end
 end
 
+--- a porta está ligada agora? → cb(bool). No Windows "COM3" não é um arquivo: pergunta ao script
+function M.port_connected(port, cb)
+  if uv.fs_stat(port) then
+    return cb(true)
+  end
+  local cmd = O.is_win and M.cmd({ "portas", "--lista" })
+  if not cmd then
+    return cb(false)
+  end
+  vim.system(cmd, { text = true }, function(res)
+    vim.schedule(function()
+      for _, p in ipairs(M.parse_ports(res.stdout)) do
+        if p.port:upper() == port:upper() then
+          return cb(true)
+        end
+      end
+      cb(false)
+    end)
+  end)
+end
+
 M.build = in_project("build", { env = true })
-M.upload = in_project("upload", { env = true, port = true })
+M.upload = in_project("upload", { env = true, port = true, write = true })
 M.monitor = in_project("monitor", { env = true, port = true })
-M.up = in_project("up", { env = true, port = true })
-M.fs = in_project("fs", { env = true, port = true })
+M.up = in_project("up", { env = true, port = true, write = true })
+M.fs = in_project("fs", { env = true, port = true, write = true })
 M.tamanho = in_project("tamanho", { env = true })
-M.teste = in_project("teste", { env = true, port = true })
+M.teste = in_project("teste", { env = true, port = true, write = true })
 M.limpar = in_project("limpar", { env = true })
 M.atualizar = in_project("atualizar")
 M.clangd = in_project("clangd")
@@ -549,7 +693,7 @@ function M.parar()
   notify("Monitor serial fechado: a porta está livre")
 end
 
-local erase = in_project("apagar", { env = true, port = true })
+local erase = in_project("apagar", { env = true, port = true, write = true })
 --- apaga a flash inteira: só depois do "Sim" ("Não" vem primeiro)
 function M.apagar()
   if need_root() then
@@ -574,7 +718,10 @@ function M.ambiente(name)
   end
   if name then
     if not vim.tbl_contains(envs, name) then
-      return notify("O projeto não tem a placa “" .. name .. "”. Tem: " .. table.concat(envs, ", "), vim.log.levels.WARN)
+      return notify(
+        "O projeto não tem a placa “" .. name .. "”. Tem: " .. table.concat(envs, ", "),
+        vim.log.levels.WARN
+      )
     end
     return set(name)
   end
@@ -598,7 +745,10 @@ function M.placa(id)
   end
   local function add(b)
     if vim.tbl_contains(M.envs(root), b) then
-      return notify("O projeto já tem a placa “" .. b .. "”. Escolha qual usar com <leader>Ee", vim.log.levels.WARN)
+      return notify(
+        "O projeto já tem a placa “" .. b .. "”. Escolha qual usar com <leader>Ee",
+        vim.log.levels.WARN
+      )
     end
     M.term({ "placa", b }, root, function()
       vim.cmd("silent! checktime")
@@ -805,7 +955,10 @@ function M.lib(action, ...)
   }
   if action then
     if not run[action] then
-      return notify("“" .. action .. "” não existe. Use: " .. table.concat(M.lib_actions, ", "), vim.log.levels.WARN)
+      return notify(
+        "“" .. action .. "” não existe. Use: " .. table.concat(M.lib_actions, ", "),
+        vim.log.levels.WARN
+      )
     end
     return run[action]()
   end
@@ -825,7 +978,10 @@ function M.command(opts)
     end)
   end
   if not vim.tbl_contains(M.subcommands, sub) then
-    return notify("Subcomando “" .. sub .. "” não existe. Use: " .. table.concat(M.subcommands, ", "), vim.log.levels.WARN)
+    return notify(
+      "Subcomando “" .. sub .. "” não existe. Use: " .. table.concat(M.subcommands, ", "),
+      vim.log.levels.WARN
+    )
   end
   M[sub](unpack(args))
 end

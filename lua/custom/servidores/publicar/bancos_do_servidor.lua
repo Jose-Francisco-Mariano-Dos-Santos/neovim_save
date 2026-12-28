@@ -102,11 +102,12 @@ M.lista = {
     -- por TCP: na 1ª vez o MySQL sobe um servidor provisório que só atende pelo socket
     pronto = [[mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent]],
     criar = function(n)
-      return ([[mysql -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS %s; GRANT ALL PRIVILEGES ON %s.* TO 'app'@'%%'"]]):format(
+      return ([[mysql -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS \`%s\`; GRANT ALL PRIVILEGES ON \`%s\`.* TO 'app'@'%%'"]]):format(
         n,
         n
       )
     end,
+    -- (nome entre crases: "order" e "user" são palavras do SQL; a \ evita que o shell execute a crase)
     padrao_existe = true,
     cliente = "mysql",
     editor = function(n, porta, senha)
@@ -297,7 +298,7 @@ M.lista = {
     pronto = CQL .. '"SELECT now() FROM system.local"',
     criar = function(n)
       return CQL
-        .. ([["CREATE KEYSPACE IF NOT EXISTS %s WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}"]]):format(
+        .. ([["CREATE KEYSPACE IF NOT EXISTS \"%s\" WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}"]]):format(
           n
         )
     end,

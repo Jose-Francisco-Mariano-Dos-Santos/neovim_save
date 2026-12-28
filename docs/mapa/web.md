@@ -10,13 +10,13 @@ Apoio ao debug no navegador (configurações do nvim-dap em plugins/web.lua)
 
 - **Quem usa:** `lua/plugins/web.lua`
 - **Depende de:** `lua/custom/web/live_server.lua`
-- **Testes que citam:** nenhum pelo nome
+- **Testes que citam:** `tests/web.lua`
 - **Funções públicas:**
   - `chrome()`: Caminho de um navegador baseado em Chromium, se houver
   - `firefox()`: Caminho do Firefox, se houver
   - `web_root()`
   - `default_url()`: URL provável do servidor de desenvolvimento do projeto
-  - `ask_url()`: Pergunta a URL (valor padrão detectado); usado como função no dap
+  - `ask_url()`: Pergunta a URL (valor padrão detectado); usado como função no dap.
 
 ## `lua/custom/web/live_server.lua`
 

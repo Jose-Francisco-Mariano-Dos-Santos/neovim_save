@@ -350,3 +350,452 @@ if not O.is_win and vim.fn.executable("bash") == 1 then
     ok(none == "" and out:find("não há regra 9", 1, true), "número que não existe: não remove nada", out)
   end)
 end
+
+section("Painel: app e SSH dizem a verdade")
+H.caso("painel", function()
+  local P = require("custom.servidores.painel_geral")
+  ok(
+    P.is_app_container("stack-api-1", "api")
+      and P.is_app_container("api", "api")
+      and not P.is_app_container("stack-minha-api-1", "api")
+      and P.is_app_container("stack-minha-api-1", "minha-api"),
+    "a app api não aparece rodando por causa da minha-api"
+  )
+  local s = { name = "vps", host = "1.2.3.4" }
+  ok(P.ssh_problem(s, "Permission denied (publickey).", true) == "nokey", "sem chave: diz sem chave")
+  local st, why = P.ssh_problem(s, "Host key verification failed.", true)
+  ok(st == "error" and why:find("chave do servidor mudou"), "chave do servidor mudou: não vira “sem chave”", why)
+  st, why = P.ssh_problem(s, "Unable to negotiate: no matching host key type\n(falha no SSH)", true)
+  ok(st == "error" and why:find("no matching host key"), "erro sem tradução: mostra a mensagem do ssh", why)
+  ok(P.ssh_problem(s, "Permission denied", false) == "off", "porta fechada: fora do ar")
+end)
+
+section("Copiar chave: não gruda na anterior")
+if not O.is_win then
+  H.caso("copiar chave", function()
+    local home = tmp .. "/casa-chave"
+    vim.fn.mkdir(home .. "/.ssh", "p")
+    local f = assert(io.open(home .. "/.ssh/authorized_keys", "wb"))
+    f:write("ssh-ed25519 AAAA eu") -- sem quebra de linha no fim
+    f:close()
+    local script = Remotos.copy_key_script or "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+    vim.system({ "sh", "-c", script }, { stdin = "ssh-ed25519 BBBB novo\n", env = { HOME = home } }):wait(5000)
+    ok(
+      vim.deep_equal(
+        vim.fn.readfile(home .. "/.ssh/authorized_keys"),
+        { "ssh-ed25519 AAAA eu", "ssh-ed25519 BBBB novo" }
+      ),
+      "arquivo sem quebra de linha no fim: as duas chaves valem",
+      table.concat(vim.fn.readfile(home .. "/.ssh/authorized_keys"), "|")
+    )
+  end)
+end
+H.caso("copiar chave (Windows)", function()
+  H.with(O, { is_win = true }, function()
+    local s =
+      require("custom.servidores.este_pc.servidor_ssh").ssh_enable_script("ssh-ed25519 AAAA eu", "eu", "1.2.3.4")
+    ok(
+      not s:find("Add-Content -Path $ak -Value", 1, true) and s:find('EndsWith("`n")', 1, true),
+      "Windows: confere a quebra de linha antes de somar a chave",
+      s
+    )
+  end)
+end)
+
+section("Serviços: o que caiu ou foi parado por aqui não some")
+H.caso("serviços", function()
+  local Servicos = require("custom.servidores.servicos")
+  local cmds = {}
+  local out = "ssh.service loaded active running OpenBSD\n● backup.service loaded failed failed Cópia da noite\n"
+  local shown
+  local function open(answers)
+    return user(answers, function()
+      local real = vim.ui.select
+      vim.ui.select = function(items, o, cb)
+        if type(items[1]) == "table" and items[1].unit then
+          shown = vim.tbl_map(o.format_item, items)
+        end
+        return real(items, o, cb)
+      end
+      H.with(Ssh, {
+        run = function(_, cmd, cb)
+          cmds[#cmds + 1] = cmd
+          cb(
+            true,
+            cmd:find("loja.service", 1, true)
+                and out .. "@@parados\nId=loja.service\nDescription=Loja\nLoadState=loaded\n"
+              or out,
+            ""
+          )
+        end,
+        term = function() end,
+      }, function()
+        Servicos.services({ name = "vps", host = "1.2.3.4" })
+      end)
+    end)
+  end
+  open({ ESC })
+  ok(
+    cmds[1]:find("failed") and table.concat(shown, "\n"):find("falhou.*backup"),
+    "o serviço que falhou aparece, e primeiro",
+    table.concat(shown, "\n")
+  )
+  out = out .. "loja.service loaded active running Loja\n"
+  open({ "loja", "Parar", "Sim" })
+  out = out:gsub("loja.service.*", "")
+  open({ ESC })
+  ok(
+    table.concat(shown, "\n"):find("parado.*loja"),
+    "o que você parou por aqui continua na lista",
+    table.concat(shown, "\n")
+  )
+end)
+
+section("Túnel: espera ficar de pé; dois servidores com o mesmo banco")
+if not O.is_win then
+  H.caso("túnel", function()
+    local python = vim.fn.executable("python3") == 1
+    -- ssh de mentira: demora 2,5 s para "entrar" e só então escuta na porta local
+    local bin = H.fake_bin({
+      ssh = [[case "$*" in *recusa*) echo "Permission denied" >&2; exit 255 ;; esac
+sleep 2.5
+for a; do case "$a" in *:127.0.0.1:*) p=${a%%:*} ;; esac; done
+exec python3 -c "import socket,time,sys
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',int(sys.argv[1]))); s.listen(9); time.sleep(20)" "$p"]],
+    })
+    local path = vim.env.PATH
+    vim.env.PATH = bin .. ":" .. path
+    H.with_data({ servers = { { name = "a", host = "1.2.3.4" }, { name = "b", host = "recusa" } } }, function()
+      local probe = uv.new_tcp()
+      probe:bind("127.0.0.1", 0)
+      local port = probe:getsockname().port
+      probe:close()
+      local open, t = nil, { server = "a", ["local"] = port, remote = 5432 }
+      if python then
+        user({}, function()
+          Tuneis.tunnel_start(t, function()
+            Monitor.check("127.0.0.1:" .. port, function(up)
+              open = up
+            end)
+          end)
+          wait(function()
+            return open ~= nil
+          end, 10000)
+        end)
+        ok(open == true, "só segue com o túnel de pé (a conexão demorou mais de 2 s)", tostring(open))
+        ok(Tuneis.free_port(port) ~= port, "outro servidor com o mesmo banco: usa outra porta local")
+        user({}, function()
+          Tuneis.tunnel_stop(t)
+        end)
+      end
+      local res
+      user({}, function()
+        Tuneis.tunnel_start({ server = "b", ["local"] = port + 1, remote = 5432 }, function(up)
+          res = tostring(up)
+        end)
+        wait(function()
+          return res ~= nil
+        end, 5000)
+      end)
+      ok(res == "false", "o túnel não subiu: não segue como se estivesse aberto", res)
+    end)
+    vim.env.PATH = path
+  end)
+end
+
+section("Checagens: localhost, nomes repetidos e PC sem curl")
+H.caso("checagens", function()
+  local function check(target)
+    local res
+    Monitor.check(target, function(...)
+      res = { ... }
+    end)
+    wait(function()
+      return res ~= nil
+    end, 8000)
+    return res or {}
+  end
+  local srv = uv.new_tcp()
+  srv:bind("127.0.0.1", 0) -- só IPv4: o localhost costuma resolver primeiro para ::1
+  srv:listen(8, function() end)
+  local port = srv:getsockname().port
+  H.with(uv, {
+    getaddrinfo = function(_, p, _, cb)
+      cb(nil, { { addr = "::1", port = tonumber(p) }, { addr = "127.0.0.1", port = tonumber(p) } })
+    end,
+  }, function()
+    local r = check("localhost:" .. port)
+    ok(r[1] == true, "localhost: tenta o IPv4 depois do IPv6", r[2])
+  end)
+  H.with(O, {
+    has = function(b)
+      return b ~= "curl" and vim.fn.executable(b) == 1
+    end,
+  }, function()
+    local path = vim.env.PATH
+    vim.env.PATH = H.fake_bin({})
+    local good, r = pcall(check, "http://127.0.0.1:" .. port .. "/x")
+    vim.env.PATH = path
+    ok(
+      good and r[1] == true and tostring(r[2]):find("sem curl"),
+      "URL sem curl: confere a porta e diz isso",
+      vim.inspect(r)
+    )
+  end)
+  H.with_data({ servers = {} }, function(Dd)
+    for _, target in ipairs({ "https://site.com/api", "https://site.com/loja" }) do
+      H.with(vim.ui, {
+        input = function(o, cb)
+          cb(o.prompt:find("Alvo") and target or o.default)
+        end,
+      }, function()
+        H.with(vim, { notify = function() end }, function()
+          Monitor.add_check()
+        end)
+      end)
+    end
+    local c = Dd.load().checks
+    ok(c[1].name ~= c[2].name, "dois alvos no mesmo host: nomes diferentes", c[1].name .. " / " .. c[2].name)
+    -- cadastros antigos já têm nomes iguais: os resultados não se misturam
+    Dd.save({ checks = { { name = "x", target = "127.0.0.1:" .. port }, { name = "x", target = "127.0.0.1:1" } } })
+    local done
+    Monitor.results = {}
+    Monitor.check_all(function()
+      done = true
+    end, true)
+    wait(function()
+      return done
+    end, 8000)
+    ok(
+      vim.tbl_count(Monitor.results) == 2,
+      "nomes iguais já salvos: cada um com o seu resultado",
+      vim.inspect(Monitor.results)
+    )
+    Monitor.results = {}
+  end)
+  srv:close()
+end)
+
+section("<leader>ko: rede que cai e servidor que não é Linux")
+H.caso("ko", function()
+  local base = table.concat(Ssh.ssh_base({ host = "1.2.3.4" }, { batch = true }), " ")
+  ok(
+    base:find("ServerAliveInterval=15", 1, true) and base:find("ServerAliveCountMax=3", 1, true),
+    "conexão morta é percebida em ~45 s",
+    base
+  )
+  if not O.is_win then
+    -- "macOS": sem /proc, free, nproc nem ip; sysctl e vm_stat no lugar
+    local bin = H.fake_bin({
+      free = "exit 127",
+      nproc = "exit 127",
+      ip = "exit 127",
+      sysctl = "echo 8",
+      uptime = '[ "$1" = -p ] && exit 1; echo "up 3 days"',
+    })
+    local res = vim
+      .system(
+        { "bash", "-c", Remotos.status_script or "exit 9" },
+        { text = true, env = { PATH = bin .. ":" .. vim.env.PATH } }
+      )
+      :wait(10000)
+    ok(
+      res.stdout:find("up 3 days") and res.stdout:find("núcleos: 8"),
+      "Status funciona sem os programas do Linux",
+      res.stdout .. res.stderr
+    )
+  end
+end)
+
+section("Oracle: duas VPS com o mesmo nome")
+H.with_data({ servers = { { name = "vps-oracle", host = "1.1.1.1" } } }, function()
+  local Oracle = require("custom.servidores.publicar.oracle_cloud")
+  ok(
+    not Oracle.check_vps_name("vps-oracle") and Oracle.check_vps_name("vps-oracle-2"),
+    "nome que já existe é recusado (as portas abririam no servidor antigo)"
+  )
+end)
+
+section("~/.ssh/config: Match e Include")
+H.caso("ssh config", function()
+  local home = H.tmp .. "/casa-ssh"
+  vim.fn.mkdir(home .. "/.ssh/extra", "p")
+  local function put(name, lines)
+    vim.fn.writefile(lines, home .. "/.ssh/" .. name)
+  end
+  put("config", {
+    "Host vps",
+    "  HostName 1.2.3.4",
+    'Match host 9.9.9.9 exec "true"',
+    "  User errado",
+    "  Port 9999",
+    "Include extra/*.conf",
+    "Include config",
+  })
+  put("extra/a.conf", { "Host casa", "  HostName 5.6.7.8", "  User eu", "Include extra/a.conf ~/.ssh/config" })
+  local real = vim.fn.expand
+  local list = H.with(vim.fn, {
+    expand = function(p, ...)
+      if type(p) == "string" and p:sub(1, 1) == "~" then
+        return home .. p:sub(2)
+      end
+      return real(p, ...)
+    end,
+  }, function()
+    return Dados.servers({ servers = {}, hidden = {} })
+  end)
+  local by = {}
+  for _, s in ipairs(list) do
+    by[s.name] = s
+  end
+  ok(
+    by.vps and by.vps.user == nil and by.vps.port == nil,
+    "o que está no Match não vai para o Host de cima",
+    vim.inspect(by.vps)
+  )
+  ok(
+    by.casa and by.casa.host == "5.6.7.8" and by.casa.user == "eu",
+    "lê os hosts dos arquivos incluídos",
+    vim.inspect(list)
+  )
+  ok(#list == 2, "arquivo que inclui a si mesmo: não trava nem repete", #list)
+end)
+
+section("SSH em rede bloqueada: motivo, salto e túnel")
+H.caso("rede bloqueada", function()
+  local s = { name = "vps", host = "203.0.113.5", user = "eu" }
+  for _, e in ipairs({ "Connection reset by peer", "kex_exchange_identification: Connection closed by remote host" }) do
+    local hint = Ssh.ssh_error_hint(s, e, true)
+    ok(hint:find("bloqueia SSH", 1, true), e .. ": explica", hint)
+  end
+  local term = table.concat(Ssh.ssh_base(s, { tty = true }), " ")
+  local every, count = term:match("ServerAliveInterval=(%d+)"), term:match("ServerAliveCountMax=(%d+)")
+  ok(every and every * count >= 240, "terminal não congela quando a rede cai, e tolera uns 5 min", term)
+
+  if O.is_win then
+    return
+  end
+  local path, Monitor = vim.env.PATH, require("custom.servidores.monitor")
+  -- ssh falso: -G responde o caminho; sem ele, entra ou falha conforme o arquivo "cai"
+  local dir = H.tmp .. "/ssh-salto"
+  vim.fn.mkdir(dir, "p")
+  vim.env.PATH = H.fake_bin({
+    ssh = ([=[case "$*" in
+*-G*) sleep 0.3; echo "hostname 203.0.113.5"; echo "port 22"; [ -e '%s/salto' ] && echo "proxyjump porteiro"; exit 0;;
+*) [ -e '%s/cai' ] && { echo "Connection closed by UNKNOWN port 65535" >&2; exit 255; }; exit 0;; esac]=]):format(
+      dir,
+      dir
+    ),
+    socat = "exit 0",
+    tunel = "exit 0 # servidores_cmd",
+  }) .. ":" .. path
+  local tested, went
+  local function try(answers)
+    tested, went = nil, nil
+    return H.user(answers, function(r)
+      H.with(Monitor, {
+        check = function(t, cb)
+          tested = tested or t -- depois vêm a 443 e a 80, da explicação
+          vim.schedule(function()
+            cb(false, "tempo esgotado")
+          end)
+        end,
+      }, function()
+        local t0 = uv.hrtime()
+        Ssh.ensure_reachable(s, function()
+          went = true
+        end)
+        r.ms = (uv.hrtime() - t0) / 1e6
+        wait(function()
+          return went or #r.prompts > 0
+        end, 8000)
+      end)
+    end)
+  end
+  local fine, err = pcall(function()
+    vim.fn.writefile({}, dir .. "/salto")
+    local r = try({})
+    ok(went and not tested, "com ProxyJump: testa pelo próprio ssh, não pela porta", r.all())
+    ok(r.ms < 200, "e sem travar a tela", r.ms)
+    vim.fn.writefile({}, dir .. "/cai")
+    r = try({ H.ESC })
+    ok(
+      not went and (r.prompts[1] or ""):find("porteiro", 1, true),
+      "salto fora do ar: diz por onde passa",
+      r.prompts[1]
+    )
+    vim.fn.delete(dir .. "/salto")
+    local ran
+    H.with(require("custom.servidores.executar_com_previa"), {
+      confirm_run = function(_, _, cmd)
+        ran = cmd
+      end,
+    }, function()
+      r = try({ "Passar este servidor pelo túnel da Central (Tor)" })
+      wait(function()
+        return ran
+      end, 2000)
+    end)
+    ok(tested == "203.0.113.5:22", "sem salto: testa a porta como antes", tested)
+    ok(
+      (ran or ""):find("servidores add '203.0.113.5'", 1, true),
+      "bloqueado: oferece o túnel da Central",
+      ran or r.all()
+    )
+  end)
+  vim.env.PATH = path
+  Ssh.proxied = {}
+  if not fine then
+    error(err, 0)
+  end
+end)
+
+section("Serviços: reiniciar ou parar não derruba a sessão nem o SSH")
+H.caso("serviços essenciais", function()
+  local Servicos = require("custom.servidores.servicos")
+  local function act(unit, action, answer, server)
+    local ran = {}
+    local r = user({ unit, action, answer }, function()
+      H.with(Ssh, {
+        run = function(_, _, cb)
+          cb(true, unit .. ".service loaded active running X\n", "")
+        end,
+        term = function(_, cmd)
+          ran[#ran + 1] = cmd
+        end,
+      }, function()
+        Servicos.services(server)
+      end)
+    end)
+    return ran, r
+  end
+  local vps = { name = "vps", host = "1.2.3.4" }
+  local ran, r = act("docker", "Reiniciar", "Não", vps)
+  ok(
+    #ran == 0 and (r.prompts[3] or ""):find("containers"),
+    "reiniciar o docker: pergunta antes",
+    vim.inspect(r.prompts)
+  )
+  ran = act("NetworkManager", "Reiniciar", "Não", vps)
+  ok(#ran == 0, "reiniciar a rede: pergunta antes")
+  ran = act("cron", "Reiniciar", nil, vps)
+  ok(#ran == 1, "reiniciar um serviço comum: direto")
+  for _, unit in ipairs({ "lightdm", "gdm3", "dbus", "systemd-logind", "getty@tty1", "user@1000" }) do
+    local _, blocked = Servicos.risk(unit, nil, "restart")
+    ok(blocked, "neste PC, " .. unit .. " nunca roda por aqui")
+  end
+  local _, remote = Servicos.risk("dbus", vps, "restart")
+  ok(not remote, "no servidor, avisa em vez de proibir")
+  ok(
+    Servicos.restart_command("ssh", vps):find("^sudo sshd %-t && sudo systemctl restart ssh"),
+    "reiniciar o ssh: só com a configuração válida"
+  )
+  for name, want in pairs({ RpcSs = true, ["com.apple.WindowServer"] = true, Dhcp = false, Spooler = false }) do
+    local _, no = Servicos.risk_other(name)
+    ok(
+      (no or false) == want,
+      "Windows/macOS: " .. name .. (want and " nunca roda por aqui" or " pode, perguntando antes")
+    )
+  end
+  ok(Servicos.risk_other("Dhcp"):find("rede"), "Windows: avisa quando é a rede")
+end)

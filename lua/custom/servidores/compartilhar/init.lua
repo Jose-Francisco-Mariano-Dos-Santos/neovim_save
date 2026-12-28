@@ -61,11 +61,28 @@ end
 --- publica (rede local ou internet) um serviço já rodando em 127.0.0.1/0.0.0.0:port
 local function expose(opts)
   -- opts: {label, id, port, audience, ttl, suffix, close, stats, host}
+  local entry -- o item em <leader>kz, quando o link está no ar
+  --- o programa do link parou sozinho: o link não abre mais, então sai da lista
+  local function dropped(code)
+    if entry and Registro.items[opts.id] == entry then
+      Registro.unregister(opts.id)
+      pcall(opts.close)
+      notify(
+        ("O link de %s caiu (código %s) e não abre mais:\n%s\n\nCompartilhe de novo em <leader>ke."):format(
+          opts.label,
+          tostring(code),
+          entry.url
+        ),
+        vim.log.levels.WARN
+      )
+    end
+  end
   local function register(url, method)
     -- dois pedidos iguais ao mesmo tempo: o 1º link não pode ficar no ar fora da lista
     if Registro.items[opts.id] then
       Registro.close(opts.id, "trocado pelo link novo")
     end
+    local lan, ifname, vpn = O.lan_ip()
     local e = Registro.register({
       id = opts.id,
       label = opts.label,
@@ -76,6 +93,7 @@ local function expose(opts)
       close = opts.close,
       method = method, -- qual caminho pôs no ar (cloudflared / pinggy / chisel)
     })
+    entry = e
     if opts.stats then
       -- contador de acessos aparece na tela de Segurança
       setmetatable(e, {
@@ -94,7 +112,11 @@ local function expose(opts)
         method and (" via " .. method) or "",
         url,
         opts.ttl and Registro.human(opts.ttl) or "sem prazo",
-        opts.audience == "internet" and "" or M.LAN_TIP
+        opts.audience == "internet" and ""
+          or lan and vpn and ("\n\nEste PC está só na VPN (%s): o endereço só abre em aparelhos da mesma VPN."):format(
+            ifname
+          )
+          or M.LAN_TIP
       )
     )
   end
@@ -114,23 +136,33 @@ local function expose(opts)
       if not server then
         pcall(opts.close) -- derruba o servidor local da pasta/app
         return notify(
-          ("Não consegui criar o link: %s\n\nA rede bloqueia cloudflared e pinggy."):format(tostring(prev_err))
+          ("Não consegui criar o link: %s\n\nNem o cloudflared nem o pinggy funcionaram."):format(tostring(prev_err))
             .. " Opções: configure um servidor chisel (<leader>kic) ou use a internet do celular (<leader>kih).",
           vim.log.levels.ERROR
         )
       end
       local host = server:match("//([^:/]+)")
       local rport = opts.port < 1024 and opts.port + 20000 or opts.port
-      notify("Cloudflare e pinggy bloqueados: tentando pelo seu servidor chisel...")
+      notify("Cloudflare e pinggy não funcionaram: tentando pelo seu servidor chisel...")
       Chisel.ensure(function()
-        Chisel.client_reverse(server, rport, opts.port, function()
-          local inner = opts.close
-          opts.close = function()
-            Chisel.stop(server, rport, opts.port)
-            pcall(inner)
+        Chisel.client_reverse(
+          server,
+          rport,
+          opts.port,
+          function()
+            local inner = opts.close
+            opts.close = function()
+              Chisel.stop(server, rport, opts.port)
+              pcall(inner)
+            end
+            register(("http://%s:%d%s"):format(host, rport, opts.suffix or ""), "chisel")
+          end,
+          dropped,
+          function()
+            pcall(opts.close) -- nada no ar: derruba o servidor local da pasta/app
+            notify("Nenhum caminho funcionou. Tente a internet do celular (<leader>kih).", vim.log.levels.ERROR)
           end
-          register(("http://%s:%d%s"):format(host, rport, opts.suffix or ""), "chisel")
-        end)
+        )
       end)
     end
     local function on_url(url, err, method)
@@ -146,19 +178,25 @@ local function expose(opts)
       register(url .. (opts.suffix or ""), method)
     end
     proc = Cloudflare.quick_tunnel(opts.port, function(url, err)
-      if url or err ~= Cloudflare.BLOCKED then
+      if url then
         return on_url(url, err, "cloudflared")
       end
-      -- porta 7844 fechada nesta rede: tenta o link reserva pela 443 (máx. 1 h)
+      -- porta 7844 fechada nesta rede, limite de links, cloudflared com defeito…: em
+      -- qualquer falha tenta o link reserva pela 443 (máx. 1 h)
       kill()
       if not opts.ttl or opts.ttl > Pinggy.MAX then
         opts.ttl = Pinggy.MAX
       end
-      notify("A Cloudflare está bloqueada nesta rede: usando o link reserva pela porta 443 (pinggy.io, máx. 1 h)...")
+      notify(
+        (
+          err == Cloudflare.BLOCKED and "A Cloudflare está bloqueada nesta rede"
+          or ("A Cloudflare falhou (%s)"):format(err)
+        ) .. ": usando o link reserva pela porta 443 (pinggy.io, máx. 1 h)..."
+      )
       proc = Pinggy.tunnel(opts.port, "http", function(u, e)
-        on_url(u, e and (e .. "\n\n" .. Cloudflare.BLOCKED), "pinggy (porta 443)")
-      end, opts.host)
-    end, opts.host)
+        on_url(u, e and (e .. "\n\n" .. tostring(err)), "pinggy (porta 443)")
+      end, opts.host, dropped)
+    end, opts.host, dropped)
   else
     -- ufw ligado: a porta só abre para a rede local enquanto durar
     local fw = PortaTemp.open(opts.port, lan_ip(), "durar o compartilhamento")
@@ -261,7 +299,10 @@ end
 
 --- Compartilhar uma app que já está rodando neste PC (pela internet)
 function M.app()
-  O.listening_ports(function(all)
+  O.listening_ports(function(all, err)
+    if err then
+      notify(err .. ". Digite a porta da app.", vim.log.levels.WARN)
+    end
     local ports = vim.tbl_filter(function(e)
       return e.proto == "tcp" and e.port >= 1024 and e.proc ~= nil and e.proc ~= "cloudflared" and e.proc ~= "nvim"
     end, all)

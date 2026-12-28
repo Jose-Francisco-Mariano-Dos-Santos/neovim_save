@@ -8,6 +8,7 @@
 -- Config opcional: um módulo `uteis` no seu runtimepath
 -- (ex: lua/uteis.lua ou lua/uteis/init.lua) retornando:
 --   return { author = "Seu Nome", email = "voce@exemplo.com" }
+-- Sem ele, o autor vem do git (git config user.name / user.email).
 ------------------------------------------------------------------
 
 local M = {}
@@ -26,14 +27,27 @@ end
 -- Memoizado: evita refazer pcall(require, ...) e realocar a tabela
 -- a cada arquivo criado (antes era chamado até 2x por arquivo).
 local author_config_cache
+
+local function git_config(key)
+  if vim.fn.executable("git") == 0 then
+    return nil
+  end
+  local ok, res = pcall(function()
+    return vim.system({ "git", "config", "--get", key }, { text = true }):wait(2000)
+  end)
+  local value = ok and res.code == 0 and trim(res.stdout or "") or ""
+  return value ~= "" and value or nil
+end
+
+--- { author?, email? }: nil quando nem o lua/uteis.lua nem o git dizem
 local function get_author_config()
   if author_config_cache then
     return author_config_cache
   end
   local ok, cfg = pcall(require, "uteis")
   author_config_cache = {
-    author = (ok and cfg.author) or "Draedon: JFMS",
-    email = (ok and cfg.email) or "josefranciscomariano.santos@gmail.com",
+    author = (ok and cfg.author) or git_config("user.name"),
+    email = (ok and cfg.email) or git_config("user.email"),
   }
   return author_config_cache
 end
@@ -49,7 +63,8 @@ end
 
 -- Execução assíncrona (não trava o editor), notifica ao terminar.
 -- `cmd` pode ser string (shell) ou lista (argv), como em vim.fn.jobstart.
-local function run_async(cmd, cwd, label)
+-- after(ok) → mensagem de erro | nil: roda antes do aviso (ex.: pôr o arquivo pronto no lugar)
+local function run_async(cmd, cwd, label, after)
   label = label or (type(cmd) == "table" and table.concat(cmd, " ") or cmd)
   local stderr_lines = {}
   local job_opts = {
@@ -59,7 +74,10 @@ local function run_async(cmd, cwd, label)
       stderr_lines = data
     end,
     on_exit = function(_, code)
-      if code == 0 then
+      local problem = after and after(code == 0)
+      if problem then
+        vim.notify("✘ " .. label .. ":\n" .. problem, vim.log.levels.ERROR)
+      elseif code == 0 then
         vim.notify("✔ " .. label, vim.log.levels.INFO)
       else
         local err = trim(table.concat(stderr_lines, "\n"))
@@ -76,12 +94,26 @@ local function run_async(cmd, cwd, label)
   vim.fn.jobstart(cmd, job_opts)
 end
 
+--- Pasta do arquivo atual. Com o foco no terminal ou no explorer, vale o arquivo
+--- da janela de código; sem nenhum, a pasta do Neovim
+local function current_file()
+  require("custom.codigo.executar_projeto").focus_code()
+  return vim.bo.buftype == "" and vim.fn.expand("%:p") or ""
+end
+
+local function current_dir()
+  local file = current_file()
+  local dir = file ~= "" and vim.fs.dirname(file) or ""
+  return dir ~= "" and vim.fn.isdirectory(dir) == 1 and dir or vim.fn.getcwd()
+end
+
 local function prompt_run_command()
+  local dir = current_dir()
   ui.input("Comando (roda na pasta do arquivo atual): ", "", function(cmd)
     if cmd == "" then
       return
     end
-    run_async(cmd, vim.fn.expand("%:p:h"), cmd)
+    run_async(cmd, dir, cmd)
   end, "shellcmd")
 end
 
@@ -164,7 +196,7 @@ end
 -- 6) Compactação / Descompactação / Envio
 ---------------------------------------------------------------
 local function current_target()
-  local path = vim.fn.expand("%:p")
+  local path = current_file()
   if path == "" then
     path = vim.fn.getcwd()
   end
@@ -181,8 +213,15 @@ local function saved_target()
   return src
 end
 
---- pergunta onde salvar; se já existe, confirma antes de trocar → cb(caminho absoluto)
-local function ask_output(prompt, default, dir, cb)
+--- pergunta onde salvar; se já existe, confirma antes de trocar.
+--- cb(temporário, pronto): o pacote nasce num arquivo ao lado e só toma o lugar do
+--- antigo quando termina certo (`pronto` é o `after` do run_async).
+local function ask_output(prompt, src, ext, cb)
+  local dir = vim.fn.fnamemodify(src, ":h")
+  local default = vim.fn.fnamemodify(src, ":t:r") .. ext
+  if default == vim.fn.fnamemodify(src, ":t") then
+    default = default .. ext -- o próprio .zip está aberto: não sugere o nome dele
+  end
   ui.input(prompt, default, function(out)
     if out == "" then
       return
@@ -191,13 +230,33 @@ local function ask_output(prompt, default, dir, cb)
     if out:match("^[/~]") or out:match("^%a:[/\\]") then
       abs = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(out), ":p"))
     end
-    if not vim.uv.fs_stat(abs) then
-      return cb(abs)
+    if ext == ".zip" and not abs:lower():match("%.zip$") then
+      abs = abs .. ext -- zip e tar -a decidem o formato pela extensão
     end
-    ui.ask_yes(("%s já existe. Substituir?"):format(vim.fn.fnamemodify(abs, ":~")), function()
-      vim.fn.delete(abs) -- o zip ACRESCENTARIA ao arquivo antigo em vez de trocar
-      cb(abs)
-    end, true)
+    local stat = vim.uv.fs_stat(abs)
+    local function go()
+      -- mesma pasta (a troca é instantânea) e mesma extensão no fim do nome
+      local tmp = ("%s/.parcial-%d-%s"):format(vim.fs.dirname(abs), vim.uv.hrtime(), vim.fs.basename(abs))
+      cb(tmp, function(ok)
+        if not ok then
+          vim.uv.fs_unlink(tmp)
+          return
+        end
+        local done, err = vim.uv.fs_rename(tmp, abs)
+        if not done then
+          vim.uv.fs_unlink(tmp)
+          return "não consegui gravar " .. abs .. ": " .. tostring(err)
+        end
+      end)
+    end
+    if not stat then
+      return go()
+    elseif stat.type == "directory" then
+      return vim.notify(abs .. " é uma pasta: escolha outro nome", vim.log.levels.WARN)
+    elseif vim.uv.fs_realpath(abs) == vim.uv.fs_realpath(src) then
+      return vim.notify("Esse é o próprio arquivo que seria compactado: escolha outro nome", vim.log.levels.WARN)
+    end
+    ui.ask_yes(("%s já existe. Substituir?"):format(vim.fn.fnamemodify(abs, ":~")), go, true)
   end, "file")
 end
 
@@ -208,16 +267,16 @@ local function compress_zip()
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  ask_output("Salvar .zip como: ", vim.fn.fnamemodify(src, ":t:r") .. ".zip", dir, function(out)
+  ask_output("Salvar .zip como: ", src, ".zip", function(out, ready)
     local O = require("custom.base.sistema_operacional")
     if vim.fn.executable("zip") == 1 then
-      run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base)
+      run_async({ "zip", "-r", out, base }, dir, "Compactar (zip): " .. base, ready)
     elseif not O.is_linux then
       -- Windows/macOS: o tar (bsdtar) cria .zip pela extensão (-a)
-      run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base)
+      run_async({ "tar", "-a", "-cf", out, base }, dir, "Compactar (zip): " .. base, ready)
     elseif vim.fn.executable(O.python()) == 1 then
       -- Linux sem zip: o tar do GNU não faz .zip (sairia um .tar com nome .zip)
-      run_async({ O.python(), "-m", "zipfile", "-c", out, base }, dir, "Compactar (zip): " .. base)
+      run_async({ O.python(), "-m", "zipfile", "-c", out, base }, dir, "Compactar (zip): " .. base, ready)
     else
       vim.notify("Para .zip instale o zip (sudo apt install zip) ou use .tar.gz (<leader>Ucg)", vim.log.levels.WARN)
     end
@@ -231,8 +290,8 @@ local function compress_targz()
   end
   local dir = vim.fn.fnamemodify(src, ":h")
   local base = vim.fn.fnamemodify(src, ":t")
-  ask_output("Salvar .tar.gz como: ", vim.fn.fnamemodify(src, ":t:r") .. ".tar.gz", dir, function(out)
-    run_async({ "tar", "-czf", out, base }, dir, "Compactar (tar.gz): " .. base)
+  ask_output("Salvar .tar.gz como: ", src, ".tar.gz", function(out, ready)
+    run_async({ "tar", "-czf", out, base }, dir, "Compactar (tar.gz): " .. base, ready)
   end)
 end
 
@@ -286,31 +345,82 @@ local function decompress()
   end, "file")
 end
 
+--- "host:caminho" ou "usuario@host:caminho", como o scp entende (o host pode ser um
+--- apelido do ~/.ssh/config). "C:\\pasta" é daqui
+local function is_remote(dest)
+  if dest:match("^%a:[/\\]") and require("custom.base.sistema_operacional").is_win then
+    return false
+  end
+  return dest:match("^[^/\\:]+:") ~= nil
+end
+
+--- scp num terminal: é onde a senha (ou o "yes" do primeiro acesso) é digitada
+local function scp(src, dest)
+  if vim.fn.executable("scp") == 0 then
+    return vim.notify("scp não encontrado: instale o cliente OpenSSH", vim.log.levels.ERROR)
+  end
+  Snacks.terminal.open({ "scp", "-r", "--", src, dest }, {
+    auto_close = false,
+    win = {
+      position = "float",
+      width = 0.8,
+      height = 0.4,
+      border = "rounded",
+      title = (" Enviar: %s → %s "):format(vim.fs.basename(src), dest),
+    },
+  })
+end
+
 local function send_file()
   local src = saved_target()
   if not src then
     return
   end
-  ui.input("Destino (usuario@host:/caminho/ ou /caminho/local): ", "", function(dest)
+  ui.input("Destino (usuario@host:/caminho/, apelido-ssh:/caminho/ ou /caminho/local): ", "", function(dest)
     if dest == "" then
       return
     end
-    if dest:match("^[%w_.%-]+@[%w_.%-]+:") then
-      run_async({ "scp", "-r", src, dest }, nil, "Enviar via scp: " .. src .. " → " .. dest)
-    elseif require("custom.base.sistema_operacional").is_win then
-      -- Windows não tem cp: Copy-Item faz o mesmo (arquivo ou pasta)
-      local q = function(p)
-        return "'" .. p:gsub("'", "''") .. "'"
+    if is_remote(dest) then
+      return scp(src, dest)
+    end
+    local into = dest:match("[/\\]$") ~= nil
+    dest = vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(dest), ":p"))
+    local stat = vim.uv.fs_stat(dest)
+    if into and not stat then
+      return vim.notify("A pasta " .. dest .. " não existe", vim.log.levels.WARN)
+    end
+    -- destino que já é uma pasta: o arquivo entra nela
+    local final = stat and stat.type == "directory" and vim.fs.joinpath(dest, vim.fs.basename(src)) or dest
+    local there = vim.uv.fs_stat(final)
+    local function go()
+      if require("custom.base.sistema_operacional").is_win then
+        -- Windows não tem cp: Copy-Item faz o mesmo (arquivo ou pasta)
+        local q = function(p)
+          return "'" .. p:gsub("'", "''") .. "'"
+        end
+        return run_async({
+          "powershell.exe",
+          "-NoProfile",
+          "-Command",
+          ("Copy-Item -Recurse -Force -LiteralPath %s -Destination %s"):format(q(src), q(dest)),
+        }, nil, "Copiar: " .. src .. " → " .. dest)
       end
-      run_async({
-        "powershell.exe",
-        "-NoProfile",
-        "-Command",
-        ("Copy-Item -Recurse -Force -LiteralPath %s -Destination %s"):format(q(src), q(dest)),
-      }, nil, "Copiar: " .. src .. " → " .. dest)
-    else
       run_async({ "cp", "-r", src, dest }, nil, "Copiar: " .. src .. " → " .. dest)
     end
+    if not there then
+      return go()
+    elseif vim.uv.fs_realpath(final) == vim.uv.fs_realpath(src) then
+      return vim.notify("Esse é o próprio arquivo: escolha outro destino", vim.log.levels.WARN)
+    end
+    ui.ask_yes(
+      (
+        there.type == "directory"
+          and "A pasta %s já existe. Copiar por cima (arquivos com o mesmo nome são trocados)?"
+        or "%s já existe. Substituir?"
+      ):format(vim.fn.fnamemodify(final, ":~")),
+      go,
+      true
+    )
   end, "file")
 end
 

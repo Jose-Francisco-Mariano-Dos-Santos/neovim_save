@@ -57,7 +57,10 @@ function M.local_ports()
     every = 3,
     fit = true,
     render = function(set)
-      O.listening_ports(function(list)
+      O.listening_ports(function(list, err)
+        if err then
+          return set({ "  ⚠ " .. err }, {}, { { 0, "DiagnosticWarn" } })
+        end
         local open = #vim.tbl_filter(function(e)
           return e.exp == "todas"
         end, list)
@@ -74,9 +77,9 @@ function M.local_ports()
           if
             vim.fn.confirm(("Encerrar %s (PID %d, porta %d)?"):format(e.proc, e.pid, e.port), "&Sim\n&Não", 2) == 1
           then
-            local ok, err = pcall(uv.kill, e.pid, "sigterm")
+            local ok, err = O.terminate(e.pid, e.proc)
             notify(
-              ok and ("Encerrado: " .. e.proc) or ("Falhou: " .. tostring(err)),
+              ok and ("Encerrado: " .. e.proc) or ("Não encerrei %s: %s"):format(e.proc, err),
               ok and vim.log.levels.INFO or vim.log.levels.ERROR
             )
             vim.defer_fn(v.refresh, 500)
@@ -153,14 +156,15 @@ function M.network()
       parallel(net_tasks(), function(r)
         local lines = { ("  Máquina: %s (%s)"):format(uv.os_gethostname(), O.name), "", "  INTERFACES (IPv4)" }
         local hl = { { 2, "Title" } }
-        local lan = O.lan_ip()
+        local lan, _, vpn = O.lan_ip()
         for name, addrs in pairs(uv.interface_addresses() or {}) do
           for _, a in ipairs(addrs) do
             if a.family == "inet" or a.family == "ipv4" then
               lines[#lines + 1] = ("    %-18s %-16s%s"):format(
                 name,
                 a.ip,
-                a.ip == lan and "  ← rede local" or (a.internal and "  (só este PC)" or "")
+                a.ip == lan and (vpn and "  ← VPN (sem rede local)" or "  ← rede local")
+                  or (a.internal and "  (só este PC)" or "")
               )
             end
           end

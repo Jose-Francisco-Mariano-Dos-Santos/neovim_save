@@ -49,4 +49,23 @@ function M.literal_seed(pattern)
   return #best >= 3 and best or nil
 end
 
+--- texto novo → lado direito do :s///. "&" e "~" são texto (no Vim virariam o trecho
+--- encontrado e a troca anterior); o que já vem com "\" fica: \1, \r, \u, \& …
+function M.escape_replace(text)
+  local out, i = {}, 1
+  while i <= #text do
+    local c = text:sub(i, i)
+    if c == "\\" and i < #text then
+      out[#out + 1] = text:sub(i, i + 1)
+      i = i + 1
+    elseif c == "&" or c == "~" or c == "/" then
+      out[#out + 1] = "\\" .. c
+    else
+      out[#out + 1] = c
+    end
+    i = i + 1
+  end
+  return table.concat(out)
+end
+
 return M

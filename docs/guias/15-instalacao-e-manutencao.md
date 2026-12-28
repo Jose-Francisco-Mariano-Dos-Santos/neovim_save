@@ -200,7 +200,8 @@ a versão anterior fica em `servers.json.bak`.
 
 Algumas redes (empresa, faculdade, Wi-Fi público) bloqueiam o SSH na porta 22, e o
 `git push`/`pull` por SSH falha. O `:DevCheck` mostra **"✗ GitHub SSH"** quando isso
-acontece. O GitHub aceita o mesmo SSH, com a mesma chave, na porta 443. Acrescente
+acontece (a janela abre na hora e esse item aparece como "verificando" por até 3 s; é só
+um aviso, não há o que instalar). O GitHub aceita o mesmo SSH, com a mesma chave, na porta 443. Acrescente
 ao `~/.ssh/config` (fora do repositório, porque depende da rede):
 
 ```text

@@ -218,6 +218,68 @@ function M.stack_files(st, apps, extra)
   return files
 end
 
+--- portas públicas antigas (de quando a app era IP:porta) que já podem fechar:
+--- d.fechar das apps, menos 80/443 e o que outra app ainda publica
+function M.ports_to_close(apps, extra)
+  local used = { [80] = true, [443] = true }
+  for _, d in ipairs(apps) do
+    if (d.publish or {}).mode == "ip" then
+      used[d.publish.public_port or d.port] = true
+    end
+  end
+  for _, x in ipairs((extra or {}).services or {}) do
+    for p in x.text:gmatch("(%d+):%d+") do
+      used[tonumber(p)] = true
+    end
+  end
+  local out = {}
+  for _, d in ipairs(apps) do
+    if d.fechar and not used[d.fechar] then
+      used[d.fechar] = true
+      out[#out + 1] = d.fechar
+    end
+  end
+  return out
+end
+
+--- depois de um Aplicar/deploy que deu certo: o que estava pendente foi feito
+function M.applied(server_name, sent_token)
+  for _, d in ipairs(Comum.deploys_of(server_name)) do
+    if d.fechar then
+      d.fechar = nil
+      Comum.save_deploy(d)
+    end
+  end
+  local st = Comum.stack_of(server_name)
+  if sent_token and st.cf_pendente then
+    st.cf_pendente = nil
+    Comum.save_stack(st)
+  end
+end
+
+-- token do Cloudflare digitado e ainda não gravado no servidor (só na memória)
+M.cf_token = {} ---@type table<string, string>
+
+--- falta o token? (digitado antes, mas o Aplicar/deploy não chegou a rodar)
+function M.cf_missing(st)
+  return st.cloudflared and st.cf_pendente and not M.cf_token[st.server] or false
+end
+
+--- pede o token do túnel → cb(). Fica "pendente" até um Aplicar/deploy dar certo.
+function M.ask_cf_token(st, cb)
+  Exec.explain("Cloudflare Tunnel", M.cf_explain)
+  input("Token do túnel (Enter = cancelar): ", "", function(token)
+    if token == "" then
+      return
+    end
+    M.cf_token[st.server] = token
+    Comum.stack_toggle(st, "cloudflared", true)
+    st.cf_pendente = true
+    Comum.save_stack(st)
+    cb()
+  end)
+end
+
 --- Script que grava os arquivos em ~/stack e sobe tudo.
 --- opts.build = app a (re)construir; opts.cf_token = token novo do Cloudflare;
 --- opts.extra = o que manter do servidor (M.compare)
@@ -298,6 +360,18 @@ function M.stack_script(st, apps, opts)
     end
   end
 
+  local close = M.ports_to_close(apps, opts.extra)
+  if #close > 0 then
+    vim.list_extend(out, {
+      "",
+      "# fecha a porta pública de quando a app era IP:porta (nunca a do SSH)",
+      M.CLOSE_PORT,
+    })
+    for _, p in ipairs(close) do
+      out[#out + 1] = "fechar " .. p
+    end
+  end
+
   out[#out + 1] = ""
   if st.proxy == "nginx" then
     local doms = vim.tbl_map(function(s)
@@ -315,6 +389,18 @@ function M.stack_script(st, apps, opts)
   -- deploy): constrói a app e sobe o stack inteiro. App cadastrada que ainda
   -- não recebeu o código (pasta sem Dockerfile) fica de fora, senão o build dela
   -- derrubaria o deploy das outras.
+  -- só apps em systemd e sem proxy: não há container, e o Docker nem precisa existir lá
+  local has_services = files["compose.yaml"]:find("\nservices:\n") ~= nil
+  if not has_services then
+    vim.list_extend(out, {
+      "# nenhum container nesta stack: só tira os que tenham ficado de antes",
+      "if command -v docker >/dev/null; then $DC down --remove-orphans || true; fi",
+    })
+    if opts.check then
+      vim.list_extend(out, M.check_lines(opts.check, st))
+    end
+    return table.concat(out, "\n")
+  end
   if opts.build then
     out[#out + 1] = "$DC build " .. opts.build
   end
@@ -325,7 +411,10 @@ function M.stack_script(st, apps, opts)
     '  if [ -d ~/apps/"$s" ] && [ ! -f ~/apps/"$s"/Dockerfile ]; then echo "aviso: $s ainda sem código em ~/apps/$s (faça o deploy dela)"; continue; fi',
     '  SVCS="$SVCS $s"',
     "done",
-    "$DC up -d --remove-orphans $SVCS",
+    '# sem nenhum nome, o "up" subiria todas, inclusive as que ainda não têm código',
+    'if [ -n "$SVCS" ]; then',
+    "  $DC up -d --remove-orphans $SVCS",
+    'else echo "nenhum container pronto para subir"; fi',
   })
   if st.proxy == "nginx" and #sites > 0 then
     vim.list_extend(out, {
@@ -349,11 +438,34 @@ function M.stack_script(st, apps, opts)
     out[#out + 1] = "$DC exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || $DC restart caddy"
   end
   vim.list_extend(out, { "", "$DC ps" })
+  if st.proxy and #sites > 0 then
+    vim.list_extend(out, {
+      "if grep -qsiE '^[[:space:]]*Port[[:space:]]+443([[:space:]]|$)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; then",
+      '  echo; echo "AVISO: o SSH deste servidor está na porta 443, a mesma do HTTPS: o proxy não consegue atender. Tire /etc/ssh/sshd_config.d/01-porta-443.conf e recarregue o SSH (deixe outra sessão aberta)."',
+      "fi",
+    })
+  end
+  if st.cloudflared then
+    out[#out + 1] =
+      "grep -q '^CF_TUNNEL_TOKEN=.' .env || echo 'AVISO: falta o token do Cloudflare Tunnel em ~/stack/.env: desmarque e marque o túnel em <leader>kx para informar de novo'"
+  end
   if opts.check then
     vim.list_extend(out, M.check_lines(opts.check, st))
   end
   return table.concat(out, "\n")
 end
+
+--- função de shell `fechar PORTA`: tira a liberação do firewall, menos a do SSH
+M.CLOSE_PORT = [[fechar() {
+  for p in 22 $(cat /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk 'tolower($1)=="port"{print $2}') $(echo "$SSH_CONNECTION" | awk '{print $4}'); do
+    if [ "$p" = "$1" ]; then echo "a porta $1 é a do SSH: continua aberta"; return 0; fi
+  done
+  if command -v ufw >/dev/null && grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then sudo ufw delete allow "$1/tcp" || true
+  elif systemctl is-active --quiet firewalld; then { sudo firewall-cmd -q --permanent --remove-port="$1/tcp" && sudo firewall-cmd -q --reload; } || true
+  elif [ -f /etc/iptables/rules.v4 ]; then
+    { sudo iptables -D INPUT -p tcp --dport "$1" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && sudo netfilter-persistent save; } || true
+  fi
+}]]
 
 --- porta em que a app responde DENTRO do servidor (127.0.0.1)
 function M.local_port(d)
@@ -629,12 +741,27 @@ end
 function M.apply_stack(server, opts, after)
   opts = opts or {}
   local apps = Comum.deploys_of(server.name)
-  M.compare(server, Comum.stack_of(server.name), apps, opts, function(st, extra)
+  local stack = Comum.stack_of(server.name)
+  if M.cf_missing(stack) then
+    return M.ask_cf_token(stack, function()
+      M.apply_stack(server, opts, after)
+    end)
+  end
+  local token = M.cf_token[server.name]
+  M.compare(server, stack, apps, opts, function(st, extra)
     Exec.confirm_run(
       server,
       "Aplicar stack",
-      M.stack_script(st, apps, { cf_token = opts.cf_token, extra = extra }),
-      Exec.finished("Stack", after),
+      M.stack_script(st, apps, { cf_token = token, extra = extra }),
+      Exec.finished("Stack", function(done)
+        if done then
+          M.cf_token[server.name] = nil
+          M.applied(server.name, token ~= nil)
+        end
+        if after then
+          after(done)
+        end
+      end),
       {
         "Grava ~/stack (compose.yaml e configs do proxy) e sobe os containers.",
         "Senhas ficam em ~/stack/.env no servidor; a versão anterior dos arquivos, em ~/stack/copias.",
@@ -778,7 +905,8 @@ function M.abrir_banco(srv)
       )
     end
     local Tuneis = require("custom.servidores.tuneis_ssh")
-    local porta = b.porta + 10000
+    local aberto = Tuneis.find(srv.name, b.porta)
+    local porta = aberto and aberto["local"] or Tuneis.free_port(b.porta + 10000)
     local function abrir(senha)
       -- no Oracle cada app é um usuário; o compartilhado é o usuário "app"
       if b.terminal then
@@ -804,7 +932,7 @@ function M.abrir_banco(srv)
             vim.log.levels.ERROR
           )
         end
-        if Tuneis.active[("%s:%d"):format(srv.name, porta)] then
+        if aberto then
           return abrir(senha)
         end
         Tuneis.tunnel_start({
@@ -813,8 +941,10 @@ function M.abrir_banco(srv)
           ["local"] = porta,
           remote_host = "127.0.0.1",
           remote = b.porta,
-        }, function()
-          abrir(senha)
+        }, function(up)
+          if up then
+            abrir(senha)
+          end
         end)
       end
     )
@@ -891,17 +1021,12 @@ function M.stack_menu(server)
         function()
           if st.cloudflared then
             Comum.stack_toggle(st, "cloudflared", false)
+            st.cf_pendente = nil
             Comum.save_stack(st)
             return M.stack_menu(srv)
           end
-          Exec.explain("Cloudflare Tunnel", M.cf_explain)
-          input("Token do túnel (Enter = cancelar): ", "", function(token)
-            if token == "" then
-              return
-            end
-            Comum.stack_toggle(st, "cloudflared", true)
-            Comum.save_stack(st)
-            M.apply_stack(srv, { cf_token = token })
+          M.ask_cf_token(st, function()
+            M.apply_stack(srv)
           end)
         end,
       },

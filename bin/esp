@@ -283,8 +283,33 @@ cmd_novo() {
   info "próximo passo: cd $nome && esp up"
 }
 
+# copia de $2 para $3 os arquivos que $1 inclui com #include "x.h" (e o x.c/x.cpp de cada um),
+# seguindo os includes deles; no fim avisa o que ficou na pasta
+levar_incluidos() {
+  local pasta="$2" destino="$3" fila=("$1") i=0 inc base f ficaram=""
+  while ((i < ${#fila[@]})); do
+    while IFS= read -r inc; do
+      for f in "$pasta/$inc" "$pasta/${inc%.*}.c" "$pasta/${inc%.*}.cpp"; do
+        base="$(basename "$f")"
+        # só arquivos da própria pasta (nada de ../) e uma vez cada
+        if [[ "$f" == "$pasta/$base" && -f "$f" && "$base" != main.cpp && ! -e "$destino/$base" ]]; then
+          cp "$f" "$destino/$base"
+          fila+=("$f")
+        fi
+      done
+    done < <(sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "${fila[$i]}")
+    i=$((i + 1))
+  done
+  for f in "$pasta"/*.h "$pasta"/*.hpp "$pasta"/*.c "$pasta"/*.cpp; do
+    base="$(basename "$f")"
+    if [[ -f "$f" && ( "$base" == main.cpp || ! -e "$destino/$base" ) ]]; then ficaram="$ficaram $base"; fi
+  done
+  [[ -z "$ficaram" ]] ||
+    aviso "ficaram em $pasta (o sketch não os inclui):$ficaram. Se forem do projeto, copie para src/"
+}
+
 cmd_importar() {
-  local ino="${1:-}" placa="${2:-$PLACA_PADRAO}" nome pasta f
+  local ino="${1:-}" placa="${2:-$PLACA_PADRAO}" nome pasta f base
   [[ -n "$ino" ]] || erro "uso: esp importar <sketch.ino> [placa] [nome]"
   [[ -f "$ino" ]] || erro "“${ino}” não existe"
   [[ "$ino" == *.ino ]] || erro "“${ino}” não é um sketch (.ino)"
@@ -301,12 +326,22 @@ cmd_importar() {
   # pasta do sketch (mesmo nome do .ino): leva junto os outros arquivos de código
   if [[ "$(basename "$pasta")" == "$(basename "$ino" .ino)" ]]; then
     for f in "$pasta"/*.h "$pasta"/*.hpp "$pasta"/*.c "$pasta"/*.cpp; do
-      [[ -f "$f" ]] && cp "$f" "$nome/src/"
+      [[ -f "$f" ]] || continue
+      base="$(basename "$f")"
+      # src/main.cpp é o sketch: um main.cpp da pasta entra com outro nome
+      if [[ "$(printf %s "$base" | tr '[:upper:]' '[:lower:]')" == main.cpp ]]; then
+        base="main_da_pasta.cpp"
+        aviso "o main.cpp da pasta do sketch foi copiado como src/main_da_pasta.cpp (src/main.cpp é o .ino)"
+      fi
+      cp "$f" "$nome/src/$base"
     done
     if compgen -G "$pasta/*.ino" | grep -qvxF "$ino"; then
       aviso "o sketch tem outras abas .ino: copie o conteúdo delas para src/ como .cpp/.h"
     fi
     [[ -d "$pasta/data" ]] && cp -R "$pasta/data" "$nome/data"
+  else
+    # pasta de outro nome (Downloads…): só o que o sketch inclui, e diz o que ficou
+    levar_incluidos "$ino" "$pasta" "$nome/src"
   fi
   info "sketch copiado para $nome/src/main.cpp"
   echo "    num .cpp a função precisa ser declarada antes de ser usada (a Arduino IDE fazia isso sozinha)"
@@ -414,6 +449,19 @@ for port in wanted:
   fi
 }
 
+# grupo que pode usar a porta serial: dialout (Debian, Fedora…) ou uucp (Arch)
+grupo_serial() {
+  local p g
+  for p in $(portas); do
+    g="$(stat -c %G "$p" 2>/dev/null || true)"
+    if [[ -n "$g" && "$g" != root && "$g" != UNKNOWN ]]; then echo "$g"; return 0; fi
+  done
+  for g in dialout uucp; do
+    if getent group "$g" >/dev/null 2>&1; then echo "$g"; return 0; fi
+  done
+  echo dialout
+}
+
 cmd_portas() {
   if [[ "${1:-}" == --lista ]]; then
     portas_descritas
@@ -425,7 +473,7 @@ cmd_portas() {
     info "portas seriais:"
     while IFS=$'\t' read -r p desc; do
       [[ -n "$desc" ]] && desc="  $desc"
-      if [[ -r "$p" && -w "$p" ]]; then echo "  $p$desc"; else echo "  $p$desc  (sem permissão: veja o grupo dialout abaixo)"; fi
+      if [[ -r "$p" && -w "$p" ]]; then echo "  $p$desc"; else echo "  $p$desc  (sem permissão: veja o grupo $(grupo_serial) abaixo)"; fi
     done <<<"$lista"
   else
     printf '\033[33mnenhuma placa encontrada.\033[0m Causas prováveis:\n'
@@ -433,13 +481,15 @@ cmd_portas() {
   fi
   [[ "$(uname)" == Linux ]] || return 0
   [[ -n "$lista" ]] || echo "  - no Neovim: <leader>Ed mostra o que o sistema detecta ao plugar; <leader>Ev lista o USB"
-  if ! id -nG | grep -qw dialout; then
-    if getent group dialout | grep -qw "$USER"; then
-      echo "  - você já está no grupo dialout, mas a sessão ainda não sabe:"
-      echo "      encerre a sessão e entre de novo (ou, só neste terminal: newgrp dialout)"
+  local grupo
+  grupo="$(grupo_serial)"
+  if ! id -nG | grep -qw "$grupo"; then
+    if getent group "$grupo" | grep -qw "$USER"; then
+      echo "  - você já está no grupo $grupo, mas a sessão ainda não sabe:"
+      echo "      encerre a sessão e entre de novo (ou, só neste terminal: newgrp $grupo)"
     else
-      echo "  - seu usuário não está no grupo dialout:"
-      echo "      sudo usermod -aG dialout \$USER   (depois saia e entre na sessão)"
+      echo "  - seu usuário não está no grupo $grupo:"
+      echo "      sudo usermod -aG $grupo \$USER   (depois saia e entre na sessão)"
     fi
   fi
   # "apt remove" deixa o pacote como "deinstall ... config-files": só conta se estiver instalado de fato
@@ -478,10 +528,63 @@ ler_opcoes() {
   done
 }
 
-# upload/monitor: sem porta, mostra o diagnóstico em vez do erro do pio
+# as placas que vão ser usadas dispensam a porta serial? ($1 = upload | monitor)
+# upload: ST-Link, J-Link, USBasp…, Wi-Fi (upload_port com endereço) ou placa que grava pelo
+# próprio USB (STM32, Teensy, Pico). monitor: só com monitor_port de rede no platformio.ini
+dispensa_porta() {
+  python_ou_erro
+  pio project config --json-output 2>/dev/null | "$PY" -c '
+import json, os, sys
+what, env = sys.argv[1], sys.argv[2]
+try:
+    conf = {name: dict(options) for name, options in json.load(sys.stdin)}
+except ValueError:
+    sys.exit(1)
+envs = [env] if env else conf.get("platformio", {}).get("default_envs") or [k[4:] for k in conf if k.startswith("env:")]
+serial = ("serial", "esptool", "arduino", "wiring", "stk500", "stk500v1", "stk500v2", "avr109", "avr911",
+          "urclock", "sam-ba", "espressif", "nrfutil", "esp-builtin-serial")
+own_usb = ("ststm32", "teensy", "raspberrypi", "rp2040")
+
+def text(value):
+    return value[0] if isinstance(value, list) and value else (value or "")
+
+def without_serial(c):
+    port = text(c.get("monitor_port" if what == "monitor" else "upload_port"))
+    if port:
+        # endereço de rede, ou um caminho fixo que existe (/dev/serial/by-id/…)
+        return os.path.exists(port) or not (port.startswith("/dev/") or port.upper().startswith("COM"))
+    if what == "monitor":
+        return False
+    protocol = text(c.get("upload_protocol")).lower()
+    if protocol:
+        return protocol not in serial
+    platform = text(c.get("platform")).lower()
+    return any(name in platform for name in own_usb)
+
+found = [conf.get("env:" + e) for e in envs]
+sys.exit(0 if found and all(c is not None and without_serial(c) for c in found) else 1)
+' "$1" "$AMB"
+}
+
+# upload/monitor ($1): sem porta, mostra o diagnóstico em vez do erro do pio
 exige_porta() {
-  [[ -n "$PORTA" ]] && return 0
-  [[ -n "$(portas)" ]] || { cmd_portas; exit 1; }
+  [[ -n "$PORTA" || -n "$(portas)" ]] && return 0
+  if dispensa_porta "$1"; then return 0; fi
+  cmd_portas
+  exit 1
+}
+
+# monitor logo depois de gravar: a porta USB some por uns segundos enquanto a placa reinicia
+monitor_depois() {
+  local n=0
+  if [[ -z "$PORTA" ]] && ! { [[ -n "$(portas)" ]] || dispensa_porta monitor; }; then
+    while ((n < 5)) && [[ -z "$(portas)" ]]; do sleep 1; n=$((n + 1)); done
+    if [[ -z "$(portas)" ]]; then
+      info "gravado. Sem porta serial para o monitor: ligue o USB da placa e use: esp monitor"
+      return 0
+    fi
+  fi
+  pio_monitor
 }
 
 # (dir em linha separada: o erro de dentro do $(...) precisa parar o script)
@@ -510,7 +613,7 @@ pio_monitor() {
 
 cmd_fs() {
   [[ -d data ]] || erro "sem a pasta data/ na raiz do projeto: crie-a e ponha nela os arquivos que vão para a placa"
-  exige_porta
+  exige_porta upload
   pio_run uploadfs
 }
 
@@ -560,14 +663,14 @@ case "$sub" in
   placa) cmd_placa "$@" ;;
   ambientes | envs) dir="$(raiz_ou_erro)"; ambientes "$dir" ;;
   build | b) ler_opcoes "$@"; no_projeto; pio_run "" ;;
-  upload | u) ler_opcoes "$@"; exige_porta; no_projeto; pio_run upload ;;
-  monitor | m) ler_opcoes "$@"; exige_porta; no_projeto; pio_monitor ${RESTO[@]+"${RESTO[@]}"} ;;
-  up) ler_opcoes "$@"; exige_porta; no_projeto; pio_run upload && pio_monitor ;;
+  upload | u) ler_opcoes "$@"; no_projeto; exige_porta upload; pio_run upload ;;
+  monitor | m) ler_opcoes "$@"; no_projeto; exige_porta monitor; pio_monitor ${RESTO[@]+"${RESTO[@]}"} ;;
+  up) ler_opcoes "$@"; no_projeto; exige_porta upload; pio_run upload && monitor_depois ;;
   fs) ler_opcoes "$@"; no_projeto; cmd_fs ;;
   tamanho | size) ler_opcoes "$@"; no_projeto; pio_run size ;;
   teste | test) ler_opcoes "$@"; no_projeto; cmd_teste ;;
   limpar | clean) ler_opcoes "$@"; no_projeto; pio_run clean ;;
-  apagar | erase) ler_opcoes "$@"; exige_porta; no_projeto; pio_run erase ;;
+  apagar | erase) ler_opcoes "$@"; no_projeto; exige_porta upload; pio_run erase ;;
   lib) cmd_lib "$@" ;;
   atualizar | update) no_projeto; pio pkg update ;;
   portas | p) cmd_portas "$@" ;;

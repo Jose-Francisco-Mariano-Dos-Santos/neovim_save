@@ -19,7 +19,34 @@ local function tunnel_key(t)
   return ("%s:%d"):format(t.server, t["local"])
 end
 
+--- túnel já aberto deste servidor para esta porta de lá → tunnel | nil
+function M.find(server_name, remote)
+  for _, a in pairs(M.active) do
+    if a.tunnel.server == server_name and a.tunnel.remote == remote then
+      return a.tunnel
+    end
+  end
+end
+
+--- 1ª porta livre deste PC a partir de `port` (dois servidores com o mesmo banco)
+function M.free_port(port)
+  for p = port, port + 50 do
+    local sock = uv.new_tcp()
+    local free = sock:bind("127.0.0.1", p) and sock:listen(1, function() end)
+    sock:close()
+    if free then
+      return p
+    end
+  end
+  return port
+end
+
+-- quanto esperar o túnel ficar de pé (conectar + entrar pela chave)
+M.wait_ms = 15000
+
+--- Abre o túnel → cb(true) quando a porta local atende; cb(false) se ele não subiu
 function M.tunnel_start(t, cb)
+  cb = cb or function() end
   local server = Dados.server_by_name(t.server)
   if not server then
     return notify("Servidor não encontrado: " .. tostring(t.server), vim.log.levels.ERROR)
@@ -44,6 +71,7 @@ function M.tunnel_start(t, cb)
       dest,
     })
     local key = tunnel_key(t)
+    local ready = false
     local proc = vim.system(
       cmd,
       { text = true },
@@ -54,25 +82,43 @@ function M.tunnel_start(t, cb)
             ("Túnel %s encerrado (código %d) %s"):format(t.name or key, res.code, vim.trim(res.stderr or "")),
             vim.log.levels.WARN
           )
+          if not ready then
+            cb(false)
+          end
         end
       end)
     )
     M.active[key] = { tunnel = t, proc = proc }
-    vim.defer_fn(function()
-      if M.active[key] then
-        notify(
-          ("Túnel ativo: localhost:%d → %s %s:%d"):format(
-            t["local"],
-            t.server,
-            t.remote_host or "127.0.0.1",
-            t.remote
+    local t0 = uv.now()
+    -- o ssh só escuta na porta local depois de entrar no servidor
+    local function poll()
+      if not (M.active[key] and M.active[key].proc == proc) then
+        return
+      end
+      Monitor.check("127.0.0.1:" .. t["local"], function(up)
+        if not (M.active[key] and M.active[key].proc == proc) then
+          return
+        elseif up then
+          ready = true
+          notify(
+            ("Túnel ativo: localhost:%d → %s %s:%d"):format(
+              t["local"],
+              t.server,
+              t.remote_host or "127.0.0.1",
+              t.remote
+            )
           )
-        )
-      end
-      if cb then
-        cb()
-      end
-    end, 2000)
+          return cb(true)
+        elseif uv.now() - t0 > M.wait_ms then
+          M.active[key] = nil
+          proc:kill("sigterm")
+          notify(("O túnel para %s não subiu em %d s"):format(t.server, M.wait_ms / 1000), vim.log.levels.ERROR)
+          return cb(false)
+        end
+        vim.defer_fn(poll, 200)
+      end)
+    end
+    poll()
   end)
 end
 

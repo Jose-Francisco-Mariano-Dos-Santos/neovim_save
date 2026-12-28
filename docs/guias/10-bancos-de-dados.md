@@ -28,7 +28,7 @@ de cada banco (`psql`, `mysql`, `sqlplus`…).
 | Atalho | O que faz |
 |---|---|
 | `<leader>Dd` | **bancos do projeto**: lista as conexões e abre o menu de cada uma |
-| `<leader>Dr` | roda o arquivo atual (ou as linhas selecionadas) no banco |
+| `<leader>Dr` | roda o arquivo atual (ou as linhas selecionadas) no banco. Se o banco não é deste PC (servidor, túnel), pergunta antes |
 | `<leader>DR` | o mesmo, mas escolhendo de novo em qual conexão |
 | `<leader>Dn` | nova conexão colando uma URL (`postgres://…`, `mysql://…`, `arquivo.db`) |
 | `<leader>Dl` | o lazysql sozinho, com as conexões que ele mesmo guarda |
@@ -194,6 +194,7 @@ inteiro no Neovim · `Ctrl-D` apaga · `?` ajuda.
 | O banco não aparece no `<leader>Dd` | o `.env` usa um nome de variável que ele entende (`DATABASE_URL`, `*_URL`, `DB_*`, `SPRING_DATASOURCE_*`)? o serviço do `compose.yaml` usa uma imagem de banco conhecida? |
 | "connection refused" | o container está de pé? `<leader>rs` → `docker compose up -d`, ou veja em `<leader>kdl` |
 | A app no PC não acha o banco do Docker | publique a porta só para este PC: `ports: ["127.0.0.1:5432:5432"]` e use `127.0.0.1` no `DATABASE_URL` |
+| O banco exige TLS (Atlas, Neon, Upstash…) | cole a URL inteira do provedor: `mongodb+srv://`, `rediss://` e `?sslmode=require` são respeitados |
 | Mudanças no lazysql não aparecem no banco | faltou o `Ctrl-S` (grava as mudanças pendentes) |
 | MongoDB cai com "Illegal instruction" | a CPU não tem AVX: use a imagem `mongo:4.4` neste PC |
 | Oracle/SQL Server/Cassandra demoram | normal na primeira vez (1 a 2 minutos, ~2 GB de RAM cada) |

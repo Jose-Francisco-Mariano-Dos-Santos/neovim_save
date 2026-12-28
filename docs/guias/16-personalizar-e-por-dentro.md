@@ -79,7 +79,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | voltar as consultas originais do tree-sitter | apagar o bloco "Tree-sitter: queries de injeção enxutas" em `inicializacao.lua` |
 | religar o luarocks do lazy | apagar `rocks = { enabled = false }` em `lua/config/lazy.lua` |
 | núcleos usados pelo clangd/CMake | `lua/custom/base/nucleos_cpu.lua` |
-| autor e e-mail dos templates | criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
+| autor e e-mail dos templates | vêm do `git config`; para usar outros, criar `lua/uteis.lua` com `return { author = "...", email = "..." }` |
 | um atalho seu | `lua/config/keymaps.lua` (ex.: `vim.keymap.set("n", "<leader>Uh", "<cmd>echo 'oi'<cr>", { desc = "Diz oi" })`) |
 
 ## Acrescentar uma ferramenta ao DevCheck

@@ -87,6 +87,8 @@ function M.ensure(cb)
 end
 
 M.active = {} ---@type table<string, vim.SystemObj>
+M.connected = {} ---@type table<string, boolean> o servidor já aceitou o túnel
+M.WAIT = 25 -- segundos até desistir de conectar (sozinho, o chisel tenta para sempre)
 
 --- servidor chisel salvo (usado pela cascata de Compartilhar) ou nil
 function M.server()
@@ -104,13 +106,15 @@ function M.stop(server_url, remote_port, local_port)
     pcall(function()
       M.active[key]:kill("sigterm")
     end)
-    M.active[key] = nil
+    M.active[key], M.connected[key] = nil, nil
   end
 end
 
 --- reverse tunnel: a `local_port` deste PC vira a `remote_port` do servidor chisel
+--- cb(): só quando o servidor aceitou o túnel
 --- on_stop(código): chamado se o túnel cair sozinho (M.stop, de propósito, não chama)
-function M.client_reverse(server_url, remote_port, local_port, cb, on_stop)
+--- on_fail(motivo): não conectou (o erro já foi avisado)
+function M.client_reverse(server_url, remote_port, local_port, cb, on_stop, on_fail)
   local bin = M.bin()
   -- 127.0.0.1 e não "localhost": este pode resolver para ::1 e a app escutar só em IPv4
   local spec = ("R:%d:127.0.0.1:%d"):format(remote_port, local_port)
@@ -118,12 +122,44 @@ function M.client_reverse(server_url, remote_port, local_port, cb, on_stop)
   if M.active[key] then
     return notify("Esse túnel já está ativo")
   end
-  local proc = vim.system(
+  local proc
+  local last = "" -- última linha de erro do chisel, para explicar a falha
+  local function failed(why)
+    notify(
+      ("O chisel não conectou em %s: %s"):format(server_url, why ~= "" and why or "sem resposta"),
+      vim.log.levels.ERROR
+    )
+    if on_fail then
+      on_fail(why)
+    end
+  end
+  local function output(_, data)
+    for line in (data or ""):gmatch("[^\r\n]+") do
+      if line:find("client: Connected", 1, true) then
+        vim.schedule(function()
+          if M.active[key] == proc and not M.connected[key] then
+            M.connected[key] = true
+            notify(("Túnel chisel ativo: %s → %s:%d"):format(spec, server_url, remote_port))
+            if cb then
+              cb()
+            end
+          end
+        end)
+      elseif line:lower():find("error", 1, true) or line:find("cannot", 1, true) then
+        last = line:gsub("^[%d/]+ [%d:]+ ", "")
+      end
+    end
+  end
+  proc = vim.system(
     { bin, "client", server_url, spec },
-    { text = true },
+    { text = true, stdout = output, stderr = output },
     vim.schedule_wrap(function(res)
-      if M.active[key] then
-        M.active[key] = nil
+      if M.active[key] == proc then
+        local was_on = M.connected[key]
+        M.active[key], M.connected[key] = nil, nil
+        if not was_on then
+          return failed(last)
+        end
         notify(("Túnel chisel encerrado (código %d)"):format(res.code), vim.log.levels.WARN)
         if on_stop then
           on_stop(res.code)
@@ -134,13 +170,11 @@ function M.client_reverse(server_url, remote_port, local_port, cb, on_stop)
   M.active[key] = proc
   require("custom.servidores.seguranca.acessos_abertos").track(proc, bin)
   vim.defer_fn(function()
-    if M.active[key] then
-      notify(("Túnel chisel ativo: %s → %s:%d"):format(spec, server_url, remote_port))
-      if cb then
-        cb()
-      end
+    if M.active[key] == proc and not M.connected[key] then
+      M.stop(server_url, remote_port, local_port)
+      failed(last)
     end
-  end, 1500)
+  end, M.WAIT * 1000)
 end
 
 function M.open()
@@ -161,9 +195,10 @@ function M.open()
       local any = false
       for key in pairs(M.active) do
         any = true
-        lines[#lines + 1] = "    ● " .. key
+        local up = M.connected[key]
+        lines[#lines + 1] = up and ("    ● " .. key) or ("    ○ " .. key .. "  (conectando...)")
         items[#lines] = key
-        hl[#hl + 1] = { #lines - 1, "DiagnosticOk" }
+        hl[#hl + 1] = { #lines - 1, up and "DiagnosticOk" or "Comment" }
       end
       if not any then
         lines[#lines + 1] = "    (nenhum) — tecla A abre um (porta deste PC → servidor)"
@@ -206,7 +241,8 @@ function M.open()
           M.ensure(function()
             ui.input_port("Porta deste PC (a app que você quer publicar): ", 3000, function(lp)
               ui.input_port("Porta no servidor (onde vai aparecer): ", 80, function(rp)
-                M.client_reverse(d.server, rp, lp, v.refresh)
+                M.client_reverse(d.server, rp, lp, v.refresh, v.refresh, v.refresh)
+                v.refresh()
               end)
             end, { min = 1 })
           end)
@@ -220,7 +256,7 @@ function M.open()
             pcall(function()
               M.active[key]:kill("sigterm")
             end)
-            M.active[key] = nil
+            M.active[key], M.connected[key] = nil, nil
             v.refresh()
           end
         end,

@@ -50,6 +50,7 @@ local home = vim.fs.normalize(uv.os_homedir() or "~")
 
 --- Pastas que as ferramentas recriam sozinhas. `clean` = comando próprio da
 --- ferramenta (quando apagar a pasta à mão não basta ou não é o certo).
+--- `keep` = o que há nela e NÃO volta sozinho: não é medido nem apagado.
 M.caches = {
   { name = "npm", path = home .. "/.npm", why = "pacotes já baixados pelo npm" },
   { name = "pnpm", path = home .. "/.local/share/pnpm/store", why = "pacotes já baixados pelo pnpm" },
@@ -64,16 +65,65 @@ M.caches = {
   },
   { name = "Go (compilação)", path = home .. "/.cache/go-build", why = "objetos já compilados pelo go" },
   { name = "Cargo", path = home .. "/.cargo/registry", why = "crates já baixados" },
-  { name = "Maven", path = home .. "/.m2/repository", why = "dependências Java já baixadas" },
+  {
+    name = "Maven",
+    path = home .. "/.m2/repository",
+    why = "dependências Java já baixadas e o que você pôs com mvn install",
+  },
   { name = "Gradle", path = home .. "/.gradle/caches", why = "dependências e builds do Gradle" },
   {
     name = "PlatformIO",
-    path = home .. "/.platformio",
+    path = home .. "/.platformio/packages", -- só isto: ao lado pode estar o próprio PlatformIO (penv)
     why = "compiladores das placas (baixa de novo ao compilar)",
   },
-  { name = "Julia", path = home .. "/.julia", why = "pacotes e versões da Julia" },
-  { name = "Neovim (cache)", path = vim.fn.stdpath("cache"), why = "cache do editor e dos plugins" },
+  -- ~/.julia inteiro não: tem a própria Julia (juliaup) e pacotes que você edita (dev)
+  { name = "Julia (pacotes)", path = home .. "/.julia/packages", why = "baixe de novo com Pkg.instantiate()" },
+  { name = "Julia (binários)", path = home .. "/.julia/artifacts", why = "baixe de novo com Pkg.instantiate()" },
+  { name = "Julia (compilação)", path = home .. "/.julia/compiled", why = "a Julia compila de novo sozinha" },
+  {
+    name = "Neovim (cache)",
+    path = vim.fn.stdpath("cache"),
+    why = "cache do editor e dos plugins",
+    keep = { "reverso", "dap-chrome" }, -- os dois itens abaixo
+  },
+  -- feitos por você: com linha própria, para ninguém apagar achando que é cache
+  {
+    name = "Análises",
+    path = vim.fn.stdpath("cache") .. "/reverso",
+    why = "do <leader>B: SEUS core dumps, memória e Ghidra. Não voltam",
+  },
+  {
+    name = "Chrome (debug)",
+    path = vim.fn.stdpath("cache") .. "/dap-chrome",
+    why = "perfil do Chrome de depuração, com os logins feitos nele",
+  },
 }
+
+--- o que medir e apagar de um cache: a pasta inteira ou, com `keep`, só o resto dela
+---@return string[]
+function M.cache_paths(c)
+  if not c.keep then
+    return { vim.fs.normalize(c.path) }
+  end
+  local out = {}
+  if uv.fs_stat(c.path) then
+    for name in vim.fs.dir(c.path) do
+      if not vim.tbl_contains(c.keep, name) then
+        out[#out + 1] = vim.fs.normalize(c.path .. "/" .. name)
+      end
+    end
+  end
+  return out
+end
+
+--- apaga o cache → true | false (sobrou alguma coisa)
+function M.delete_cache(c)
+  local ok = true
+  for _, p in ipairs(M.cache_paths(c)) do
+    ok = vim.fn.delete(p, "rf") == 0 and ok
+  end
+  return ok
+end
 
 --- tamanho em bytes de várias pastas de uma vez → cb({ [caminho] = bytes })
 function M.sizes(paths, cb)
@@ -187,21 +237,23 @@ function M.collect(cb)
   end)
 
   start()
-  M.sizes(
-    vim.tbl_map(function(c)
-      return c.path
-    end, M.caches),
-    function(sz)
-      for _, c in ipairs(M.caches) do
-        local size = sz[vim.fs.normalize(c.path)]
-        if size and size > MB then
-          data.caches[#data.caches + 1] =
-            { kind = "cache", name = c.name, size = size, path = c.path, why = c.why, clean = c.clean }
-        end
+  local cache_dirs = {}
+  for _, c in ipairs(M.caches) do
+    vim.list_extend(cache_dirs, M.cache_paths(c))
+  end
+  M.sizes(cache_dirs, function(sz)
+    for _, c in ipairs(M.caches) do
+      local size = 0
+      for _, p in ipairs(M.cache_paths(c)) do
+        size = size + (sz[p] or 0)
       end
-      done()
+      if size > MB then
+        data.caches[#data.caches + 1] =
+          { kind = "cache", name = c.name, size = size, path = c.path, why = c.why, clean = c.clean, keep = c.keep }
+      end
     end
-  )
+    done()
+  end)
 
   start()
   docker({ "ps", "-a", "--format", "{{.Image}}" }, function(ps)
@@ -428,7 +480,7 @@ local function remove(x, view)
     return vim.defer_fn(view.refresh, 500)
   elseif how == "delete" then
     notify("Apagando " .. x.path .. "...")
-    local failed = vim.fn.delete(x.path, "rf") ~= 0
+    local failed = not M.delete_cache(x)
     notify(
       failed and ("Não consegui apagar tudo em " .. x.path) or ("Cache " .. x.name .. " apagado"),
       failed and vim.log.levels.ERROR or nil

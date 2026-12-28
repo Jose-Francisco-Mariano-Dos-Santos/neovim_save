@@ -78,30 +78,15 @@ end
 ---@field preset? string
 ---@field preset_dir? string pasta de build real do preset (lida da saída do cmake)
 
-local state_file = vim.fn.stdpath("state") .. "/cmake.json"
-local states ---@type table<string, CMakeState>
+local saved = require("custom.base.ajustes_salvos").abrir(vim.fn.stdpath("state") .. "/cmake.json")
 
 local function save()
-  local f = io.open(state_file, "w")
-  if f then
-    f:write(vim.json.encode(states))
-    f:close()
-  end
+  saved.salvar()
 end
 
 ---@return CMakeState
 function M.state(root)
-  if not states then
-    states = read_json(state_file) or {}
-    -- esquece projetos apagados (pastas temporárias dos testes, projetos removidos)
-    for dir in pairs(states) do
-      if not exists(dir .. "/CMakeLists.txt") then
-        states[dir] = nil
-      end
-    end
-  end
-  local st = states[root] or {}
-  states[root] = st
+  local st = saved.pegar(root) ---@type CMakeState
   st.build_type = st.build_type or "Debug"
   st.args = st.args or ""
   return st
@@ -115,26 +100,38 @@ function M.has_presets(root)
 end
 
 --- Presets de configuração visíveis: {name, desc}. Usa o próprio cmake
---- (resolve include/condition); se falhar, lê os JSON.
-function M.presets(root)
-  local list = {}
-  local res = vim.system({ "cmake", "--list-presets=configure" }, { text = true, cwd = root }):wait(5000)
-  for line in (res.stdout or ""):gmatch("[^\n]+") do
-    local name, desc = line:match('^%s+"(.-)"%s*%-?%s*(.*)$')
-    if name then
-      list[#list + 1] = { name = name, desc = desc }
+--- (resolve include/condition); se falhar, lê os JSON. Sem travar a tela → cb(lista)
+function M.presets(root, cb)
+  local function parse(out)
+    local list = {}
+    for line in out:gmatch("[^\r\n]+") do
+      local name, desc = line:match('^%s+"(.-)"%s*%-?%s*(.*)$')
+      if name then
+        list[#list + 1] = { name = name, desc = desc }
+      end
     end
-  end
-  if #list == 0 then
-    for _, file in ipairs({ "CMakePresets.json", "CMakeUserPresets.json" }) do
-      for _, p in ipairs((read_json(root .. "/" .. file) or {}).configurePresets or {}) do
-        if not p.hidden then
-          list[#list + 1] = { name = p.name, desc = p.displayName or "" }
+    if #list == 0 then
+      for _, file in ipairs({ "CMakePresets.json", "CMakeUserPresets.json" }) do
+        for _, p in ipairs((read_json(root .. "/" .. file) or {}).configurePresets or {}) do
+          if not p.hidden then
+            list[#list + 1] = { name = p.name, desc = p.displayName or "" }
+          end
         end
       end
     end
+    cb(list)
   end
-  return list
+  local ok = pcall(
+    vim.system,
+    { "cmake", "--list-presets=configure" },
+    { text = true, cwd = root, timeout = 10000 },
+    vim.schedule_wrap(function(res)
+      parse(res.stdout or "")
+    end)
+  )
+  if not ok then
+    parse("")
+  end
 end
 
 --- binaryDir do preset (segue "inherits" e expande as macros mais comuns)
@@ -217,8 +214,9 @@ local function is_cxx(name)
   return name:match("^g%+%+%-?%d*$") or name:match("^clang%+%+%-?%d*$") or name:match("^[%w_]+%-[%w_%-]*g%+%+%-?%d*$")
 end
 
----@return CMakeKit[]
-function M.kits()
+--- compiladores do PATH com a versão de cada um, sem travar a tela
+---@param cb fun(kits: CMakeKit[])
+function M.kits(cb)
   local best = {} ---@type table<string, string> realpath -> caminho com o menor nome
   -- o PATH é separado por ";" no Windows e ":" no resto
   local sep = vim.fn.has("win32") == 1 and ";" or ":"
@@ -238,22 +236,33 @@ function M.kits()
       end
     end
   end
-  local kits = {}
+  local kits, left = {}, vim.tbl_count(best)
+  local function done()
+    table.sort(kits, function(a, b)
+      return a.name < b.name
+    end)
+    cb(kits)
+  end
+  if left == 0 then
+    return done()
+  end
   for _, cxx in pairs(best) do
     local name = vim.fs.basename(cxx)
     local cc = vim.fs.dirname(cxx) .. "/" .. name:gsub("clang%+%+", "clang"):gsub("g%+%+", "gcc")
-    local res = vim.system({ cxx, "--version" }, { text = true }):wait(3000)
-    kits[#kits + 1] = {
-      name = name,
-      cxx = cxx,
-      cc = vim.fn.executable(cc) == 1 and cc or nil,
-      version = ((res.stdout or ""):match("^[^\n]*") or ""),
-    }
+    local kit = { name = name, cxx = cxx, cc = vim.fn.executable(cc) == 1 and cc or nil, version = "" }
+    kits[#kits + 1] = kit
+    local function got(res)
+      kit.version = ((res and res.stdout or ""):match("^[^\r\n]*") or "")
+      left = left - 1
+      if left == 0 then
+        done()
+      end
+    end
+    local ok = pcall(vim.system, { cxx, "--version" }, { text = true, timeout = 5000 }, vim.schedule_wrap(got))
+    if not ok then
+      vim.schedule(got)
+    end
   end
-  table.sort(kits, function(a, b)
-    return a.name < b.name
-  end)
-  return kits
 end
 
 ---------------------------------------------------------------
@@ -366,7 +375,12 @@ end
 
 local function show_errors(title, res, root)
   -- "CMake Error at CMakeLists.txt:6" vira item com arquivo e linha (relativo à raiz)
-  require("custom.codigo.executar_projeto").quickfix(title, (res.stdout or "") .. "\n" .. (res.stderr or ""), root, true)
+  require("custom.codigo.executar_projeto").quickfix(
+    title,
+    (res.stdout or "") .. "\n" .. (res.stderr or ""),
+    root,
+    true
+  )
   notify(title .. ": erro (veja a quickfix)", vim.log.levels.ERROR)
 end
 
@@ -450,8 +464,35 @@ function M.status()
   return ("󱌢 %s · %s"):format(M.state(root).target or "sem alvo", describe(root))
 end
 
+--- O compilador salvo (<leader>mk) foi desinstalado? Volta ao padrão e diz.
+--- → true se a pasta de build foi feita com ele (o CMake fixa o compilador nela)
+function M.drop_missing_kit(root)
+  local st = M.state(root)
+  if st.preset or not st.kit or vim.fn.executable(st.kit.cxx) == 1 then
+    return false
+  end
+  local gone = st.kit.cxx
+  st.kit = nil
+  save()
+  notify(
+    ("O compilador escolhido (%s) não existe mais: usando o padrão do sistema (<leader>mk escolhe outro)"):format(
+      gone
+    ),
+    vim.log.levels.WARN
+  )
+  return cache_value(root, "CMAKE_CXX_COMPILER") ~= nil
+end
+
 --- Configura se preciso (ou se `force`) e chama `cb` quando estiver pronto
 function M.ensure(root, force, cb)
+  if M.drop_missing_kit(root) then
+    return M.wipe_and_configure(
+      root,
+      "A pasta de build foi feita com o compilador que não existe mais: precisa ser refeita.",
+      nil,
+      cb
+    )
+  end
   if M.cache_moved(root) then
     return M.wipe_and_configure(
       root,
@@ -589,8 +630,16 @@ end
 local wipe_and_configure = M.wipe_and_configure
 
 --- Separa argumentos como o shell: respeita "aspas duplas", 'simples' e \
---- (assim o debug recebe os mesmos argumentos que o <leader>mr)
-function M.split_args(s)
+--- (assim o debug recebe os mesmos argumentos que o <leader>mr). No Windows a \ é
+--- parte do caminho (C:\dados\x): lá só \" vale como escape, e ' é uma letra comum
+---@param win? boolean para testes
+function M.split_args(s, win)
+  if win == nil then
+    win = require("custom.base.sistema_operacional").is_win
+  end
+  local function escape(i)
+    return i < #s and (not win or s:sub(i + 1, i + 1) == '"')
+  end
   local args, cur, quote, has = {}, {}, nil, false
   local i = 1
   while i <= #s do
@@ -598,15 +647,15 @@ function M.split_args(s)
     if quote then
       if c == quote then
         quote = nil
-      elseif c == "\\" and quote == '"' and i < #s then
+      elseif c == "\\" and quote == '"' and escape(i) then
         i = i + 1
         cur[#cur + 1] = s:sub(i, i)
       else
         cur[#cur + 1] = c
       end
-    elseif c == '"' or c == "'" then
+    elseif c == '"' or (c == "'" and not win) then
       quote, has = c, true
-    elseif c == "\\" and i < #s then
+    elseif c == "\\" and escape(i) then
       i = i + 1
       cur[#cur + 1], has = s:sub(i, i), true
     elseif c:match("%s") then
@@ -717,29 +766,40 @@ function M.run_cmd(root, t)
   return R.apply_io(cmd, { input = R.settings(root).input })
 end
 
-M.run = with_root(function(root)
+local function run(root)
   M.ensure(root, false, function()
     current_target(root, function(t)
       compile(root, t.name, function()
         -- no terminal só o programa (a compilação já passou)
         local R = require("custom.codigo.executar_projeto")
         R.exec(M.run_cmd(root, t), root, { focus = not t.gui })
-        R.last.redo = M.run -- <leader>rl recompila antes de rodar
+        -- <leader>rl recompila antes de rodar, e o mesmo projeto (não o do arquivo aberto depois)
+        R.last.redo = function()
+          run(root)
+        end
       end)
     end)
   end)
-end)
+end
+M.run = with_root(run)
 
-M.test = with_root(function(root)
+local function test(root)
   M.ensure(root, false, function()
     compile(root, nil, function()
-      local cmd = ("ctest --test-dir %s --output-on-failure -j %d%s"):format(bdir(root), jobs(), config_flag(root, "-C"))
+      local cmd = ("ctest --test-dir %s --output-on-failure -j %d%s"):format(
+        bdir(root),
+        jobs(),
+        config_flag(root, "-C")
+      )
       local R = require("custom.codigo.executar_projeto")
       R.exec(cmd, root)
-      R.last.redo = M.test
+      R.last.redo = function()
+        test(root)
+      end
     end)
   end)
-end)
+end
+M.test = with_root(test)
 
 M.clean = with_root(function(root)
   if not exists(M.build_dir(root) .. "/CMakeCache.txt") then
@@ -798,23 +858,25 @@ M.select_kit = with_root(function(root)
     return notify("O compilador vem do preset '" .. st.preset .. "' (troque em <leader>mp)", vim.log.levels.WARN)
   end
   local items = { { name = "(padrão do sistema)", version = "o CMake escolhe (normalmente c++/cc)" } }
-  vim.list_extend(items, M.kits())
-  vim.ui.select(items, {
-    prompt = "Kit (compilador)",
-    format_item = function(k)
-      local current = (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx)
-      return (current and "● " or "  ") .. k.name .. "  " .. k.version
-    end,
-  }, function(k)
-    if not k or (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx) then
-      return
-    end
-    local old = st.kit
-    st.kit = k.cxx and k or nil
-    save()
-    wipe_and_configure(root, "Trocar o compilador exige configurar do zero.", function()
-      st.kit = old
+  M.kits(function(found)
+    vim.list_extend(items, found)
+    vim.ui.select(items, {
+      prompt = "Kit (compilador)",
+      format_item = function(k)
+        local current = (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx)
+        return (current and "● " or "  ") .. k.name .. "  " .. k.version
+      end,
+    }, function(k)
+      if not k or (st.kit and st.kit.cxx == k.cxx) or (not st.kit and not k.cxx) then
+        return
+      end
+      local old = st.kit
+      st.kit = k.cxx and k or nil
       save()
+      wipe_and_configure(root, "Trocar o compilador exige configurar do zero.", function()
+        st.kit = old
+        save()
+      end)
     end)
   end)
 end)
@@ -825,24 +887,26 @@ M.select_preset = with_root(function(root)
     return notify("Este projeto não tem CMakePresets.json nem CMakeUserPresets.json", vim.log.levels.WARN)
   end
   local items = { { name = "(sem preset)", desc = "build/ com tipo, kit e -B escolhidos aqui" } }
-  vim.list_extend(items, M.presets(root))
-  vim.ui.select(items, {
-    prompt = "Preset de configuração",
-    format_item = function(p)
-      local current = (st.preset == p.name) or (not st.preset and p.name == "(sem preset)")
-      return (current and "● " or "  ") .. p.name .. (p.desc ~= "" and ("  — " .. p.desc) or "")
-    end,
-  }, function(p)
-    if not p then
-      return
-    end
-    local name = p.name ~= "(sem preset)" and p.name or nil
-    if name == st.preset then
-      return
-    end
-    st.preset, st.preset_dir, st.target = name, nil, nil
-    save()
-    M.ensure(root, true, function() end)
+  M.presets(root, function(found)
+    vim.list_extend(items, found)
+    vim.ui.select(items, {
+      prompt = "Preset de configuração",
+      format_item = function(p)
+        local current = (st.preset == p.name) or (not st.preset and p.name == "(sem preset)")
+        return (current and "● " or "  ") .. p.name .. (p.desc ~= "" and ("  — " .. p.desc) or "")
+      end,
+    }, function(p)
+      if not p then
+        return
+      end
+      local name = p.name ~= "(sem preset)" and p.name or nil
+      if name == st.preset then
+        return
+      end
+      st.preset, st.preset_dir, st.target = name, nil, nil
+      save()
+      M.ensure(root, true, function() end)
+    end)
   end)
 end)
 

@@ -85,6 +85,11 @@ void Conta::depositar(double valor, bool registrar) {
 (qualificado com `Conta::`, sem `virtual` e sem o valor padrão). Se a definição já
 existe, ele só pula até ela.
 
+- Se o `.cpp` já tem `namespace banco { ... }`, a função entra dentro do bloco.
+- Tipos declarados dentro da classe saem completos (`Item*` vira `Conta::Item*`).
+- Funciona com `friend`, `operator bool()` e função que devolve ponteiro para função.
+- Templates, funções puras, `= default` e `= delete` não têm o que gerar: ele avisa.
+
 **clangd:** usa tantos núcleos quanto a máquina tem (deixando 1 livre quando há
 mais de 2) e avisa na primeira vez ("clangd indexando com 2 de 2 núcleos"). Tem
 clang-tidy ligado, completa com os parâmetros da função e põe o `#include` que faltar.

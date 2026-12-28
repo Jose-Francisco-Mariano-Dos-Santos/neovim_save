@@ -20,6 +20,7 @@
 **O Live Server desta config** é escrito em Lua, sem npm:
 - serve a pasta do projeto em `http://localhost:5500` (ou a próxima porta livre até 5520);
 - ao salvar, `.css` troca só o estilo, sem recarregar; qualquer outro arquivo recarrega a página;
+- `<leader>Ws` num arquivo de outro projeto troca a pasta servida, na mesma porta;
 - a porta aparece na barra de status (`󰖟 5500`).
 
 **Na rede local (`<leader>Wl`):** o site passa a abrir em `http://<IP do Wi-Fi>:5500`
@@ -108,7 +109,7 @@ em `/Applications`; no Windows, em Arquivos de Programas.
 |---|---|
 | Spring | `@GetMapping("/x")` + `@RequestMapping` da classe |
 | NestJS | `@Get()` + `@Controller("x")` |
-| Express / Fastify / Hono | `app.get('/x', …)` |
+| Express / Fastify / Hono | `app.get('/x', …)`, com o prefixo de `app.use('/api', rotas)` |
 | Laravel | `Route::get(…)`, `Route::apiResource(…)` |
 | Go | `HandleFunc("GET /x", …)`, gin, echo, chi |
 

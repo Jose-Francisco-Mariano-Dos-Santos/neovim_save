@@ -5,6 +5,7 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local Dados = require("custom.servidores.dados_salvos")
+local O = require("custom.base.sistema_operacional")
 local Lista = require("custom.base.janela_de_lista")
 local ui = require("custom.base.avisos_e_perguntas")
 local notify = ui.notifier("Servidores")
@@ -15,12 +16,20 @@ local notify = ui.notifier("Servidores")
 function M.check(target, cb)
   cb = vim.schedule_wrap(cb)
   local t0 = uv.hrtime()
+  local url_only_port = false
+  if target:match("^https?://") and not O.has("curl") then
+    -- sem curl não dá para pedir a página: confere pelo menos se a porta atende
+    local scheme, host = target:match("^(https?)://([^/?#]+)")
+    host = host:gsub("^.*@", "")
+    target = host:match("%]?:%d+$") and host or (host .. (scheme == "https" and ":443" or ":80"))
+    url_only_port = true
+  end
   if target:match("^https?://") then
     vim.system({
       "curl",
       "-sS",
       "-o",
-      "/dev/null",
+      O.is_win and "NUL" or "/dev/null",
       "-L",
       "-w",
       "%{http_code}",
@@ -46,7 +55,7 @@ function M.check(target, cb)
     if err or not res or not res[1] then
       return cb(false, "DNS: " .. tostring(err))
     end
-    local sock, timer, done = uv.new_tcp(), uv.new_timer(), false
+    local sock, timer, done = nil, uv.new_timer(), false
     local function finish(ok, msg)
       if done then
         return
@@ -54,7 +63,7 @@ function M.check(target, cb)
       done = true
       timer:stop()
       timer:close()
-      if not sock:is_closing() then
+      if sock and not sock:is_closing() then
         sock:close()
       end
       cb(ok, msg)
@@ -62,17 +71,50 @@ function M.check(target, cb)
     timer:start(Dados.config.timeout, 0, function()
       finish(false, "tempo esgotado (porta filtrada?)")
     end)
-    sock:connect(res[1].addr, res[1].port, function(e)
-      if e then
+    -- um nome pode ter vários endereços (localhost = ::1 e 127.0.0.1): tenta em ordem
+    local function try(i)
+      sock = uv.new_tcp()
+      sock:connect(res[i].addr, res[i].port, function(e)
+        if done then
+          return
+        elseif not e then
+          return finish(
+            true,
+            ("TCP aberta · %d ms%s"):format(
+              (uv.hrtime() - t0) / 1e6,
+              url_only_port and " (sem curl: só a porta foi conferida)" or ""
+            )
+          )
+        elseif res[i + 1] then
+          sock:close()
+          return try(i + 1)
+        end
         finish(false, e == "ECONNREFUSED" and "recusada (nada escutando)" or e)
-      else
-        finish(true, ("TCP aberta · %d ms"):format((uv.hrtime() - t0) / 1e6))
-      end
-    end)
+      end)
+    end
+    try(1)
   end)
 end
 
 M.results = {} ---@type table<string, {ok:boolean, detail:string, since:integer}>
+
+--- duas checagens podem ter o mesmo nome (dois serviços no mesmo host)
+local function result_key(c)
+  return c.name .. "\n" .. c.target
+end
+M.result_key = result_key
+
+--- nome sugerido para um alvo; se já houver um igual, a porta ou o caminho o distingue
+function M.suggest_name(target, checks)
+  local rest = target:gsub("^https?://", "")
+  local host = rest:match("^%[([^%]]+)%]") or rest:match("^[^/:]+") or target
+  for _, c in ipairs(checks) do
+    if c.name == host then
+      return rest
+    end
+  end
+  return host
+end
 local monitor_timer
 
 --- Checa todos; avisa quando algum muda de estado. cb() ao terminar.
@@ -84,7 +126,7 @@ function M.check_all(cb, quiet)
   end
   for _, c in ipairs(checks) do
     M.check(c.target, function(ok, detail)
-      local prev = M.results[c.name]
+      local prev = M.results[result_key(c)]
       if not prev or prev.ok ~= ok then
         if prev and not quiet then
           notify(
@@ -92,7 +134,7 @@ function M.check_all(cb, quiet)
             ok and vim.log.levels.INFO or vim.log.levels.ERROR
           )
         end
-        M.results[c.name] = { ok = ok, detail = detail, since = os.time() }
+        M.results[result_key(c)] = { ok = ok, detail = detail, since = os.time() }
       else
         prev.detail = detail
       end
@@ -170,7 +212,7 @@ end
 --- Pergunta e salva uma checagem nova → cb()
 function M.add_check(cb)
   ui.input_valid("Alvo (host:porta ou URL): ", "", M.check_target, function(target)
-    ui.input("Nome: ", target:gsub("^https?://", ""):match("^[^/:]+"), function(name)
+    ui.input("Nome: ", M.suggest_name(target, Dados.load().checks), function(name)
       if name == "" then
         name = target
       end
@@ -202,7 +244,7 @@ function M.checks_view()
         }
         local items, hl = {}, { { 0, "Title" } }
         for _, c in ipairs(checks) do
-          local r = M.results[c.name] or { ok = false, detail = "?", since = os.time() }
+          local r = M.results[result_key(c)] or { ok = false, detail = "?", since = os.time() }
           lines[#lines + 1] = ("  %s %-18s %-40s %s (há %s)"):format(
             r.ok and "✓" or "✗",
             c.name,
@@ -234,10 +276,10 @@ function M.checks_view()
           if c and vim.fn.confirm("Remover a checagem " .. c.name .. "?", "&Sim\n&Não", 2) == 1 then
             local data = Dados.load()
             data.checks = vim.tbl_filter(function(x)
-              return x.name ~= c.name
+              return result_key(x) ~= result_key(c)
             end, data.checks)
             Dados.save(data)
-            M.results[c.name] = nil
+            M.results[result_key(c)] = nil
             v.refresh()
           end
         end,

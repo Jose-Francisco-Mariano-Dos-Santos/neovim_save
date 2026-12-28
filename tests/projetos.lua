@@ -225,6 +225,44 @@ do
     "descompactar vai para a pasta a/ e não sobrescreve o a.txt ao lado",
     r.all()
   )
+  -- trocar o pacote antigo: ele só sai quando o novo estiver pronto
+  H.caso("substituir pacote", function()
+    local fake = H.fake_bin({ tar = 'for a; do case "$a" in *.gz) echo metade > "$a" ;; esac; done; exit 2' })
+    local path, old = vim.env.PATH, vim.fn.readblob(dir .. "/a.tar.gz")
+    vim.env.PATH = fake .. ":" .. path
+    r = user({ "a.tar.gz", "Sim" }, function(rr)
+      U.compress_targz()
+      wait_msg(rr, "Compactar")
+    end)
+    vim.env.PATH = path
+    ok(
+      r.said("✘") and uv.fs_stat(dir .. "/a.tar.gz") and vim.fn.readblob(dir .. "/a.tar.gz") == old,
+      "a compactação falhou no meio: o arquivo antigo continua inteiro",
+      r.all()
+    )
+    r = user({ "a.tar.gz", "Sim" }, function(rr)
+      U.compress_targz()
+      wait_msg(rr, "Compactar")
+    end)
+    ok(r.said("✔") and vim.fn.readblob(dir .. "/a.tar.gz") ~= old, "deu certo: troca pelo novo", r.all())
+    -- compactar o próprio .tar.gz aberto, com o mesmo nome
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.tar.gz"))
+    local now = vim.fn.readblob(dir .. "/a.tar.gz")
+    r = user({ "a.tar.gz", "Sim" }, function(rr)
+      U.compress_targz()
+      wait(function()
+        return #rr.msgs > 0
+      end, 3000)
+    end)
+    vim.cmd("bwipeout!")
+    ok(
+      uv.fs_stat(dir .. "/a.tar.gz") and vim.fn.readblob(dir .. "/a.tar.gz") == now and r.said("próprio arquivo"),
+      "salvar por cima do próprio arquivo: recusa e o original fica",
+      r.all()
+    )
+    ok(#vim.fn.glob(dir .. "/.parcial*", true, true) == 0, "nenhum arquivo pela metade sobra na pasta")
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.txt"))
+  end)
   r = user({ dir .. "/nao-existe.zip" }, function()
     U.decompress()
   end)
@@ -246,6 +284,30 @@ do
     "dependência sem tipo (só o nome) = programa no PATH",
     res and res[2]
   )
+end
+
+section(":TemplateExport não leva senhas para o modelo")
+do
+  local dir = tmp .. "/exportar"
+  vim.fn.mkdir(dir .. "/.venv/lib", "p")
+  for name, text in pairs({
+    [".env"] = "SENHA=segredo1",
+    [".env.production"] = "SENHA=segredo2",
+    [".env.example"] = "SENHA=troque",
+    ["servidor.pem"] = "segredo3",
+    ["id_ed25519"] = "segredo4",
+    ["main.py"] = "print(1)",
+    [".venv/lib/x.py"] = "biblioteca",
+  }) do
+    vim.fn.writefile({ text }, dir .. "/" .. name)
+  end
+  local text, skipped = T.to_manifest({ dir })
+  ok(not text:find("segredo"), "o .env e as chaves ficam de fora", text)
+  ok(text:find("troque") and text:find("main.py", 1, true), "o .env.example e o código vão")
+  ok(not text:find("biblioteca"), "a .venv fica de fora")
+  ok(#skipped == 4, "avisa o que ficou de fora", table.concat(skipped, "\n"))
+  text = T.to_manifest({ dir .. "/.env" })
+  ok(not text:find("segredo"), "nem escolhendo o .env direto")
 end
 
 ---------------------------------------------------------------
@@ -275,4 +337,126 @@ do
     end
   end
   ok(#bad == 0 and total > 40, ("%d snippets expandem sem erro"):format(total), table.concat(bad, "\n      "))
+end
+
+section("Etapa 2: modelos, enviar e comando")
+do
+  local U = require("custom.projetos.executar_e_compactar")
+  local T = require("custom.projetos.templates")
+  local dir = H.tmp .. "/enviar"
+  vim.fn.mkdir(dir .. "/destino", "p")
+  vim.fn.writefile({ "novo" }, dir .. "/a.txt")
+  local saved = Snacks
+
+  H.caso("<leader>Ta", function()
+    local item = { name = "m.txt", file = dir .. "/modelo.txt", kind = "file" }
+    vim.fn.writefile({ "do modelo" }, item.file)
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.txt"))
+    local function apply(answers)
+      return H.user(answers, function()
+        H.with(T, {
+          pick = function(_, cb)
+            cb(item)
+          end,
+        }, T.apply)
+      end)
+    end
+    local r = apply({ "Não" })
+    ok(
+      vim.api.nvim_get_current_line() == "novo" and #r.prompts == 1,
+      "<leader>Ta: pergunta antes de trocar o texto do arquivo"
+    )
+    apply({ "Sim" })
+    ok(vim.api.nvim_get_current_line() == "do modelo", "<leader>Ta: com Sim, aplica")
+    vim.cmd("silent! edit!")
+  end)
+
+  H.caso("enviar", function()
+    local opened
+    _G.Snacks = {
+      terminal = {
+        open = function(cmd)
+          opened = cmd
+        end,
+      },
+    }
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/a.txt"))
+    H.user({ "vps:/srv/" }, U.send_file)
+    ok(
+      opened and opened[1] == "scp" and opened[#opened] == "vps:/srv/",
+      "<leader>Ue: apelido do SSH usa scp, num terminal (senha)",
+      vim.inspect(opened)
+    )
+    ok(
+      vim.fn.isdirectory("vps:") == 0 and vim.fn.filereadable("vps:/srv/") == 0,
+      "nada é copiado para uma pasta “vps:” daqui"
+    )
+    vim.fn.writefile({ "velho" }, dir .. "/destino/a.txt")
+    H.user({ dir .. "/destino/", "Não" }, U.send_file)
+    vim.wait(400)
+    ok(vim.fn.readfile(dir .. "/destino/a.txt")[1] == "velho", "<leader>Ue: destino que já existe pergunta antes")
+    local home = vim.env.HOME
+    vim.env.HOME = dir
+    vim.fn.mkdir(dir .. "/casa", "p")
+    H.user({ "~/casa" }, U.send_file)
+    H.wait(function()
+      return vim.uv.fs_stat(dir .. "/casa/a.txt") ~= nil
+    end, 3000)
+    vim.env.HOME = home
+    ok(vim.uv.fs_stat(dir .. "/casa/a.txt") ~= nil, "<leader>Ue: ~ vira a sua pasta")
+    -- <leader>Ux com o foco num terminal
+    vim.cmd("botright 5split")
+    vim.cmd.enew()
+    vim.bo.buftype = "nofile"
+    pcall(vim.api.nvim_buf_set_name, 0, "term://x//1:sh")
+    local fine, err = pcall(H.user, { "touch feito" }, U.prompt_run_command)
+    H.wait(function()
+      return vim.uv.fs_stat(dir .. "/feito") ~= nil
+    end, 3000)
+    ok(
+      fine and vim.uv.fs_stat(dir .. "/feito") ~= nil,
+      "<leader>Ux com o foco no terminal roda na pasta do código",
+      err
+    )
+    vim.cmd("silent! only!")
+  end)
+  _G.Snacks = saved
+
+  H.caso("autor", function()
+    -- (o módulo guarda o autor: aqui carrega de novo com outro git)
+    local function fresh(git)
+      local path = vim.env.PATH
+      vim.env.PATH = H.fake_bin({ git = git }) .. ":" .. path
+      local names = { "custom.projetos.executar_e_compactar", "custom.projetos.templates" }
+      local old = {}
+      for _, n in ipairs(names) do
+        old[n], package.loaded[n] = package.loaded[n], nil
+      end
+      local t, u = require(names[2]), require(names[1])
+      local cfg = u.get_author_config()
+      local out = H.tmp .. "/autor-" .. vim.uv.hrtime()
+      H.user({}, function()
+        t.create_tree("x(\n  run.sh: <<<EOF\n#!/bin/bash\necho oi\nEOF\n)\n", out, function() end)
+      end)
+      for _, n in ipairs(names) do
+        package.loaded[n] = old[n]
+      end
+      vim.env.PATH = path
+      local f = vim.fn.globpath(out, "**/run.sh")
+      return cfg, f ~= "" and vim.fn.readfile(f) or {}
+    end
+    local cfg, lines = fresh('case "$*" in *user.name*) echo Ana;; *user.email*) echo ana@x.com;; esac')
+    ok(cfg.author == "Ana" and cfg.email == "ana@x.com", "autor dos modelos vem do git config", vim.inspect(cfg))
+    ok(
+      lines[1] == "#!/bin/bash" and table.concat(lines, "\n"):find("Autor: Ana", 1, true),
+      "o #! continua na primeira linha",
+      vim.inspect(lines)
+    )
+    cfg, lines = fresh("exit 1")
+    ok(
+      cfg.author == nil and lines[1] == "#!/bin/bash" and lines[2] == "echo oi",
+      "sem nome no git: sem cabeçalho e sem erro",
+      vim.inspect(lines)
+    )
+  end)
 end

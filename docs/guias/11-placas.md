@@ -34,7 +34,7 @@ compilador da placa (pode levar alguns minutos).
 | Atalho | `:Esp` | Faz |
 |---|---|---|
 | `<leader>En` | `novo [nome] [placa]` | projeto novo na pasta atual (placa escolhida na lista; padrão `esp32dev`) |
-| `<leader>Ei` | `importar [sketch.ino] [placa]` | sketch da Arduino IDE vira projeto (põe o `#include <Arduino.h>`, leva os outros arquivos e a pasta `data/`) |
+| `<leader>Ei` | `importar [sketch.ino] [placa]` | sketch da Arduino IDE vira projeto (põe o `#include <Arduino.h>`, leva os outros arquivos e a pasta `data/`; se a pasta tem outro nome, leva só o que o sketch inclui e diz o que ficou) |
 | `<leader>EN` | `renomear` | renomeia o projeto, levando os arquivos abertos e o `:cd` |
 | `<leader>Eb` | `build` | compilar |
 | `<leader>Eu` | `upload` | gravar na placa |
@@ -58,7 +58,9 @@ compilador da placa (pode levar alguns minutos).
 | `<leader>Ec` | `clangd` | gerar o `compile_commands.json` para o autocompletar |
 
 A placa (`<leader>Ee`) e a porta (`<leader>Eo`) escolhidas ficam guardadas **por
-projeto** e valem para tudo. O painel `<leader>r` também reconhece o
+projeto** e valem para tudo. Gravar diz o projeto e a placa; com várias placas e nenhuma
+escolhida, ou com um arquivo de fora do projeto aberto, pergunta antes. STM32 por ST-Link,
+Pico, Teensy e ESP32 por Wi-Fi (`upload_port` com o IP) gravam sem porta serial. O painel `<leader>r` também reconhece o
 `platformio.ini`: `r` grava e abre o monitor, `b` compila, `t` testa, `s` lista as
 tarefas do `pio`. O clangd acha os headers do compilador de cada placa (xtensa,
 riscv, avr, arm).
@@ -188,7 +190,7 @@ Não deixe a senha do Wi-Fi no repositório: ponha num `include/segredos.h` list
 | Sintoma | O que fazer |
 |---|---|
 | A placa não aparece | `<leader>Ep` primeiro. No Linux, `<leader>Ed` (plugue e veja se o sistema detecta) e `<leader>Ev` (o chip está no USB?). Cabo só de carga? Outra porta USB? No ESP32, alguns precisam do driver CP210x/CH340 (Windows/macOS) |
-| "Permission denied" na porta (Linux) | seu usuário fora do grupo `dialout`: o `:DevCheck` mostra e corrige; saia e entre na sessão de novo |
+| "Permission denied" na porta (Linux) | seu usuário fora do grupo `dialout` (`uucp` no Arch): o `:DevCheck` mostra e corrige; saia e entre na sessão de novo |
 | "port is busy" | o monitor ainda está aberto (`<leader>Eq`) ou outro programa usa a porta |
 | ESP32 não grava ("Failed to connect") | segure o botão **BOOT** quando aparecer "Connecting…" |
 | Monitor com caracteres estranhos | `monitor_speed` diferente do `Serial.begin` |

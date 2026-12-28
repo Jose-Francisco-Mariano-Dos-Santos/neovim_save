@@ -3,8 +3,9 @@
 -- do ELF que o patchelf troca (interpretador e rpath).
 --
 -- Regra da config: nada é sobrescrito sem perguntar. Gravar (:w no buffer
--- hex) pergunta antes e guarda o original em <arquivo>.bak; se o .bak já
--- existe, ele fica como está (é o original de verdade).
+-- hex) pergunta antes e guarda o original em <arquivo>.bak. Gravações seguidas
+-- mantêm esse .bak. Se o programa foi recompilado depois da cópia, o .bak é de
+-- outra versão: ele fica como está e a nova cópia vai para .bak2, .bak3…
 --
 --   Hex.open(caminho)      arquivo grande: pergunta o trecho (offset e tamanho)
 --   Hex.patch(caminho)     patchelf: ver/trocar interpretador e rpath
@@ -18,10 +19,66 @@ local notify = ui.notifier("Hex")
 --- acima disto abre só um trecho (cada byte vira ~4,5 caracteres na tela)
 M.max = 4 * 1024 * 1024
 
---- cópia do original, feita uma vez só → caminho do .bak, se foi criada agora
+-- por arquivo: a cópia em uso e como o arquivo ficou na nossa última gravação
+local copies = require("custom.base.ajustes_salvos").abrir(vim.fn.stdpath("state") .. "/hex-copias.json")
+
+local function mark(path)
+  local st = uv.fs_stat(path)
+  return st and ("%d:%d:%d"):format(st.size, st.mtime.sec, st.mtime.nsec) or nil
+end
+
+local function same_content(a, b)
+  local sa, sb = uv.fs_stat(a), uv.fs_stat(b)
+  if not (sa and sb) or sa.size ~= sb.size then
+    return false
+  end
+  local fa, fb = io.open(a, "rb"), io.open(b, "rb")
+  local same = fa ~= nil and fb ~= nil
+  while same do
+    local x, y = fa:read(65536), fb:read(65536)
+    same = x == y
+    if not x then
+      break
+    end
+  end
+  if fa then
+    fa:close()
+  end
+  if fb then
+    fb:close()
+  end
+  return same
+end
+
+--- onde fica o original desta versão do arquivo → caminho, já existe?
+function M.backup_path(path)
+  local saved = copies.pegar(path)
+  if saved.bak and uv.fs_stat(saved.bak) and saved.mark == mark(path) then
+    return saved.bak, true -- o arquivo está como a última gravação o deixou
+  end
+  local n = 1
+  while true do
+    local bak = path .. ".bak" .. (n > 1 and n or "")
+    if not uv.fs_stat(bak) then
+      return bak, false
+    elseif same_content(bak, path) then
+      return bak, true
+    end
+    n = n + 1
+  end
+end
+
+--- depois de gravar: lembra a cópia e como o arquivo ficou
+function M.remember(path, bak)
+  local saved = copies.pegar(path)
+  saved.bak, saved.mark = bak, mark(path)
+  copies.salvar()
+end
+
+--- cópia do original, uma por versão → caminho da cópia, se foi criada agora
 function M.backup(path)
-  local bak = path .. ".bak"
-  if uv.fs_stat(bak) then
+  local bak, there = M.backup_path(path)
+  if there then
     return bak, false
   end
   local ok, err = uv.fs_copyfile(path, bak)
@@ -43,7 +100,10 @@ end
 ---@return boolean gravou
 function M.write(buf, path)
   if vim.fn.confirm(
-    ("Gravar os bytes alterados em %s?\nO original fica em %s.bak"):format(vim.fn.fnamemodify(path, ":~"), vim.fs.basename(path)),
+    ("Gravar os bytes alterados em %s?\nO original fica em %s"):format(
+      vim.fn.fnamemodify(path, ":~"),
+      vim.fs.basename((M.backup_path(path)))
+    ),
     "&Sim\n&Não",
     2
   ) ~= 1 then
@@ -62,6 +122,7 @@ function M.write(buf, path)
     return false
   end
   vim.bo[buf].modified = false
+  M.remember(path, bak)
   notify(
     ("Gravado em %s · original em %s%s"):format(
       vim.fs.basename(path),
@@ -151,6 +212,7 @@ function M.patch(path)
       if res.code ~= 0 then
         return notify("patchelf falhou: " .. vim.trim(res.stderr or ""), vim.log.levels.ERROR)
       end
+      M.remember(path, bak)
       notify(("%s agora é “%s” · original em %s"):format(what, value, vim.fs.basename(bak)))
     end)
   end

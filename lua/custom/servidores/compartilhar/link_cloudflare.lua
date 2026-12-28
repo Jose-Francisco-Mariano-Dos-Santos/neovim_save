@@ -52,8 +52,9 @@ M.BLOCKED = "a rede deste PC bloqueia a porta 7844 que o link da Cloudflare usa"
 
 --- abre o túnel para <host>:port (padrão 127.0.0.1) → cb(url) só quando o
 --- túnel está CONECTADO (não só com o link criado), ou cb(nil, erro)
---- explicado; retorna o processo
-function M.quick_tunnel(port, cb, host)
+--- explicado; retorna o processo.
+--- on_stop(código): o cloudflared parou DEPOIS de o link estar no ar
+function M.quick_tunnel(port, cb, host, on_stop)
   local bin = M.bin()
   local done, url, dial_fail = false, nil, false
   local function finish(u, err)
@@ -90,6 +91,11 @@ function M.quick_tunnel(port, cb, host)
       end,
     },
     function(res)
+      if done and on_stop then
+        vim.schedule(function()
+          on_stop(res.code)
+        end)
+      end
       finish(nil, "cloudflared terminou (código " .. tostring(res.code) .. ")")
     end
   )

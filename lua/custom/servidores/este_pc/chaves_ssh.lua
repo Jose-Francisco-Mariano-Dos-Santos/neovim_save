@@ -18,6 +18,7 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local O = require("custom.base.sistema_operacional")
+local Segura = require("custom.base.acao_segura")
 local Sistema = require("custom.servidores.este_pc.servidor_ssh")
 local Lista = require("custom.base.janela_de_lista")
 local Ssh = require("custom.servidores.ssh")
@@ -143,23 +144,13 @@ local function write(server, old, new, cb)
       return cb(false, "o arquivo mudou por fora desde que a tela leu: atualize (r) e tente de novo")
     end
     if now ~= "" then
-      local bak = io.open(M.file .. ".bak-nvim", "wb")
-      if bak then
-        bak:write(now)
-        bak:close()
-        uv.fs_chmod(M.file .. ".bak-nvim", tonumber("600", 8))
+      local kept, why = Segura.gravar(M.file .. ".bak-nvim", now)
+      if not kept then
+        return cb(false, "não consegui guardar a cópia, nada mudou: " .. tostring(why))
       end
     end
-    local tmp = M.file .. ".tmp-nvim"
-    local f = io.open(tmp, "wb")
-    if not f then
-      return cb(false, "não consegui gravar em " .. dir)
-    end
-    f:write(new)
-    f:close()
-    uv.fs_chmod(tmp, tonumber("600", 8))
-    local ok, err = uv.fs_rename(tmp, M.file)
-    return cb(ok ~= nil, err)
+    local ok, err = Segura.gravar(M.file, new)
+    return cb(ok == true, err)
   end
   Ssh.run(server, M.remote_script(old, new), function(ok, _, err)
     cb(ok, err)

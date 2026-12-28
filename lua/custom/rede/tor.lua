@@ -1,5 +1,6 @@
 ------------------------------------------------------------------
--- REDE · TOR: ligar/desligar o Tor (SOCKS em 127.0.0.1:9050), usá-lo como
+-- REDE · TOR: ligar/desligar o Tor (SOCKS em 127.0.0.1:9050; o da Central e o do
+-- Tor Browser ficam na 9150 e também são reconhecidos), usá-lo como
 -- proxy do Neovim, pedir uma identidade nova e embrulhar comandos com
 -- torsocks. Funciona de três jeitos, conforme o que este PC permite:
 --   • usuário  → systemctl --user (não precisa de root; se houver a unit)
@@ -135,16 +136,48 @@ local function do_action(how, action, title, refresh)
   )
 end
 
---- o Tor está respondendo no SOCKS? → cb(up, ip_ou_nil)
-local function tor_check(cb)
-  vim.system(
-    { "curl", "-s", "--max-time", "10", "--socks5-hostname", M.SOCKS, "https://api.ipify.org" },
-    { text = true },
-    vim.schedule_wrap(function(res)
-      local ip = vim.trim(res.stdout or "")
-      cb(res.code == 0 and ip ~= "", ip ~= "" and ip or nil)
-    end)
-  )
+--- os Tor ligados neste PC, em qualquer porta → cb({ {port, name, ip?} }); ip só se a
+--- saída foi confirmada pelo site do Tor (sem ip = a porta abriu, mas ainda não conectou)
+function M.check(cb)
+  local Saida = require("custom.rede.conexao_atual")
+  Saida.local_proxies(function(open)
+    local tors = vim.tbl_filter(function(p)
+      return p.tor
+    end, open)
+    local out, left = {}, #tors
+    if left == 0 then
+      return cb(out)
+    end
+    for i, p in ipairs(tors) do
+      vim.system(
+        Saida.tor_test_cmd(p.port),
+        { text = true },
+        vim.schedule_wrap(function(res)
+          out[i] = { port = p.port, name = p.name, ip = Saida.tor_ip(res.stdout) }
+          left = left - 1
+          if left == 0 then
+            cb(out)
+          end
+        end)
+      )
+    end
+  end)
+end
+
+--- o primeiro Tor que responde, ou o aviso de que não há → cb(tor)
+local function with_tor(cb)
+  M.check(function(list)
+    for _, t in ipairs(list) do
+      if t.ip then
+        return cb(t)
+      end
+    end
+    notify(
+      list[1] and "O Tor está ligado, mas ainda não conectou. Espere um pouco e tente de novo."
+        or "Nenhum Tor ligado: use s para ligar, ou o túnel da Central.",
+      vim.log.levels.WARN
+    )
+  end)
 end
 
 function M.open()
@@ -154,15 +187,26 @@ function M.open()
     fit = true,
     every = 15,
     render = function(set)
-      tor_check(function(up, ip)
+      M.check(function(found)
         local lines, hl = {}, {}
         local function title(s)
           lines[#lines + 1] = s
           hl[#hl + 1] = { #lines - 1, "Title" }
         end
-        title("  TOR (SOCKS " .. M.SOCKS .. ")")
-        lines[#lines + 1] = "    " .. (up and ("● ligado · saindo por " .. (ip or "?")) or "○ desligado")
-        hl[#hl + 1] = { #lines - 1, up and "DiagnosticOk" or "Comment" }
+        title("  TOR")
+        for _, t in ipairs(found) do
+          lines[#lines + 1] = ("    %s 127.0.0.1:%d · %s · %s"):format(
+            t.ip and "●" or "◌",
+            t.port,
+            t.name,
+            t.ip and ("saindo por " .. t.ip) or "ligado, mas ainda sem resposta"
+          )
+          hl[#hl + 1] = { #lines - 1, t.ip and "DiagnosticOk" or "DiagnosticWarn" }
+        end
+        if #found == 0 then
+          lines[#lines + 1] = "    ○ desligado"
+          hl[#hl + 1] = { #lines - 1, "Comment" }
+        end
 
         local list = modes()
         lines[#lines + 1] = ""
@@ -184,8 +228,10 @@ function M.open()
         for _, l in ipairs({
           "    s  ligar      x  desligar",
           "    n  identidade nova (novo circuito)",
-          "    t  usar como proxy do Neovim (socks5://" .. M.SOCKS .. ")",
+          "    t  usar como proxy do Neovim (o Tor que estiver respondendo)",
           "    w  rodar um comando via torsocks",
+          "    b  pontes (obfs4) do acesso .onion, para rede que bloqueia o Tor",
+          "    s, x e n valem para o Tor daqui; o da Central (9150) liga e desliga por lá",
         }) do
           lines[#lines + 1] = l
           hl[#hl + 1] = { #lines - 1, "Comment" }
@@ -224,11 +270,8 @@ function M.open()
       {
         "t",
         function()
-          tor_check(function(up)
-            if not up then
-              return notify("O Tor não está respondendo ainda — ligue com 's' primeiro.", vim.log.levels.WARN)
-            end
-            require("custom.rede.proxy").enable("socks5://" .. M.SOCKS)
+          with_tor(function(t)
+            require("custom.rede.proxy").enable("socks5://127.0.0.1:" .. t.port)
           end)
         end,
         "usar como proxy",
@@ -239,13 +282,24 @@ function M.open()
           if not O.has("torsocks") then
             return notify("Instale o torsocks para embrulhar comandos", vim.log.levels.WARN)
           end
-          ui.input("Comando via torsocks: ", "curl -s https://check.torproject.org/api/ip; echo", function(cmd)
-            if cmd ~= "" then
-              Exec.terminal({ "torsocks", O.has("bash") and "bash" or "sh", "-c", cmd }, "torsocks")
-            end
+          with_tor(function(t)
+            ui.input("Comando via torsocks: ", "curl -s https://check.torproject.org/api/ip; echo", function(cmd)
+              if cmd ~= "" then
+                local shell = O.has("bash") and "bash" or "sh"
+                Exec.terminal({ "torsocks", "-P", tostring(t.port), shell, "-c", cmd }, "torsocks")
+              end
+            end)
           end)
         end,
         "comando via torsocks",
+      },
+      {
+        "b",
+        function(_, v)
+          v.close()
+          require("custom.servidores.este_pc.acesso_onion").edit_bridges()
+        end,
+        "pontes do .onion",
       },
     },
   })

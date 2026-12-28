@@ -441,7 +441,8 @@ if O.is_linux then
     return (io.open("/proc/" .. child.pid .. "/maps") ~= nil)
   end, 5000)
   ok(P.descends(child.pid, me) and not P.descends(1, me), "o filho descende do Neovim; o init não")
-  ok(P.blocked(child.pid, 1) == nil, "ptrace_scope=1: ao filho pode anexar")
+  ok(P.blocked(child.pid, 1, true) == nil, "ptrace_scope=1: o próprio Neovim lê a memória de um filho")
+  ok(P.blocked(child.pid, 1) ~= nil, "ptrace_scope=1: gdb/strace são irmãos do programa, não o pai: bloqueado")
   local found
   P.list(function(l)
     found = l
@@ -531,4 +532,70 @@ else
   ok(r.code == 0 and read_log("ltrace.log"):find("malloc(32)", 1, true), "ltrace: vê o malloc", r.stderr)
   r = run("valgrind")
   ok(r.code == 0 and read_log("valgrind.log"):find("definitely lost: 32 bytes", 1, true), "valgrind: acha o vazamento de 32 bytes", r.stderr .. read_log("valgrind.log"))
+end
+
+section("Etapa 2: alvo da sessão e cópias do editor hex")
+do
+  local Alvo = require("custom.reverso.arquivo_analisado")
+  local Hex = require("custom.reverso.editor_hex")
+  local R = require("custom.codigo.executar_projeto")
+  local dir = H.tmp .. "/alvo"
+  local function built(path)
+    vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. path), "p")
+    vim.fn.writefile({ "int main(){}" }, dir .. "/" .. path)
+    local out = R.out_path(dir .. "/" .. path)
+    vim.fn.mkdir(vim.fs.dirname(out), "p")
+    vim.fn.writefile({ path }, out)
+    return out
+  end
+  H.caso("alvo", function()
+    Alvo.set(nil)
+    local a, b = built("aula1/exerc.c"), built("aula2/exerc.c")
+    ok(a ~= b, "dois fontes de mesmo nome têm binários diferentes", a)
+    local got
+    local function get()
+      Alvo.get(function(p)
+        got = p
+      end)
+      return got
+    end
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/aula1/exerc.c"))
+    ok(get() == vim.fs.normalize(a), "alvo: o do arquivo aberto", got)
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/aula2/exerc.c"))
+    ok(get() == vim.fs.normalize(b), "abriu outro arquivo: o alvo acompanha", got)
+    Alvo.set(a)
+    ok(get() == a, "alvo escolhido pela pessoa fica", got)
+    Alvo.set(nil)
+    vim.fn.delete(vim.fs.dirname(a), "rf")
+    vim.fn.delete(vim.fs.dirname(b), "rf")
+    vim.cmd("silent! %bwipeout!")
+  end)
+  H.caso("hex", function()
+    local f = dir .. "/prog"
+    local function put(p, text)
+      local h = assert(io.open(p, "wb"))
+      h:write(text)
+      h:close()
+    end
+    local function get(p)
+      local h = io.open(p, "rb")
+      return h and h:read("*a") or nil, h and h:close()
+    end
+    local function patch(text) -- o que o :w do editor hex faz com as cópias
+      local bak = Hex.backup(f)
+      put(f, text)
+      if Hex.remember then
+        Hex.remember(f, bak)
+      end
+      return bak
+    end
+    put(f, "versao 1")
+    patch("versao X")
+    patch("versao Y")
+    ok(get(f .. ".bak") == "versao 1" and not uv.fs_stat(f .. ".bak2"), "gravações seguidas mantêm o mesmo .bak")
+    vim.uv.sleep(20)
+    put(f, "versao 2") -- recompilado
+    local bak = patch("versao Z")
+    ok(bak == f .. ".bak2" and get(f .. ".bak2") == "versao 2" and get(f .. ".bak") == "versao 1", "recompilado depois da cópia: a cópia nova vai para .bak2", bak)
+  end)
 end

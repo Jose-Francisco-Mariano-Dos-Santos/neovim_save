@@ -58,6 +58,13 @@ function M.extra_bin_dirs()
     "/opt/homebrew/bin",
     "/home/linuxbrew/.linuxbrew/bin",
     "/snap/bin",
+    -- macOS: fórmulas que o Homebrew instala mas não liga em bin ("keg-only")
+    "/opt/homebrew/opt/libpq/bin",
+    "/opt/homebrew/opt/mysql-client/bin",
+    "/opt/homebrew/opt/rustup/bin",
+    "/usr/local/opt/libpq/bin", -- Mac Intel
+    "/usr/local/opt/mysql-client/bin",
+    "/usr/local/opt/rustup/bin",
   }
 end
 
@@ -239,12 +246,48 @@ local VIRTUAL = {
   "^awdl",
   "^llw",
   "^bridge",
+  "^podman",
+  "^cni",
+  "^flannel",
+  "^lxcbr",
+  "^lxdbr",
+  "^incusbr",
   "vEthernet",
   "VirtualBox",
   "VMware",
   "WSL",
   "Loopback",
 }
+
+-- VPN: não é a rede local, mas o IP serve quando não há outra rede
+local VPN = {
+  "^tun",
+  "^tap",
+  "^wg",
+  "^utun",
+  "^ppp",
+  "^ipsec",
+  "^nordlynx",
+  "^nordtun",
+  "^proton",
+  "^mullvad",
+  "^[Tt]ailscale",
+  "^zt",
+  "WARP",
+  "NordLynx",
+  "WireGuard",
+  "OpenVPN",
+  "ZeroTier",
+}
+
+local function matches(name, patterns)
+  for _, pat in ipairs(patterns) do
+    if name:find(pat) then
+      return true
+    end
+  end
+  return false
+end
 
 local function private(ip)
   if ip:match("^192%.168%.") or ip:match("^10%.") then
@@ -254,19 +297,16 @@ local function private(ip)
   return b ~= nil and b >= 16 and b <= 31
 end
 
---- interfaces IPv4 ativas: { {name, ip}, ... } (sem loopback e virtuais)
-function M.interfaces()
+--- interfaces IPv4 ativas: { {name, ip, netmask}, ... } (sem loopback, virtuais e VPN)
+---@param vpn? boolean só as de VPN
+function M.interfaces(vpn)
   local out = {}
   for name, addrs in pairs(uv.interface_addresses() or {}) do
-    local virtual = false
-    for _, pat in ipairs(VIRTUAL) do
-      if name:find(pat) then
-        virtual = true
-      end
-    end
+    local is_vpn = matches(name, VPN)
+    local wanted = vpn and is_vpn or not vpn and not is_vpn and not matches(name, VIRTUAL)
     for _, a in ipairs(addrs) do
-      if not virtual and not a.internal and (a.family == "inet" or a.family == "ipv4") then
-        out[#out + 1] = { name = name, ip = a.ip }
+      if wanted and not a.internal and (a.family == "inet" or a.family == "ipv4") then
+        out[#out + 1] = { name = name, ip = a.ip, netmask = a.netmask }
       end
     end
   end
@@ -280,12 +320,43 @@ function M.interfaces()
   return out
 end
 
---- IP deste PC na rede local (e o nome da interface)
+--- IP deste PC na rede local, o nome da interface e se ela é de VPN (só quando não
+--- há rede local nenhuma: aí vale o IP da VPN, que só aparelhos da mesma VPN alcançam)
 function M.lan_ip()
   local first = M.interfaces()[1]
   if first then
-    return first.ip, first.name
+    return first.ip, first.name, false
   end
+  first = M.interfaces(true)[1]
+  if first then
+    return first.ip, first.name, true
+  end
+end
+
+--- faixa da rede de `ip` para o firewall: "192.168.0.0/22". A faixa de verdade só vale
+--- em rede privada; fora dela (ou sem achar a interface), a /24 do próprio IP. nil = não é IPv4
+function M.lan_range(ip)
+  local octets = { (ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$") }
+  if #octets ~= 4 then
+    return nil
+  end
+  local mask = { 255, 255, 255, 0 }
+  if private(ip) then
+    for _, i in ipairs(M.interfaces()) do
+      local m = i.ip == ip and { (i.netmask or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$") } or {}
+      if #m == 4 then
+        mask = vim.tbl_map(tonumber, m)
+      end
+    end
+  end
+  local bits = 0
+  for i = 1, 4 do
+    octets[i] = bit.band(tonumber(octets[i]), mask[i])
+    for b = 0, 7 do
+      bits = bits + bit.band(bit.rshift(mask[i], b), 1)
+    end
+  end
+  return ("%s/%d"):format(table.concat(octets, "."), bits)
 end
 
 --- comando (lista) que mostra a rota padrão: por onde a internet sai
@@ -337,7 +408,7 @@ local RANK = { ["local"] = 1, rede = 2, todas = 3 }
 local function collect(rows)
   local by, list = {}, {}
   for _, r in ipairs(rows) do
-    local key = r.proto .. r.port .. (r.pid or "")
+    local key = ("%s:%d:%s"):format(r.proto, r.port, r.pid or "")
     local e = by[key]
     if not e then
       e = { proto = r.proto, port = r.port, addrs = {}, exp = M.exposure(r.addr), proc = r.proc, pid = r.pid }
@@ -441,8 +512,19 @@ function M.parse_netstat(text, tasklist)
   return collect(rows)
 end
 
---- portas escutando neste PC → cb(lista, erro?)
+--- portas escutando neste PC → cb(lista, erro). Com erro a lista vem vazia, mas quer
+--- dizer "não deu para verificar", não "nada aberto"
 function M.listening_ports(cb)
+  local tool = M.is_win and "netstat" or M.is_mac and "lsof" or "ss"
+  local missing = ("não deu para verificar as portas: falta o programa %s%s"):format(
+    tool,
+    tool == "ss" and " (pacote iproute2)" or ""
+  )
+  if not M.has(tool) then
+    return vim.schedule(function()
+      cb({}, missing)
+    end)
+  end
   if M.is_win then
     vim.system(
       { "netstat", "-ano" },
@@ -470,6 +552,9 @@ function M.listening_ports(cb)
       { "sh", "-c", "ss -tulpnH 2>/dev/null || ss -tulnH" },
       { text = true },
       vim.schedule_wrap(function(res)
+        if res.code ~= 0 then
+          return cb({}, "não deu para verificar as portas: " .. vim.trim(res.stderr or "o ss falhou"))
+        end
         cb(M.parse_ss(res.stdout or ""))
       end)
     )
@@ -512,7 +597,8 @@ function M.process_ages(pids, cb)
     return
   end
   vim.system(
-    { "ps", "-o", "pid=,etime=", "-p", table.concat(pids, ",") },
+    -- um -o por coluna: no macOS, "pid=,etime=" vira uma coluna só com o título ",etime="
+    { "ps", "-o", "pid=", "-o", "etime=", "-p", table.concat(pids, ",") },
     { text = true },
     vim.schedule_wrap(function(res)
       local ages = {}
@@ -529,7 +615,7 @@ function M.process_names(pids, cb)
   if #pids == 0 then
     return cb({})
   end
-  local argv = { "ps", "-o", "pid=,comm=", "-p", table.concat(pids, ",") }
+  local argv = { "ps", "-o", "pid=", "-o", "comm=", "-p", table.concat(pids, ",") }
   if M.is_win then
     argv = {
       "powershell.exe",
@@ -551,6 +637,53 @@ function M.process_names(pids, cb)
       cb(names)
     end)
   )
+end
+
+-- encerrar um destes derruba a sessão inteira, com o que não foi salvo
+local SESSION = {}
+for n in
+  ("systemd Xorg Xwayland gnome-shell gnome-session-b kwin_wayland kwin_x11 plasmashell ksmserver xfce4-session cinnamon mate-session sway Hyprland dbus-daemon dbus-broker lightdm sddm gdm3 WindowServer loginwindow csrss.exe winlogon.exe explorer.exe"):gmatch(
+    "%S+"
+  )
+do
+  SESSION[n:sub(1, 15)] = true
+end
+
+--- nome do processo agora (Linux), ou nil
+local function process_name(pid)
+  local f = M.is_linux and io.open("/proc/" .. pid .. "/comm", "r")
+  if f then
+    local name = f:read("*l")
+    f:close()
+    return name
+  end
+end
+
+--- pede para um processo terminar → ok, motivo (uv.kill devolve o erro, não o lança)
+--- `expected`: o nome que a tela mostrou; o número pode ter passado para outro programa desde então
+function M.terminate(pid, expected)
+  if pid == uv.os_getpid() or pid == uv.os_getppid() then
+    return false, "é este Neovim: feche o servidor pela tela dele, ou use :qa"
+  end
+  local now = process_name(pid)
+  if uv.kill(pid, 0) == 0 then
+    if SESSION[(now or expected or ""):sub(1, 15)] then
+      return false, "é da sua sessão: encerrar derrubaria tudo que está aberto"
+    elseif now and expected and expected ~= "" and expected ~= "?" and now ~= expected:sub(1, 15) then
+      return false, ("esse número agora é de outro programa (%s): atualize a tela"):format(now)
+    end
+  end
+  local ok, err, name = uv.kill(pid, "sigterm")
+  if ok then
+    return true
+  elseif name == "EPERM" then
+    return false,
+      "sem permissão: é de outro usuário ou do sistema"
+        .. (M.is_win and " (precisa de um terminal de administrador)" or (" (sudo kill %d)"):format(pid))
+  elseif name == "ESRCH" then
+    return false, "esse processo já não existe"
+  end
+  return false, tostring(err)
 end
 
 ---------------------------------------------------------------
