@@ -99,6 +99,20 @@ Regras desta pasta:
 - JSON de fora (`tailscale status --json`) traz `null` como `vim.NIL`: confira com `type(x) == "table"` antes de indexar.
 - Leitores de saída (`parse_*`, `is_vpn_name`, `merge_wg`) são funções puras, testadas com texto gravado em `tests/rede.lua`.
 
+### Red Team: `lua/custom/red_team/` (`<leader>H`, `:RedTeam`)
+
+Painel de ferramentas de teste de intrusão (TUIs e consoles) agrupadas por
+objetivo (recon, web+crawling, interceptação de rede, senhas/cripto, Wi-Fi,
+exploração/AD, wordlists). `M.tools` descreve cada uma (executável, repositório
+no GitHub, como abrir e como instalar); `M.sections` é a ordem na tela. A
+instalação sai **sempre de fonte oficial**: `METHODS`/`ORDER` escolhem, por
+sistema, entre o gerenciador de pacotes, `go`/`cargo`/`pipx`/`npm` ou o
+instalador do próprio projeto (`script`) — nunca um repositório clonado às
+cegas; a tecla `g` abre o repositório para conferir o código. Pacote de dados
+(SecLists) tem `data=true`+`paths` e é detectado por pasta, não por executável.
+No Windows, o que não tem `choco`/`cargo`/`pipx`/`npm` fica como "via WSL".
+Lista nova: edite `M.tools` e `M.sections` (o teste `tests/red_team.lua` cobra).
+
 ### Engenharia reversa: `lua/custom/reverso/` (`<leader>B`, `:Reverso`)
 
 | Assunto | Arquivo |

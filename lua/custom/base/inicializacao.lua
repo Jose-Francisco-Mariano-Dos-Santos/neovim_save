@@ -179,8 +179,16 @@ end, {
   end,
   desc = "Guias: como fazer as coisas nesta config (<leader>Ug)",
 })
-cmd("Espaco", call("custom.manutencao.espaco_em_disco", "open"), { desc = "Espaço em disco: Mason, caches e Docker (remover/atualizar)" })
-cmd("Projeto", call("custom.codigo.painel_do_projeto", "open"), { desc = "Painel do projeto: executar/compilar (<leader>r)" })
+cmd(
+  "Espaco",
+  call("custom.manutencao.espaco_em_disco", "open"),
+  { desc = "Espaço em disco: Mason, caches e Docker (remover/atualizar)" }
+)
+cmd(
+  "Projeto",
+  call("custom.codigo.painel_do_projeto", "open"),
+  { desc = "Painel do projeto: executar/compilar (<leader>r)" }
+)
 cmd(
   "Reverso",
   function(o)
@@ -188,6 +196,20 @@ cmd(
   end,
   { nargs = "?", complete = "file", desc = "Engenharia reversa: desmontar, descompilar, hex, processos (<leader>B)" }
 )
+cmd("RedTeam", function(o)
+  local rt = require("custom.red_team")
+  if o.args == "report" then
+    rt.show_report()
+  else
+    rt.open()
+  end
+end, {
+  nargs = "?",
+  complete = function()
+    return { "report" }
+  end,
+  desc = "Red Team: ferramentas de pentest (<leader>H); :RedTeam report = relatório",
+})
 cmd("Aprender", function(o)
   require("custom.codigo.aprender").open(o.args)
 end, {

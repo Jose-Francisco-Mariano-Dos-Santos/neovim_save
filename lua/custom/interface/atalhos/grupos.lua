@@ -46,7 +46,7 @@ M.sections = {
   ["<leader>"] = {
     { "Código", { "c", "r", "m", "j", "t", "d", "x" } },
     { "Arquivos e busca", { "f", "s", " ", "/", ",", "e", ".", "S", ":" } },
-    { "Projeto", { "g", "D", "W", "R", "E", "T", "B" } },
+    { "Projeto", { "g", "D", "W", "R", "E", "T", "B", "H" } },
     { "IA e servidores", { "a", "k" } },
     { "Janelas e editor", { "i", "b", "w", "\t", "`", "-", "|", "u", "U", "n", "K", "l", "L", "q" } },
   },

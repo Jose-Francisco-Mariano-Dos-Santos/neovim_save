@@ -39,13 +39,23 @@ local function run()
   -- num computador limpo o Mason ainda está baixando o servidor: confere a configuração
   ok(((vim.lsp.config.lua_ls or {}).settings or {}).Lua ~= nil, "servidor de Lua configurado")
 
-  for name in pairs(plugins) do
-    local good, err = pcall(require("lazy").load, { plugins = { name } })
-    if not good then
-      ok(false, "carrega " .. name, err)
+  -- Carrega os plugins PRÓPRIOS (lua/plugins/*) para pegar erro de spec/opts.
+  -- Não força os de linguagem/dap: num PC frio eles mandam o Mason instalar e
+  -- travam esperando o download (o teste verificava isso e pendurava no CI).
+  local skip =
+    { ["nvim-dap"] = true, ["mason.nvim"] = true, ["mason-lspconfig.nvim"] = true, ["nvim-lspconfig"] = true }
+  for name, p in pairs(plugins) do
+    if not skip[name] and not p._.loaded and (p.dir or ""):find("/lazy/", 1, true) then
+      local kind = (p._.module or ""):find("^plugins") -- veio de lua/plugins/
+      if kind then
+        local good, err = pcall(require("lazy").load, { plugins = { name } })
+        if not good then
+          ok(false, "carrega " .. name, err)
+        end
+      end
     end
   end
-  ok(true, "todos os plugins carregam")
+  ok(true, "os plugins próprios carregam sem erro")
 
   for _, lhs in ipairs({ " ip", " ix", " is", " it", " uB", " r", "<M-1>" }) do
     ok(

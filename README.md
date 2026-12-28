@@ -139,6 +139,7 @@ Onde fica cada coisa no código e as convenções: [docs/ARQUITETURA.md](docs/AR
 | `<leader>B` + `i` `d` `D` `c` `s` `x` | resumo e proteções · desmontar função · desmontar tudo · descompilar · strings · hex |
 | `<leader>B` + `y` `S` `b` `p` `o` | símbolos · seções · bibliotecas · patchelf · trocar o arquivo |
 | `<leader>B` + `g` `t` `l` `v` `P` | gdb · strace · ltrace · valgrind · processos rodando |
+| `<leader>H` | Red Team: ferramentas de pentest (recon, web, senhas, exploração, Wi‑Fi) |
 | **CMake** | |
 | `<leader>mg` `mG` `mb` `mr` `md` `mt` | configurar · do zero · compilar · executar · depurar · testes |
 | `<leader>ms` `mB` `mk` `mp` `ma` `mC` `mi` | alvo · tipo · kit · preset · argumentos · limpar · info |

@@ -45,6 +45,7 @@ anterior e o próximo.
 | Criar um projeto, rodar, testar, depurar, refatorar | [Projetos: criar, rodar e testar](02-projetos.md) |
 | Programar em C/C++, CMake, programação competitiva, jogos | [C e C++](03-cpp.md) |
 | Entender o que um programa faz por dentro (binário, memória, chamadas) | [Analisar programas](04-analisar-programas.md) |
+| Testar a segurança de um alvo que você pode atacar (recon, web, senhas, Wi‑Fi) | [Red Team](19-red-team.md) |
 | Fazer um site ou uma API e ver no navegador/celular | [Web e APIs](05-web-e-apis.md) |
 | Colocar algo na internet (link temporário ou servidor fixo) | [Publicar](06-publicar.md) |
 | Cuidar do que já está no ar: logs, banco, monitor, segurança | [Gerenciar servidores e apps](07-gerenciar.md) |
