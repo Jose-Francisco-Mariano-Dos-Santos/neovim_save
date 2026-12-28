@@ -616,8 +616,10 @@ if not H.O.is_win then
   )
   local up = Vpn.wg_script({ name = "wg0", via = "wg-quick" }, "up")
   ok(
-    up:find("desfazer() { sudo wg-quick down 'wg0'", 1, true) and up:find("sudo systemd%-run"),
-    "VPN: ligar é protegido"
+    up:find("desfazer() { sudo wg-quick down 'wg0'", 1, true)
+      and (up:find("sudo systemd-run", 1, true) ~= nil) == H.O.is_linux, -- o macOS não tem systemd
+    "VPN: ligar é protegido",
+    up
   )
   ok(up:find("ip link show dev 'wg0'", 1, true), "VPN: confere antes se já está ligada")
   ok(Vpn.wg_script({ name = "wg0", via = "wg-quick" }, "down") == "sudo wg-quick down 'wg0'", "VPN: desligar é direto")
