@@ -29,8 +29,8 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
   O quê   : .github/workflows/portabilidade.yml roda tests/run.lua e o
             DevCheck --list em ubuntu, macos e windows a cada push.
   Como    : git push, depois:
-              gh run list -R josemariano12/neovim_save -L 3
-              gh run view <id> -R josemariano12/neovim_save --log-failed
+              gh run list -R Jose-Francisco-Mariano-Dos-Santos/neovim_save -L 3
+              gh run view <id> -R Jose-Francisco-Mariano-Dos-Santos/neovim_save --log-failed
             (o remote se chama "main", não "origin": use sempre -R).
             O gh usa um token fine-grained com acesso a este repositório
             (Actions/Contents/Metadata: Read). "gh run watch" falha porque o
@@ -353,7 +353,7 @@ Legenda:  [x] feito e verificado   [~] parcial   [ ] falta
       REEXECUÇÃO de um commit antigo (ca86c9c, 25/09), anterior à correção
       dos testes (/var vs /private/var). Reexecutar um run antigo roda o
       código daquele commit: para conferir o estado atual, veja o run mais
-      recente (gh run list -R josemariano12/neovim_save -L 3).
+      recente (gh run list -R Jose-Francisco-Mariano-Dos-Santos/neovim_save -L 3).
   [x] Deploy real (tests/vps.sh) com projeto em "Área de trabalho/Meu Site"
       e chave SSH em "minhas chaves ssh/chave de teste": rsync e tar|ssh
       enviam arquivo "arquivo com espaço ção.txt" — 18 ok.

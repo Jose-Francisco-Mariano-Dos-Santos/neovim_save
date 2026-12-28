@@ -35,17 +35,17 @@ nvim --version
 
 ```bash
 mv ~/.config/nvim ~/.config/nvim.bak 2>/dev/null        # guarda a antiga, se existir
-git clone https://github.com/josemariano12/neovim_save.git ~/.config/nvim
+git clone https://github.com/Jose-Francisco-Mariano-Dos-Santos/neovim_save.git ~/.config/nvim
 ```
 
 **Windows** (`%LOCALAPPDATA%\nvim`, no PowerShell):
 
 ```powershell
 if (Test-Path $env:LOCALAPPDATA\nvim) { Rename-Item $env:LOCALAPPDATA\nvim nvim.bak }
-git clone https://github.com/josemariano12/neovim_save.git $env:LOCALAPPDATA\nvim
+git clone https://github.com/Jose-Francisco-Mariano-Dos-Santos/neovim_save.git $env:LOCALAPPDATA\nvim
 ```
 
-Com chave SSH no GitHub, use `git@github.com:josemariano12/neovim_save.git`.
+Com chave SSH no GitHub, use `git@github.com:Jose-Francisco-Mariano-Dos-Santos/neovim_save.git`.
 
 ### 3. Instalar as dependências (DevCheck)
 
@@ -58,7 +58,7 @@ nvim -l ~/.config/nvim/lua/custom/manutencao/devcheck.lua --yes    # instala tud
 ```
 
 ```powershell
-nvim -l $env:LOCALAPPDATA\nvim\lua\custom\devcheck.lua   # Windows
+nvim -l $env:LOCALAPPDATA\nvim\lua\custom\manutencao\devcheck.lua   # Windows
 ```
 
 No fim ele oferece restaurar os plugins nas versões exatas do `lazy-lock.json`.

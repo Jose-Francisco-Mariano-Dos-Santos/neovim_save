@@ -68,7 +68,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 | ↳ o que está aberto por fora | `seguranca/procurar_portas_abertas.lua` |
 | ↳ avisos em segundo plano | `seguranca/verificacao_automatica.lua` |
 | ↳ porta temporária no ufw (só rede local, fecha ao terminar) | `seguranca/porta_temporaria.lua` |
-| **Mostrar pasta/app deste PC** (`<leader>ke`) | `compartilhar/init.lua` |
+| **Mostrar pasta/app deste PC** (`<leader>kie`) | `compartilhar/init.lua` |
 | ↳ servidor HTTP só-leitura / link da Cloudflare | `compartilhar/{servidor_pasta,link_cloudflare}.lua` |
 | ↳ link reserva pela 443 (pinggy.io); também o SSH de outra rede do `<leader>kh` | `compartilhar/link_pinggy.lua` |
 | ↳ ponte TLS → sshd para esse SSH de outra rede (o `tls@` do pinggy só repassa o TLS). Python pelo `O.python()`; `on_stop` fecha o item da Segurança se a ponte cair | `este_pc/ponte_tls.{lua,py}` |

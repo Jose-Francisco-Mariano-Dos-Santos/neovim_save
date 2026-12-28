@@ -6,7 +6,7 @@
 
 ## `lua/custom/servidores/compartilhar/init.lua`
 
-COMPARTILHAR (\<leader>ke): mostrar uma PASTA ou uma APP deste PC para outras pessoas, na rede local (http://\<IP>:\<porta>/\<código>/) ou na internet (link temporário da Cloudflare), sempre com prazo. Tudo entra na tela de Segurança (\<leader>kz).
+COMPARTILHAR (\<leader>kie): mostrar uma PASTA ou uma APP deste PC para outras pessoas, na rede local (http://\<IP>:\<porta>/\<código>/) ou na internet (link temporário da Cloudflare), sempre com prazo. Tudo entra na tela de Segurança (\<leader>kz).
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/servidores/init.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/web/live_server.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/compartilhar/link_pinggy.lua`, `lua/custom/servidores/compartilhar/servidor_pasta.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`
@@ -14,7 +14,7 @@ COMPARTILHAR (\<leader>ke): mostrar uma PASTA ou uma APP deste PC para outras pe
 - **Funções públicas:**
   - `folder()`: Compartilhar uma pasta (somente leitura)
   - `app()`: Compartilhar uma app que já está rodando neste PC (pela internet)
-  - `open()`: \<leader>ke
+  - `open()`: \<leader>kie
 
 ## `lua/custom/servidores/compartilhar/link_cloudflare.lua`
 

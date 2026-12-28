@@ -1,5 +1,5 @@
 ------------------------------------------------------------------
--- COMPARTILHAR (<leader>ke): mostrar uma PASTA ou uma APP deste PC para
+-- COMPARTILHAR (<leader>kie): mostrar uma PASTA ou uma APP deste PC para
 -- outras pessoas, na rede local (http://<IP>:<porta>/<código>/) ou na
 -- internet (link temporário da Cloudflare), sempre com prazo.
 -- Tudo entra na tela de Segurança (<leader>kz).
@@ -68,7 +68,7 @@ local function expose(opts)
       Registro.unregister(opts.id)
       pcall(opts.close)
       notify(
-        ("O link de %s caiu (código %s) e não abre mais:\n%s\n\nCompartilhe de novo em <leader>ke."):format(
+        ("O link de %s caiu (código %s) e não abre mais:\n%s\n\nCompartilhe de novo em <leader>kie."):format(
           opts.label,
           tostring(code),
           entry.url
@@ -371,7 +371,7 @@ function M.app()
   end)
 end
 
---- <leader>ke
+--- <leader>kie
 function M.open()
   local help = {
     "# Compartilhar este PC — o que cada opção expõe",

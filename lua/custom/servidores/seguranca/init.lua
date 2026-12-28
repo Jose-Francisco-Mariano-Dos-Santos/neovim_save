@@ -40,7 +40,7 @@ local HELP = {
   "| ✔ | — | nada exposto |",
   "",
   "## Aberto pelo Neovim",
-  "Compartilhamentos (`<leader>ke`) e o SSH deste PC (`<leader>kh`) têm **prazo**.",
+  "Compartilhamentos (`<leader>kie`) e o SSH deste PC (`<leader>kh`) têm **prazo**.",
   "Ao vencer, o Neovim pergunta: fechar, +30 min, +2 h ou sem prazo.",
   "**Sem resposta em 2 minutos, fecha sozinho.** Ao sair do Neovim, os",
   "compartilhamentos fecham; o SSH (serviço do sistema) é lembrado na próxima abertura.",

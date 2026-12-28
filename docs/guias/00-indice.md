@@ -110,6 +110,7 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | `:Espaco` | espaço em disco | [Docker](13-docker-e-kubernetes.md#liberar-espaço-em-disco-espaco) |
 | `:Projeto` | painel do projeto (`<leader>r`) | [Projetos](02-projetos.md) |
 | `:Reverso [arquivo]` | engenharia reversa (`<leader>B`) | [Analisar programas](04-analisar-programas.md) |
+| `:RedTeam`, `:BlueTeam` | ferramentas de ataque (`<leader>H`) e de defesa (`<leader>A`) | [Red Team](19-red-team.md) · [Blue Team](20-blue-team.md) |
 | `:Esp <subcomando>` | placas (`<leader>E`) | [Placas](11-placas.md#os-atalhos) |
 | `:Template`, `:TemplateApply`, `:TemplateExport` | templates | [Templates](14-templates-e-snippets.md) |
 | `:SnippetNew`, `:Snippets` | snippets | [Templates](14-templates-e-snippets.md#snippets) |
