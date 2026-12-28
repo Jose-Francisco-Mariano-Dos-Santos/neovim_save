@@ -93,6 +93,7 @@ function M.start(cb, ssh_port, on_stop)
       end
       finish(nil, "a ponte TLS parou (código " .. tostring(res.code) .. ")")
     end)
+    require("custom.servidores.seguranca.acessos_abertos").track(proc, py)
     vim.defer_fn(function()
       if not done then
         pcall(function()

@@ -153,3 +153,117 @@ do
     )
   end
 end
+
+section("SSH com prazo vencido de outra sessão: Esc não apaga o prazo")
+H.caso("prazo do SSH", function()
+  local Vigia = require("custom.servidores.seguranca.verificacao_automatica")
+  local function vencido(answer)
+    package.loaded["custom.servidores.seguranca.verificacao_automatica"] = nil -- outra abertura do Neovim
+    Vigia = require("custom.servidores.seguranca.verificacao_automatica")
+    Registro.write_state({ ssh_until = 1000 })
+    local asked = 0
+    H.with(require("custom.servidores.seguranca.procurar_portas_abertas"), {
+      scan = function(cb)
+        cb({ ssh = { on = true }, ports = {}, containers = {} })
+      end,
+    }, function()
+      local r = user({ answer, answer }, function()
+        Vigia.check_long_running()
+        Vigia.check_long_running()
+      end)
+      asked = #r.prompts
+    end)
+    return Registro.read_state().ssh_until, asked
+  end
+  local prazo, asked = vencido(H.ESC)
+  ok(prazo == 1000 and asked == 1, "Esc: o prazo fica e a pergunta não se repete nesta abertura", tostring(prazo))
+  prazo, asked = vencido("Manter ligado")
+  ok(prazo == nil and asked == 1, "Manter ligado: aí sim o prazo sai", tostring(prazo))
+  Registro.write_state({})
+end)
+
+section("Neovim morto: os programas que ele abriu são avisados na próxima abertura")
+if H.O.is_linux then
+  H.caso("programas órfãos", function()
+    local bin = H.fake_bin({ cloudflared = "while :; do sleep 1; done" })
+    local child = H.tmp .. "/dono.lua"
+    vim.fn.writefile({
+      ("vim.opt.rtp:prepend(%q)"):format(H.root),
+      'local R = require("custom.servidores.seguranca.acessos_abertos")',
+      ("R.config.state_file = %q"):format(Registro.config.state_file),
+      ("local cmd = { %q, 'tunnel', '--token', 'SENHA-SECRETA' }"):format(bin .. "/cloudflared"),
+      "local p = R.track(vim.system(cmd), cmd[1])",
+      "io.stdout:write(p.pid .. '\\n')",
+      "vim.wait(60000, function() return false end)",
+    }, child)
+    local pid
+    local dono = vim.system({ vim.v.progpath, "--headless", "-u", "NONE", "-l", child }, {
+      stdout = function(_, data)
+        pid = pid or tonumber((data or ""):match("%d+"))
+      end,
+    })
+    wait(function()
+      return pid
+    end, 10000)
+    assert(pid, "o Neovim de teste não abriu o programa")
+    local function orphans()
+      local list
+      Registro.orphans(function(l)
+        list = l
+      end)
+      wait(function()
+        return list
+      end, 10000)
+      return list
+    end
+    local function alive()
+      return vim.uv.kill(pid, 0) == 0
+    end
+    local fine, err = pcall(function()
+      local dir = vim.fs.dirname(Registro.config.state_file) .. "/programas-abertos"
+      local file = ("%s/%d.json"):format(dir, dono.pid)
+      local text = table.concat(vim.fn.readfile(file), "\n")
+      ok(text:find("cloudflared") and not text:find("SENHA"), "guarda PID e nome, nunca o comando", text)
+      ok(#orphans() == 0, "o Neovim dono ainda aberto: nada a avisar")
+      dono:kill(9)
+      dono:wait(5000)
+      ok(alive(), "o programa sobrevive ao Neovim morto (é o problema)")
+      local list = orphans()
+      ok(
+        #list == 1 and list[1].pid == pid and list[1].nome == "cloudflared",
+        "avisa do que ficou rodando",
+        vim.inspect(list)
+      )
+      -- o mesmo PID, mas outro programa ou outra hora de início: não é dele
+      vim.fn.writefile({ (text:gsub("cloudflared", "chisel")) }, file)
+      ok(#orphans() == 0, "PID que hoje é de outro programa: não encosta")
+      vim.fn.writefile({ (text:gsub('"inicio":%s*%d+', '"inicio":1000')) }, file)
+      ok(#orphans() == 0, "PID reaproveitado (hora de início diferente): não encosta")
+      vim.fn.writefile({ text }, file)
+      local r = user({ H.ESC }, function(rr)
+        Registro.check_orphans()
+        wait(function()
+          return #rr.prompts > 0
+        end, 10000)
+      end)
+      ok(alive() and r.prompts[1]:find("cloudflared"), "Esc: só avisa, não encerra", r.prompts[1])
+      user({ "Encerrar" }, function(rr)
+        Registro.check_orphans()
+        wait(function()
+          return #rr.msgs > 0
+        end, 10000)
+      end)
+      wait(function()
+        return not alive()
+      end, 5000)
+      ok(not alive(), "Encerrar: termina o programa")
+      orphans()
+      ok(vim.fn.filereadable(file) == 0, "terminou tudo: o registro velho é apagado")
+    end)
+    pcall(vim.uv.kill, pid, 9)
+    pcall(dono.kill, dono, 9)
+    if not fine then
+      error(err, 0)
+    end
+  end)
+end

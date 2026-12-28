@@ -166,6 +166,30 @@ function M.wg_command(item, action)
   return ("sudo wg-quick %s %s"):format(action, vim.fn.shellescape(item.name))
 end
 
+--- importa um .conf. Já existe outro com o mesmo nome: pergunta no terminal (a pasta é só
+--- do root, daqui não dá para saber) e guarda o antigo. Sai com 3 se a pessoa não quiser trocar.
+function M.wg_import_script(path, dir)
+  local q = O.quote
+  local name = vim.fn.fnamemodify(path, ":t:r")
+  return table.concat({
+    "set -e",
+    "novo=" .. q(path),
+    "dest=" .. q(dir .. "/" .. name .. ".conf"),
+    "sudo mkdir -p " .. q(dir),
+    'if sudo test -e "$dest" && ! sudo cmp -s "$novo" "$dest"; then',
+    ("  printf '%%s' %s"):format(
+      q(("Já existe a VPN “%s”, com outra configuração. Trocar? [s/N] "):format(name))
+    ),
+    "  read -r r || r=",
+    '  case "$r" in [sS]*) ;; *) echo "Nada mudou."; exit 3 ;; esac',
+    '  copia="$dest.antes-$(date +%Y%m%d-%H%M%S)"',
+    '  sudo cp -p "$dest" "$copia"',
+    '  echo "A antiga ficou em $copia"',
+    "fi",
+    'sudo install -m 600 "$novo" "$dest"',
+  }, "\n")
+end
+
 local WIN_WG = "No Windows o WireGuard é ligado pelo aplicativo WireGuard (importe o .conf nele). "
   .. "Daqui dá para usar o Tailscale e conferir a saída em <leader>kis."
 local WIN_OVPN = "No Windows o OpenVPN é ligado pelo OpenVPN GUI/Connect (importe o .ovpn nele): "
@@ -337,18 +361,12 @@ function M.open()
             end
             local name = vim.fn.fnamemodify(path, ":t:r")
             local dir = M.wg_dirs()[1]
-            Exec.confirm_run(
-              nil,
-              "Importar WireGuard " .. name,
-              ("sudo mkdir -p %s && sudo install -m 600 %s %s"):format(
-                vim.fn.shellescape(dir),
-                vim.fn.shellescape(path),
-                vim.fn.shellescape(dir .. "/" .. name .. ".conf")
-              ),
-              Exec.finished("Importar", function()
-                v.refresh()
-              end)
-            )
+            Exec.confirm_run(nil, "Importar WireGuard " .. name, M.wg_import_script(path, dir), function(code)
+              if code == 3 then
+                return notify(("Nada mudou: a VPN “%s” continua como estava"):format(name))
+              end
+              Exec.finished("Importar", v.refresh)(code)
+            end)
           end, "file")
         end,
         "importar WireGuard",

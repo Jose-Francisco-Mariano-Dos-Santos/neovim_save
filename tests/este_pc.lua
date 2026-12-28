@@ -331,7 +331,10 @@ end
 H.section("Acesso de outra rede: porta do sshd (link 443 e .onion usam a mesma)")
 do
   local Sis = require("custom.servidores.este_pc.servidor_ssh")
-  H.ok(Sis.parse_sshd_port("#Port 22\nPort 2222\nPort 9\n") == 2222, "sshd_config: 1ª linha Port vale; comentário não")
+  H.ok(
+    Sis.parse_sshd_port("#Port 22\nPort 2222\nPort 9\n") == 2222,
+    "sshd_config: 1ª linha Port vale; comentário não"
+  )
   H.ok(Sis.parse_sshd_port("  port 2200\r\n") == 2200, "aceita minúsculas, espaço e CRLF")
   H.ok(Sis.parse_sshd_port("PermitRootLogin no\n") == nil, "sem Port → nil (padrão 22)")
   -- sem root o sistema não mostra o dono do processo: vale o Port do sshd_config
@@ -365,4 +368,172 @@ do
   H.ok(good and got_port == 2200, "link 443: a ponte TLS aponta para a porta do sshd (não a 22 fixa)", err or got_port)
   Ponte.start, Remoto.sshd_port = saved_start, saved_sp
   H.O.listening_ports, Sis.sshd_config_port = saved_lp, saved_cp
+end
+
+H.section("Autorizar e endurecer: nada grava antes da prévia, a senha para de valer de verdade")
+-- pasta pessoal de mentira: o ~/.ssh de verdade nunca é tocado
+local function with_home(fn)
+  local home, real = H.tmp .. "/casa-" .. uv.hrtime(), vim.env.HOME
+  vim.fn.mkdir(home .. "/.ssh", "p")
+  vim.env.HOME = home
+  local fine, err = pcall(function()
+    assert(vim.fn.expand("~") == home, "a pasta pessoal não foi trocada")
+    fn(home, home .. "/.ssh/authorized_keys")
+  end)
+  vim.env.HOME = real
+  if not fine then
+    error(err, 0)
+  end
+end
+
+--- roda o script de ligar/endurecer com /etc/ssh numa pasta e sudo/sshd/systemctl de mentira
+--- opts: { sshd = "exit 1" (recusa), ativo = false } → código, saída, pasta, chamadas do systemctl
+local function run_enable(home, script, opts)
+  local etc = home .. "/etc"
+  vim.fn.mkdir(etc .. "/ssh/sshd_config.d", "p")
+  vim.fn.writefile({ "Include /etc/ssh/sshd_config.d/*.conf" }, etc .. "/ssh/sshd_config")
+  local bin = H.fake_bin({
+    sudo = 'exec env "$@"',
+    sshd = opts.sshd or "exit 0",
+    ufw = "exit 0",
+    ["apt-get"] = "exit 0",
+    systemctl = ([[echo "$*" >> '%s/systemctl'
+case "$1" in is-active) %s ;; esac; exit 0]]):format(
+      home,
+      opts.ativo == false and "echo inactive; exit 3" or "echo active; exit 0"
+    ),
+  })
+  script = script:gsub("/etc/ssh", etc .. "/ssh"):gsub("/etc/ufw", etc .. "/ufw"):gsub("/run/sshd", home .. "/run")
+  local r = vim
+    .system({ "bash", "-c", script }, { text = true, env = { HOME = home, PATH = bin .. ":" .. vim.env.PATH } })
+    :wait(20000)
+  local log = home .. "/systemctl"
+  local calls = vim.fn.filereadable(log) == 1 and table.concat(vim.fn.readfile(log), "\n") or ""
+  return r.code, (r.stdout or "") .. (r.stderr or ""), etc .. "/ssh/sshd_config.d/00-endurecer.conf", calls
+end
+
+--- <leader>kh com o SSH ligado/desligado → scripts que apareceram na prévia (nada roda)
+local function kh(ligado, answers)
+  local shown = {}
+  local r
+  H.with(require("custom.servidores.seguranca.procurar_portas_abertas"), {
+    scan = function(cb)
+      cb({ ssh = { on = ligado, password = true }, ports = {}, containers = {} })
+    end,
+  }, function()
+    H.with(require("custom.servidores.executar_com_previa"), {
+      explain = function() end,
+      confirm_run = function(_, _, script)
+        shown[#shown + 1] = script
+      end,
+    }, function()
+      r = user(answers, EstePC.local_ssh)
+    end)
+  end)
+  return shown, r
+end
+
+if O.is_linux and vim.fn.executable("ssh-keygen") == 1 then
+  H.caso("endurecer com o SSH já ligado", function()
+    with_home(function(home, ak)
+      vim.fn.writefile({ good }, ak)
+      local code, out, conf, calls =
+        run_enable(home, (Sistema.ssh_enable_script("", "ana", "1.2.3.4", { ligado = true })), {})
+      H.ok(
+        code == 0 and calls:find("reload", 1, true) and vim.fn.filereadable(conf) == 1,
+        "SSH já ligado: o serviço relê a regra (sem isso a senha continuava valendo)",
+        out .. calls
+      )
+    end)
+  end)
+  H.caso("endurecer sem chave", function()
+    with_home(function(home, ak)
+      vim.fn.writefile({ "# só um comentário", typo }, ak)
+      local code, out, conf, calls =
+        run_enable(home, (Sistema.ssh_enable_script("", "ana", "1.2.3.4", { ligado = true })), {})
+      H.ok(
+        code ~= 0 and vim.fn.filereadable(conf) == 0 and calls == "" and out:find("Nenhuma chave"),
+        "nenhuma chave válida autorizada: para antes de desligar a senha",
+        out .. calls
+      )
+    end)
+  end)
+  H.caso("sshd recusa", function()
+    with_home(function(home, ak)
+      vim.fn.writefile({ good }, ak)
+      local dir = home .. "/etc/ssh/sshd_config.d"
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({ "# a de antes" }, dir .. "/00-endurecer.conf")
+      local code, out, conf, calls =
+        run_enable(home, (Sistema.ssh_enable_script("", "ana", "1.2.3.4", { ligado = true })), { sshd = "exit 1" })
+      H.ok(
+        code ~= 0 and vim.deep_equal(vim.fn.readfile(conf), { "# a de antes" }) and not calls:find("reload"),
+        "sshd recusa a configuração: volta a de antes e não recarrega",
+        out .. calls
+      )
+    end)
+  end)
+  H.caso("chave no script", function()
+    with_home(function(home, ak)
+      -- última linha sem \n, a mesma chave com restrição, e uma antiga do mesmo aparelho
+      local f = assert(io.open(ak, "w"))
+      f:write(old_same .. "\n" .. 'from="10.0.0.0/8" ' .. good)
+      f:close()
+      local code, out = run_enable(
+        home,
+        (Sistema.ssh_enable_script(good, "ana", "1.2.3.4", { ligado = true, remover = { old_same } })),
+        {}
+      )
+      H.ok(
+        code == 0
+          and vim.deep_equal(vim.fn.readfile(ak), { 'from="10.0.0.0/8" ' .. good })
+          and vim.fn.readfile(ak .. ".bak-nvim")[1] == old_same,
+        "o script tira a antiga (com cópia) e não repete a chave que já está com restrição",
+        out .. table.concat(vim.fn.readfile(ak), "\n")
+      )
+    end)
+  end)
+end
+
+if not O.is_win then
+  H.caso("cancelar a prévia", function()
+    with_home(function(_, ak)
+      vim.fn.writefile({ other }, ak)
+      local shown = kh(false, { "Colar", good, 1, "1 hora" })
+      H.ok(
+        #shown == 1 and shown[1]:find(good, 1, true) and vim.deep_equal(vim.fn.readfile(ak), { other }),
+        "ligar o SSH: a chave aparece na prévia e só entra se ela rodar",
+        vim.inspect(vim.fn.readfile(ak))
+      )
+      shown = kh(true, { "Endurecer", "Colar", good, 1 })
+      H.ok(
+        #shown == 1 and shown[1]:find(good, 1, true) and vim.deep_equal(vim.fn.readfile(ak), { other }),
+        "endurecer: idem",
+        vim.inspect(vim.fn.readfile(ak))
+      )
+    end)
+  end)
+  H.caso("segundo aparelho com o mesmo nome", function()
+    with_home(function(_, ak)
+      local function autorizar(answer)
+        vim.fn.writefile({ old_same }, ak)
+        local _, r = kh(true, { "Autorizar", "Colar", good, 1, answer })
+        return vim.fn.readfile(ak), r
+      end
+      local now, r = autorizar("outro aparelho")
+      H.ok(
+        vim.deep_equal(now, { old_same, good }) and (r.prompts[5] or ""):find("u0_a1@localhost", 1, true),
+        "outro aparelho com o mesmo nome de chave: os dois continuam entrando",
+        vim.inspect(now)
+      )
+      now = autorizar("mesmo aparelho")
+      H.ok(
+        vim.deep_equal(now, { good }) and vim.deep_equal(vim.fn.readfile(ak .. ".bak-nvim"), { old_same }),
+        "chave nova do mesmo aparelho: a antiga sai (com cópia)",
+        vim.inspect(now)
+      )
+      now = autorizar(ESC)
+      H.ok(vim.deep_equal(now, { old_same }), "Esc na pergunta: nada muda", vim.inspect(now))
+    end)
+  end)
 end

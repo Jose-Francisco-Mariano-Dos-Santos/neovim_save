@@ -142,9 +142,10 @@ end
 --- Linhas do authorized_keys depois de autorizar `key` (de M.parse_pubkey):
 --- tira as chaves ilegíveis (digitadas errado) e as antigas do MESMO aparelho
 --- (mesmo comentário, chave diferente). Linhas que não são chave ficam.
---- → linhas novas, linhas removidas, já estava autorizada
-function M.authorized_keys_update(lines, key)
-  local keep, removed, present = {}, {}, false
+--- manter = true: a de mesmo nome é de OUTRO aparelho e continua valendo.
+--- → linhas novas, linhas removidas, já estava autorizada, removidas por ter o mesmo nome
+function M.authorized_keys_update(lines, key, manter)
+  local keep, removed, present, same = {}, {}, false, {}
   for _, l in ipairs(lines) do
     local words = vim.split(vim.trim(l), "%s+", { trimempty = true })
     local start
@@ -165,8 +166,9 @@ function M.authorized_keys_update(lines, key)
       elseif k.key == key.key then
         present = true
         keep[#keep + 1] = l
-      elseif key.comment ~= "" and k.comment == key.comment then
+      elseif not manter and key.comment ~= "" and k.comment == key.comment then
         removed[#removed + 1] = l
+        same[#same + 1] = k
       else
         keep[#keep + 1] = l
       end
@@ -175,12 +177,16 @@ function M.authorized_keys_update(lines, key)
   if not present then
     keep[#keep + 1] = key.line
   end
-  return keep, removed, present
+  return keep, removed, present, same
 end
 
 --- script para LIGAR o SSH deste PC (só chave, sem root, só rede local).
+--- opts.remover: linhas do authorized_keys que saem (chave antiga do mesmo aparelho, linha quebrada)
+--- opts.ligado: o SSH já está no ar ("Endurecer"): sem nenhuma chave autorizada,
+---   para antes de desligar a senha (ninguém mais entraria)
 --- Retorna script, admin (Windows: precisa de janela elevada).
-function M.ssh_enable_script(pubkey, user, ip)
+function M.ssh_enable_script(pubkey, user, ip, opts)
+  opts = opts or {}
   user = user or vim.env.USER or vim.env.USERNAME or "usuario"
   ip = ip or O.lan_ip() or "IP-DESTE-PC"
   if O.is_win then
@@ -189,16 +195,10 @@ function M.ssh_enable_script(pubkey, user, ip)
       "# 1) OpenSSH Server (recurso do Windows)",
       "if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }",
       "Start-Service sshd",
-      "# 2) só chave: sem senha",
-      '$cfg = "$env:ProgramData\\ssh\\sshd_config"',
-      "$t = Get-Content $cfg -Raw",
-      "$t = $t -replace '(?m)^#?\\s*PasswordAuthentication\\s+\\w+', 'PasswordAuthentication no'",
-      "if ($t -notmatch '(?m)^PasswordAuthentication') { $t = \"PasswordAuthentication no`r`n\" + $t }",
-      "Set-Content -Path $cfg -Value $t -Encoding ascii",
     }
     if pubkey and pubkey ~= "" then
       vim.list_extend(lines, {
-        "# 3) chave do outro aparelho. Contas do grupo Administradores usam o arquivo",
+        "# 2) chave do outro aparelho. Contas do grupo Administradores usam o arquivo",
         "#    administrators_authorized_keys (regra do OpenSSH do Windows); as outras, ~/.ssh.",
         "#    O grupo é o da SUA conta (a janela elevada pode ser de outra).",
         ("$key = '%s'"):format(pubkey:gsub("'", "''")),
@@ -215,6 +215,34 @@ function M.ssh_enable_script(pubkey, user, ip)
         "}",
       })
     end
+    if opts.ligado then
+      vim.list_extend(lines, {
+        "# sem senha e sem chave ninguém entraria: confere antes de mudar",
+        ("$aks = @(\"$env:ProgramData\\ssh\\administrators_authorized_keys\", '%s\\.ssh\\authorized_keys')"):format(
+          (vim.env.USERPROFILE or ("C:\\Users\\" .. user)):gsub("'", "''")
+        ),
+        "if (-not (Select-String -Path $aks -Pattern '^[^#]*(ssh-|ecdsa-)\\S+\\s+AAAA' -ErrorAction SilentlyContinue)) {",
+        "  Write-Host 'Nenhuma chave autorizada: parei sem mudar o SSH.'; Read-Host 'Enter para fechar'; exit 1",
+        "}",
+      })
+    end
+    vim.list_extend(lines, {
+      "# 3) só chave: sem senha (se o sshd recusar, volta a configuração de antes)",
+      '$cfg = "$env:ProgramData\\ssh\\sshd_config"',
+      'Copy-Item $cfg "$cfg.bak-nvim" -Force',
+      "$t = Get-Content $cfg -Raw",
+      "$t = $t -replace '(?m)^#?\\s*PasswordAuthentication\\s+\\w+', 'PasswordAuthentication no'",
+      "if ($t -notmatch '(?m)^PasswordAuthentication') { $t = \"PasswordAuthentication no`r`n\" + $t }",
+      "Set-Content -Path $cfg -Value $t -Encoding ascii",
+      '$sshd = "$env:WINDIR\\System32\\OpenSSH\\sshd.exe"',
+      "if (Test-Path $sshd) {",
+      "  & $sshd -t",
+      "  if ($LASTEXITCODE -ne 0) {",
+      '    Copy-Item "$cfg.bak-nvim" $cfg -Force',
+      "    Write-Host 'O sshd recusou a configuração: voltei a de antes.'; Read-Host 'Enter para fechar'; exit 1",
+      "  }",
+      "}",
+    })
     vim.list_extend(lines, {
       "# 4) firewall: porta 22 só para a rede local",
       "Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Disable-NetFirewallRule",
@@ -247,28 +275,59 @@ function M.ssh_enable_script(pubkey, user, ip)
   end
   vim.list_extend(lines, {
     "",
-    "# 2) só chave: sem senha e sem root (quem não tiver a chave não entra)",
-    "#    LogLevel VERBOSE: o log mostra a impressão digital da chave recusada",
-    "sudo mkdir -p /etc/ssh/sshd_config.d",
-    [[printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\nLogLevel VERBOSE\n' | sudo tee /etc/ssh/sshd_config.d/00-endurecer.conf >/dev/null]],
-    "grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config || echo 'ATENÇÃO: seu sshd_config não lê sshd_config.d — confira PasswordAuthentication manualmente'",
-    "",
-    "# 3) chave do aparelho que vai acessar este PC",
-    "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
+    "# 2) chave do aparelho que vai acessar este PC (cópia do arquivo antes: .bak-nvim)",
+    "ak=~/.ssh/authorized_keys",
+    'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch "$ak" && chmod 600 "$ak"',
   })
+  local remover = opts.remover or {}
+  if (pubkey and pubkey ~= "") or #remover > 0 then
+    lines[#lines + 1] = '[ ! -s "$ak" ] || cp -p "$ak" "$ak.bak-nvim"'
+  end
   if pubkey and pubkey ~= "" then
-    lines[#lines + 1] = ("grep -qxF %s ~/.ssh/authorized_keys || echo %s >> ~/.ssh/authorized_keys"):format(
-      O.quote(pubkey),
+    -- procura só o miolo da chave: a mesma chave com restrição (from="…") não é repetida
+    lines[#lines + 1] = '[ -z "$(tail -c 1 "$ak")" ] || echo >> "$ak"'
+    lines[#lines + 1] = ([=[grep -v '^[[:space:]]*#' "$ak" | grep -qF %s || echo %s >> "$ak"]=]):format(
+      O.quote(pubkey:match("^%S+%s+(%S+)") or pubkey),
       O.quote(pubkey)
     )
+  end
+  for i, l in ipairs(remover) do
+    if i == 1 then
+      lines[#lines + 1] = "# tira a chave antiga deste aparelho e linhas quebradas"
+    end
+    lines[#lines + 1] = ('novo=$(grep -vxF -e %s "$ak" || true); printf "%%s\\n" "$novo" > "$ak"'):format(O.quote(l))
+  end
+  if opts.ligado then
+    vim.list_extend(lines, {
+      "# sem senha e sem chave ninguém entraria: confere antes de mudar o SSH",
+      'ssh-keygen -lf "$ak" >/dev/null 2>&1 || { echo "Nenhuma chave autorizada: parei sem mudar o SSH."; exit 1; }',
+    })
   else
     lines[#lines + 1] =
-      "[ -s ~/.ssh/authorized_keys ] || echo 'ATENÇÃO: nenhuma chave autorizada ainda — ninguém vai conseguir entrar'"
+      "[ -s \"$ak\" ] || echo 'ATENÇÃO: nenhuma chave autorizada ainda — ninguém vai conseguir entrar'"
   end
+  vim.list_extend(lines, {
+    "",
+    "# 3) só chave: sem senha e sem root (quem não tiver a chave não entra)",
+    "#    LogLevel VERBOSE: o log mostra a impressão digital da chave recusada",
+    "#    se algo falhar daqui em diante, volta a configuração de antes",
+    "conf=/etc/ssh/sshd_config.d/00-endurecer.conf",
+    "sudo mkdir -p /etc/ssh/sshd_config.d",
+    'tinha=; if [ -e "$conf" ]; then tinha=1; sudo cp -p "$conf" "$conf.bak-nvim"; fi',
+    "voltar() {",
+    '  if [ -n "$tinha" ]; then sudo cp -p "$conf.bak-nvim" "$conf"; else sudo rm -f "$conf"; fi',
+    "  echo 'Não deu certo: voltei a configuração do SSH de antes.'",
+    "}",
+    "trap voltar EXIT",
+    [[printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\nLogLevel VERBOSE\n' | sudo tee "$conf" >/dev/null]],
+    "grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config || echo 'ATENÇÃO: seu sshd_config não lê sshd_config.d — confira PasswordAuthentication manualmente'",
+  })
   if O.is_mac then
     vim.list_extend(lines, {
       "",
-      "# 4) liga o Login Remoto (o firewall do macOS pergunta/permite o sshd sozinho)",
+      "# 4) confere a configuração e liga o Login Remoto (o firewall do macOS permite o sshd sozinho;",
+      "#    o sshd nasce a cada conexão, então a regra nova já vale para a próxima)",
+      "if ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then sudo sshd -t; fi",
       "sudo launchctl enable system/com.openssh.sshd 2>/dev/null || true",
       "sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null \\",
       "  || sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist 2>/dev/null \\",
@@ -293,9 +352,13 @@ function M.ssh_enable_script(pubkey, user, ip)
       "# (Ubuntu recente sobe o SSH sob demanda, pelo ssh.socket)",
       "sudo install -d -m 0755 /run/sshd",
       "sudo sshd -t",
+      "antes=$(systemctl is-active ssh sshd 2>/dev/null | grep -cx active || true)",
       "sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd",
+      "# já estava no ar: só passa a valer depois de reler (não derruba quem está conectado)",
+      'if [ "$antes" != 0 ]; then sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd; fi',
     })
   end
+  lines[#lines + 1] = "trap - EXIT"
   lines[#lines + 1] = ('echo; echo "Pronto. Do outro aparelho: ssh %s@%s"'):format(user, ip)
   return table.concat(lines, "\n"), false
 end

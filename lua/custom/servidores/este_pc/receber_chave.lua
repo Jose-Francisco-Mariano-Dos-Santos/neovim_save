@@ -14,16 +14,61 @@ local notify = require("custom.base.avisos_e_perguntas").notifier("SSH deste PC"
 ---------------------------------------------------------------
 -- Chave do outro aparelho: receber por curl (sem digitar), conferir, gravar
 ---------------------------------------------------------------
---- Grava `key` (de Sistema.parse_pubkey) no ~/.ssh/authorized_keys deste PC e apaga
---- as linhas erradas do mesmo aparelho (Linux/macOS; no Windows quem grava é o
---- script de ligar o SSH, que roda como administrador).
-function M.authorize_key(key)
-  local dir = vim.fn.expand("~/.ssh")
-  local file = dir .. "/authorized_keys"
+local function keys_file()
+  return vim.fn.expand("~/.ssh") .. "/authorized_keys"
+end
+
+local function read_keys()
+  local file = keys_file()
+  return vim.fn.filereadable(file) == 1 and vim.fn.readfile(file) or {}
+end
+
+--- O que muda no authorized_keys ao autorizar `key`, SEM gravar nada. Outra chave
+--- com o mesmo nome: pergunta se é outro aparelho (as duas entram) ou chave nova do
+--- mesmo (a antiga sai). Esc cancela (cb não é chamado).
+--- cb({ key?, manter, remover = linhas que saem, present })
+function M.plan(key, cb)
+  if not key or O.is_win then -- Windows: o script só acrescenta (não dá para ler o arquivo sem ser admin)
+    return cb({ key = key, manter = true, remover = {} })
+  end
+  local function done(manter)
+    local _, removed, present = Sistema.authorized_keys_update(read_keys(), key, manter)
+    cb({ key = key, manter = manter, remover = removed, present = present })
+  end
+  local _, _, _, same = Sistema.authorized_keys_update(read_keys(), key)
+  if #same == 0 then
+    return done(false)
+  end
+  vim.ui.select({
+    "É outro aparelho: as duas chaves entram",
+    "É o mesmo aparelho com chave nova: a antiga deixa de entrar",
+  }, {
+    prompt = ("Já há uma chave com o nome “%s” (%s)"):format(
+      key.comment,
+      same[1].fingerprint:sub(1, 20) .. "…"
+    ),
+  }, function(choice, idx)
+    if choice then
+      done(idx == 1)
+    end
+  end)
+end
+
+--- Grava `key` (de Sistema.parse_pubkey) no ~/.ssh/authorized_keys deste PC, com cópia
+--- em .bak-nvim, e apaga as linhas erradas e (sem `manter`) as antigas do mesmo aparelho.
+--- Linux/macOS; no Windows quem grava é o script de ligar o SSH, como administrador.
+function M.authorize_key(key, manter)
+  local dir, file = vim.fn.expand("~/.ssh"), keys_file()
   vim.fn.mkdir(dir, "p")
   uv.fs_chmod(dir, tonumber("700", 8))
-  local lines = vim.fn.filereadable(file) == 1 and vim.fn.readfile(file) or {}
-  local new, removed, present = Sistema.authorized_keys_update(lines, key)
+  local lines = read_keys()
+  local new, removed, present = Sistema.authorized_keys_update(lines, key, manter)
+  if #lines > 0 and not vim.deep_equal(lines, new) then
+    if vim.fn.writefile(lines, file .. ".bak-nvim") ~= 0 then
+      return notify("Não consegui guardar a cópia de " .. file .. ": nada mudou", vim.log.levels.ERROR)
+    end
+    uv.fs_chmod(file .. ".bak-nvim", tonumber("600", 8))
+  end
   if vim.fn.writefile(new, file) ~= 0 then
     return notify("Não consegui gravar " .. file, vim.log.levels.ERROR)
   end

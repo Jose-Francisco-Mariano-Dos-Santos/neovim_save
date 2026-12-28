@@ -524,6 +524,35 @@ function M.process_ages(pids, cb)
   )
 end
 
+--- nome do programa de cada PID (só os que existem) → cb({ [pid] = "cloudflared" })
+function M.process_names(pids, cb)
+  if #pids == 0 then
+    return cb({})
+  end
+  local argv = { "ps", "-o", "pid=,comm=", "-p", table.concat(pids, ",") }
+  if M.is_win then
+    argv = {
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      ('Get-Process -Id %s -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName)" }'):format(
+        table.concat(pids, ",")
+      ),
+    }
+  end
+  vim.system(
+    argv,
+    { text = true },
+    vim.schedule_wrap(function(res)
+      local names = {}
+      for pid, name in (res.stdout or ""):gmatch("(%d+)%s+([^\r\n]+)") do
+        names[tonumber(pid)] = vim.fs.basename(vim.trim(name)) -- o macOS mostra o caminho inteiro
+      end
+      cb(names)
+    end)
+  )
+end
+
 ---------------------------------------------------------------
 -- Firewall deste PC
 ---------------------------------------------------------------

@@ -91,6 +91,7 @@ function M.tunnel(port, mode, cb, host)
     finish(nil, "ssh não encontrado: o link reserva precisa do cliente ssh")
     return nil
   end
+  require("custom.servidores.seguranca.acessos_abertos").track(proc, "ssh")
   vim.defer_fn(function()
     finish(nil, "o link reserva não ficou pronto em 30 s (sem internet?)")
   end, 30000)

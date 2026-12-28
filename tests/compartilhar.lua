@@ -251,6 +251,126 @@ do
   )
 end
 
+section("Compartilhar a mesma app duas vezes: o 1º link não fica solto na internet")
+H.caso("mesma porta duas vezes", function()
+  local Share = require("custom.servidores.compartilhar")
+  local Registro = require("custom.servidores.seguranca.acessos_abertos")
+  local Cloudflare = require("custom.servidores.compartilhar.link_cloudflare")
+  local procs = {}
+  local function share(answers)
+    local r
+    H.with(O, {
+      listening_ports = function(cb)
+        cb({ { proto = "tcp", port = 5173, proc = "node" } })
+      end,
+    }, function()
+      H.with(Cloudflare, {
+        ensure = function(cb)
+          cb()
+        end,
+        quick_tunnel = function(_, cb)
+          local p = { vivo = true, url = ("https://link-%d.trycloudflare.com"):format(#procs + 1) }
+          p.kill = function()
+            p.vivo = false
+          end
+          procs[#procs + 1] = p
+          vim.schedule(function()
+            cb(p.url)
+          end)
+          return p
+        end,
+      }, function()
+        local n = #procs
+        r = H.user(answers, function(rr)
+          Share.app()
+          wait(function()
+            return #procs > n and rr.said("no ar")
+          end, 500)
+        end)
+      end)
+    end)
+    return r
+  end
+  local function abertos()
+    local n = 0
+    for _, p in ipairs(procs) do
+      n = n + (p.vivo and 1 or 0)
+    end
+    return n,
+      #vim.tbl_filter(function(e)
+        return e.id:find("^app:5173") ~= nil
+      end, vim.tbl_values(Registro.items))
+  end
+  -- outra coisa da mesma porta, na rede local: não pode ser fechada
+  local lan_closed = false
+  Registro.register({
+    id = "app:5173:rede local",
+    label = "app na rede",
+    audience = "rede local",
+    risk = "medio",
+    url = "http://1.2.3.4:5173",
+    close = function()
+      lan_closed = true
+    end,
+  })
+  share({ "5173", "1 hora" })
+  local r = share({ "5173", "Manter" })
+  local vivos, lista = abertos()
+  ok(
+    #procs == 1 and vivos == 1 and lista == 2 and (r.prompts[2] or ""):find("link-1", 1, true),
+    "a mesma porta de novo: avisa que já está aberta e mantém o link",
+    ("%d links abertos, %d na lista"):format(vivos, lista)
+  )
+  share({ "5173", "Trocar", "1 hora" })
+  vivos, lista = abertos()
+  ok(#procs == 2 and vivos == 1 and lista == 2 and not procs[1].vivo, "trocar: fecha o antigo e fica só o novo", vivos)
+  share({ "5173", "Trocar", H.ESC })
+  vivos = abertos()
+  ok(vivos == 1 and #procs == 2 and procs[2].vivo, "trocar e desistir no prazo: o link atual continua", vivos)
+  -- dois pedidos antes de o 1º link ficar pronto: nenhum pode sobrar fora da lista
+  local antes = #procs
+  H.with(O, {
+    listening_ports = function(cb)
+      cb({ { proto = "tcp", port = 5174, proc = "node" } })
+    end,
+  }, function()
+    H.with(Cloudflare, {
+      ensure = function(cb)
+        cb()
+      end,
+      quick_tunnel = function(_, cb)
+        local p = { vivo = true }
+        p.kill = function()
+          p.vivo = false
+        end
+        procs[#procs + 1] = p
+        vim.defer_fn(function()
+          cb("https://x.trycloudflare.com")
+        end, 50)
+        return p
+      end,
+    }, function()
+      H.user({ "5174", "1 hora", "5174", "1 hora" }, function()
+        Share.app()
+        Share.app()
+        wait(function()
+          return false
+        end, 300)
+      end)
+    end)
+  end)
+  ok(
+    #procs == antes + 2 and not procs[antes + 1].vivo and procs[antes + 2].vivo,
+    "dois pedidos ao mesmo tempo: só o link que está na lista fica aberto"
+  )
+  ok(not lan_closed, "a mesma app na rede local não é fechada")
+  H.user({}, function()
+    for id in pairs(vim.deepcopy(vim.tbl_map(tostring, Registro.items))) do
+      Registro.close(id)
+    end
+  end)
+end)
+
 ---------------------------------------------------------------
 -- Link de verdade pela internet (Cloudflare). Só com NVIM_TESTE_INTERNET=1:
 -- sem isso (e no CI) é pulado. Sem cloudflared no PATH, baixa um para a pasta

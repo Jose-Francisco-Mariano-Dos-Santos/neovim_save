@@ -52,12 +52,39 @@ local function modes()
   return cached_modes
 end
 
--- ligar/desligar daqui usa systemd, sudo e pkill: Linux e macOS
+-- ligar/desligar daqui usa systemd, sudo e kill: Linux e macOS
 local WINDOWS = "No Windows o Tor vem com o Tor Browser: abra-o e use o proxy "
   .. "socks5://127.0.0.1:9150 em <leader>kip (esta tela liga/desliga o Tor só no Linux e no macOS)."
 
 -- comandos por modo e ação. fg (primeiro plano) não tem "stop" via systemd:
--- desligar é fechar o terminal ou matar o processo.
+-- desligar é encerrar o processo aberto por esta tela, e só ele (a Central e o
+-- endereço .onion têm o Tor deles). O PID fica num arquivo deste Neovim.
+local function fg_command(action)
+  local start = 'echo $$ > "$arq"; exec tor'
+  local lines = {
+    "arq=" .. O.quote(vim.fn.stdpath("run") .. "/tor-terminal-" .. vim.uv.os_getpid() .. ".pid"),
+    'pid=$(cat "$arq" 2>/dev/null || true)',
+    -- o número pode ter passado para outro programa: só vale se ainda for um tor
+    [[aberto() { [ -n "$pid" ] && ps -p "$pid" -o comm= 2>/dev/null | grep -qE '(^|/)tor$'; }]],
+  }
+  if action == "start" then
+    lines[#lines + 1] = 'if aberto; then echo "O Tor desta tela já está ligado."; exit 0; fi'
+    lines[#lines + 1] = start
+    return table.concat(lines, "\n")
+  end
+  vim.list_extend(lines, {
+    'if ! aberto; then echo "Nenhum Tor aberto por esta tela. Se ele está ligado, foi por outro modo ou por outro programa."; exit 1; fi',
+    'kill "$pid"',
+    "n=0; while aberto && [ $n -lt 40 ]; do sleep 0.5; n=$((n+1)); done",
+    'if aberto; then echo "O Tor não encerrou em 20 s."; exit 1; fi',
+    'rm -f "$arq"',
+  })
+  if action == "newnym" then
+    lines[#lines + 1] = start
+  end
+  return table.concat(lines, "\n")
+end
+
 --- "newnym" = identidade nova. O jeito certo é o sinal NEWNYM pela porta de
 --- controle; sem ela, reiniciar o Tor dá circuitos (e IP de saída) novos de
 --- verdade. SIGHUP (reload) só relê a configuração — NÃO troca de identidade.
@@ -68,13 +95,7 @@ function M.command(how, action)
   elseif how == "system" then
     return ("sudo systemctl %s tor"):format(act), true
   else -- fg (primeiro plano): sem systemd
-    if action == "start" then
-      return "tor", false
-    elseif action == "stop" then
-      return "pkill -x tor || killall tor", false
-    else -- newnym sem systemd: derruba o que está no ar e sobe de novo aqui
-      return "(pkill -x tor || killall tor); sleep 1; tor", false
-    end
+    return fg_command(action), false
   end
 end
 local command = M.command

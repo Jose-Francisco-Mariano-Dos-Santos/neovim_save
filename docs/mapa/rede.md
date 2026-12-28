@@ -9,7 +9,7 @@
 REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia SSH e até o cloudflared, o chisel costuma passar porque parece tráfego web comum. Precisa de um SERVIDOR chisel seu (numa VPS pública): no servidor: chisel server --port 8080 --reverse neste PC: chisel client https://vps:8080…
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/servidores/executar_com_previa.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`
 - **Testes que citam:** `tests/este_pc.lua`, `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `bin()`
@@ -90,7 +90,7 @@ REDE · TOR: ligar/desligar o Tor (SOCKS em 127.0.0.1:9050), usá-lo como proxy 
 - **Testes que citam:** `tests/mapa.lua`, `tests/rede.lua`, `tests/telas.lua`
 - **Funções públicas:**
   - `modes()`: modos disponíveis NESTE PC (na ordem do menos para o mais invasivo)
-  - `command(how, action)`: comandos por modo e ação. fg (primeiro plano) não tem "stop" via systemd:
+  - `command(how, action)`: "newnym" = identidade nova. O jeito certo é o sinal NEWNYM pela porta de
   - `open()`
 
 ## `lua/custom/rede/vpn.lua`
@@ -107,6 +107,7 @@ REDE · VPN: subir/derrubar WireGuard (wg-quick), OpenVPN e Tailscale. Só mostr
   - `parse_nm_wireguard(text)`: saída de `nmcli -t -f NAME,TYPE,DEVICE connection show` → { {name, on, dev?} } só WireGuard
   - `merge_wg(confs, active, nm)`: junta as fontes numa lista só, sem repetir nome
   - `wg_command(item, action)`: comando que liga/desliga um túnel WireGuard da lista
+  - `wg_import_script(path, dir)`: importa um .conf. Já existe outro com o mesmo nome: pergunta no terminal (a pasta é só
   - `parse_tailscale(text)`: saída de `tailscale status --json` → { up, ip? }
   - `tailscale_state(cb)`: estado do Tailscale ("tailscale status" → online? IP). Público: reusado pelo
   - `open()`

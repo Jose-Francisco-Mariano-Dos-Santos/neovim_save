@@ -26,6 +26,7 @@ Sem servidor, sem conta, sem abrir porta no roteador.
 3. Em ~10 s o link `https://….trycloudflare.com` está **copiado**. Mande.
 4. Ao vencer, o Neovim pergunta se fecha (sem resposta em 2 minutos, fecha sozinho).
    Ao sair do Neovim, fecha também.
+5. A mesma porta de novo: ele avisa que já está aberta e oferece manter o link ou **trocar** (fecha o antigo).
 
 Tudo que está aberto fica em `<leader>kz`, com `x` para fechar na hora.
 

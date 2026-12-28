@@ -89,7 +89,7 @@ Mostra só o que existe no seu PC e sobe/derruba num terminal (com o comando à
 vista antes, porque WireGuard e OpenVPN pedem administrador):
 
 - **WireGuard** — lista as configs de `/etc/wireguard`; `Enter` liga/desliga;
-  `A` importa um `.conf`.
+  `A` importa um `.conf` (se já houver outro com o mesmo nome, pergunta e guarda o antigo).
 - **OpenVPN** — escolhe um `.ovpn` e sobe.
 - **Tailscale** — `tailscale up`/`down`, com o IP da malha.
 
@@ -100,7 +100,8 @@ tela só oferece os possíveis:
 
 - **usuário** (`systemctl --user`) — não precisa de root;
 - **sistema** (`sudo systemctl`) — vale para o PC todo;
-- **agora** — roda o `tor` num terminal (usuário, sem root).
+- **agora** — roda o `tor` num terminal (usuário, sem root). `x` e `n` neste modo mexem
+  só no Tor aberto por esta tela, não no da Central nem no do endereço `.onion`.
 
 Teclas: `s` liga · `x` desliga · `n` identidade nova (novo circuito) · `t` usa o
 Tor como proxy do editor · `w` roda um comando por `torsocks`.

@@ -6,9 +6,12 @@
 --
 --   Registro.register({ id, label, audience, risk, url, ttl, close })
 --   Registro.close(id[, motivo]) · Registro.items · Registro.summary()
+--   Registro.track(processo, "cloudflared")   anota o PID: se o Neovim for morto,
+--     a próxima abertura avisa que o programa (e o link dele) continua no ar
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
+local O = require("custom.base.sistema_operacional")
 local notify = require("custom.base.avisos_e_perguntas").notifier("Segurança")
 
 local HIGH, MED, LOW = "✖", "▲", "●"
@@ -166,6 +169,133 @@ function M.ask_expired(e)
   end)
 end
 
+---------------------------------------------------------------
+-- Programas abertos (cloudflared, ssh do pinggy, chisel, tor…): um arquivo por
+-- Neovim, só com PID, nome e hora. Nunca o comando: pode ter senha.
+---------------------------------------------------------------
+local tracked = {} ---@type { proc: vim.SystemObj, nome: string, inicio: integer }[]
+
+local function programs_dir()
+  return vim.fs.dirname(M.config.state_file) .. "/programas-abertos"
+end
+
+local function save_programs()
+  tracked = vim.tbl_filter(function(t)
+    return not t.proc:is_closing()
+  end, tracked)
+  local file = ("%s/%d.json"):format(programs_dir(), uv.os_getpid())
+  if #tracked == 0 then
+    return os.remove(file)
+  end
+  vim.fn.mkdir(programs_dir(), "p")
+  local f = io.open(file, "w")
+  if f then
+    f:write(vim.json.encode(vim.tbl_map(function(t)
+      return { pid = t.proc.pid, nome = t.nome, inicio = t.inicio }
+    end, tracked)))
+    f:close()
+  end
+end
+
+--- anota um processo do vim.system que põe algo no ar → o próprio processo
+function M.track(proc, nome)
+  if proc and proc.pid then
+    tracked[#tracked + 1] = { proc = proc, nome = vim.fs.basename(nome), inicio = os.time() }
+    save_programs()
+  end
+  return proc
+end
+
+--- "Python", "python3.13", "cloudflared.exe" → sem maiúsculas, versão nem extensão
+local function plain(name)
+  return ((name or ""):lower():gsub("%.exe$", ""):gsub("[%d%.]+$", ""))
+end
+
+--- Programas que continuam rodando sem o Neovim que os abriu
+--- → cb({ {pid, nome, idade} }). Só entra se o PID ainda for o MESMO programa (nome e
+--- hora de início) e o Neovim dono não existir mais (pode haver dois abertos).
+function M.orphans(cb)
+  local me = uv.os_getpid()
+  local saved, pids = {}, { me }
+  for name in vim.fs.dir(programs_dir()) do
+    local owner = tonumber(name:match("^(%d+)%.json$"))
+    if owner and owner ~= me then
+      local path = programs_dir() .. "/" .. name
+      local good, list = pcall(function()
+        return vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+      end)
+      saved[#saved + 1] = { owner = owner, path = path, list = good and type(list) == "table" and list or {} }
+      pids[#pids + 1] = owner
+      for _, p in ipairs(saved[#saved].list) do
+        pids[#pids + 1] = p.pid
+      end
+    end
+  end
+  if #saved == 0 then
+    return cb({})
+  end
+  O.process_names(pids, function(names)
+    O.process_ages(pids, function(ages)
+      if not (names[me] and ages[me]) then
+        -- nem este Neovim apareceu (sem ps?): não dá para afirmar nada
+        return cb({})
+      end
+      local found, now = {}, os.time()
+      for _, s in ipairs(saved) do
+        local mine = {}
+        for _, p in ipairs(s.list) do
+          local since = now - p.inicio
+          local owner_alive = plain(names[s.owner]) == "nvim" and (ages[s.owner] or 0) + 5 >= since
+          if
+            not owner_alive
+            and plain(names[p.pid]) == plain(p.nome)
+            and ages[p.pid]
+            and math.abs(ages[p.pid] - since) <= 120
+          then
+            mine[#mine + 1] = { pid = p.pid, nome = p.nome, idade = ages[p.pid] }
+          end
+        end
+        if #mine == 0 and not names[s.owner] then
+          os.remove(s.path) -- o Neovim e os programas dele já terminaram
+        end
+        vim.list_extend(found, mine)
+      end
+      cb(found)
+    end)
+  end)
+end
+
+--- avisa (uma vez por abertura) do que ficou no ar; só encerra se a pessoa escolher
+function M.check_orphans()
+  M.orphans(function(list)
+    if #list == 0 then
+      return
+    end
+    local names = vim.tbl_map(function(p)
+      return ("%s (PID %d, há %s)"):format(p.nome, p.pid, M.human(p.idade))
+    end, list)
+    vim.ui.select({ "Deixar rodando", "Encerrar" }, {
+      prompt = "O Neovim fechou sem encerrar: " .. table.concat(names, ", ") .. ". O link pode continuar no ar",
+    }, function(choice)
+      if choice ~= "Encerrar" then
+        return
+      end
+      -- o tempo passou enquanto a pergunta estava aberta: confere de novo antes de encerrar
+      M.orphans(function(again)
+        local ended = {}
+        for _, p in ipairs(again) do
+          for _, old in ipairs(list) do
+            if old.pid == p.pid and uv.kill(p.pid, 15) == 0 then
+              ended[#ended + 1] = p.nome
+            end
+          end
+        end
+        notify(#ended > 0 and ("Encerrado: " .. table.concat(ended, ", ")) or "Já não havia nada para encerrar")
+      end)
+    end)
+  end)
+end
+
 api.nvim_create_autocmd("VimLeavePre", {
   group = api.nvim_create_augroup("custom_seguranca", { clear = true }),
   callback = function()
@@ -175,6 +305,12 @@ api.nvim_create_autocmd("VimLeavePre", {
         M.items[id] = nil
       end
     end
+    -- link ainda sendo criado não está em M.items: encerra pelo processo
+    for _, t in ipairs(tracked) do
+      pcall(t.proc.kill, t.proc, 15)
+    end
+    tracked = {}
+    save_programs()
   end,
 })
 

@@ -235,6 +235,9 @@ está aberto na rede há mais de 2 horas. Nos prazos do que o Neovim abriu, perg
 (fechar, +30 min, +2 h, sem prazo) e **fecha sozinho** sem resposta em 2 minutos. O
 que foi aberto por fora **nunca** é encerrado sozinho (pode ser seu); só avisa.
 
+**Neovim fechado à força** (`kill`, travamento): os programas dos links continuam
+rodando. Cerca de 1 minuto depois da próxima abertura ele avisa quais são e pergunta se encerra.
+
 ## Serviços e firewall deste PC
 
 | | Linux | macOS | Windows |
@@ -260,7 +263,14 @@ No Windows, ações de administrador abrem uma janela do PowerShell elevada: ace
 | macOS | liga o *Login Remoto* |
 | Windows | instala o **OpenSSH Server** e cria regra no Firewall só para a rede local (janela de administrador) |
 
+A chave só é gravada quando a prévia roda: cancelar não deixa nada.
+
 Com o SSH ligado, `<leader>kh` oferece **desligar**, **endurecer**, **autorizar outra chave** ou **acesso de outra rede**.
+
+- **Endurecer** vale na hora, sem derrubar quem está conectado. Sem nenhuma chave
+  autorizada ele para antes de mexer, e se o `sshd` recusar a configuração volta a de antes.
+- **Chave com um nome que já existe:** ele pergunta se é **outro aparelho** (os dois entram)
+  ou **chave nova do mesmo** (a antiga deixa de entrar).
 
 **De outra rede (link de 1 hora pela porta 443):** `<leader>kh` → **Acesso de outra
 rede** → **Abrir por 1 hora**. O comando copiado roda no outro computador (precisa do

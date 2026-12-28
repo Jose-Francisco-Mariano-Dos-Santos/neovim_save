@@ -160,12 +160,99 @@ ok(cmd_user:find("restart", 1, true) ~= nil, "newnym (user) = systemctl --user r
 ok(Tor.command("system", "newnym"):find("restart", 1, true) ~= nil, "newnym (system) = sudo systemctl restart")
 ok(select(2, Tor.command("system", "newnym")) == true, "modo system sempre pede janela elevada (admin)")
 ok(Tor.command("user", "start"):find("start tor", 1, true) ~= nil, "start continua start")
-local fg_new = Tor.command("fg", "newnym")
-ok(
-  fg_new:find("pkill", 1, true) ~= nil and fg_new:match("; tor$") ~= nil,
-  "newnym (primeiro plano) derruba E sobe de novo (antes só desligava o Tor)",
-  fg_new
-)
+
+section("Rede · Tor no terminal: encerra só o Tor aberto por esta tela")
+if H.O.is_linux then
+  H.caso("tor do terminal", function()
+    -- "tor" de mentira; pkill/killall só anotam (nunca chegam ao Tor de verdade deste PC)
+    local log = H.tmp .. "/matou-todos"
+    local all = ("echo \"$0 $*\" >> '%s'"):format(log)
+    local bin = H.fake_bin({ tor = "while :; do sleep 0.2; done", pkill = all, killall = all })
+    local env = { PATH = bin .. ":" .. vim.env.PATH }
+    local procs = {}
+    local function start(script)
+      local p = { fim = false }
+      p.obj = vim.system({ "bash", "-c", script }, { env = env, text = true }, function(r)
+        p.fim, p.out = true, r.stdout
+      end)
+      procs[#procs + 1] = p
+      vim.wait(700, function()
+        return p.fim
+      end, 20)
+      return p
+    end
+    local function run(script)
+      return vim.system({ "bash", "-c", script }, { env = env, text = true }):wait(30000)
+    end
+    local fine, err = pcall(function()
+      local outro = start("exec tor -f outro-torrc") -- o da Central ou do .onion
+      local r = run((Tor.command("fg", "stop")))
+      ok(r.code ~= 0 and not outro.fim, "sem Tor desta tela: desligar não encerra o dos outros", r.stdout)
+      local nosso = start((Tor.command("fg", "start")))
+      ok(not nosso.fim, "ligar: fica rodando no terminal")
+      ok(start((Tor.command("fg", "start"))).fim, "ligar de novo: diz que já está ligado")
+      local novo = start((Tor.command("fg", "newnym")))
+      vim.wait(3000, function()
+        return nosso.fim
+      end, 20)
+      ok(nosso.fim and not novo.fim and not outro.fim, "identidade nova: troca só o desta tela")
+      vim.wait(300)
+      r = run((Tor.command("fg", "stop")))
+      vim.wait(2000, function()
+        return novo.fim
+      end, 20)
+      ok(r.code == 0 and novo.fim and not outro.fim, "desligar: encerra o desta tela e só ele", r.stdout)
+      ok(vim.fn.filereadable(log) == 0, "nenhum pkill/killall por nome")
+    end)
+    for _, p in ipairs(procs) do
+      pcall(p.obj.kill, p.obj, 9)
+    end
+    if not fine then
+      error(err, 0)
+    end
+  end)
+end
+
+section("Rede · VPN: importar não troca uma configuração de mesmo nome sem perguntar")
+if not H.O.is_win then
+  H.caso("importar WireGuard", function()
+    local dir, novo = H.tmp .. "/wireguard", H.tmp .. "/casa.conf"
+    vim.fn.mkdir(dir, "p")
+    local env = { PATH = H.fake_bin({ sudo = 'exec env "$@"' }) .. ":" .. vim.env.PATH }
+    local dest = dir .. "/casa.conf"
+    local function import(answer)
+      return vim
+        .system({ "bash", "-c", Vpn.wg_import_script(novo, dir) }, { env = env, stdin = answer, text = true })
+        :wait(9000)
+    end
+    vim.fn.writefile({ "PrivateKey = NOVA" }, novo)
+    local r = import("")
+    ok(r.code == 0 and vim.fn.readfile(dest)[1]:find("NOVA"), "nome livre: importa direto", r.stderr)
+    ok(vim.fn.getfperm(dest) == "rw-------", "a configuração (com a chave) só é lida pelo dono")
+    vim.fn.writefile({ "PrivateKey = ANTIGA" }, dest)
+    r = import("n\n")
+    ok(
+      r.code == 3 and vim.fn.readfile(dest)[1]:find("ANTIGA"),
+      "mesmo nome: pergunta, e “não” deixa como está",
+      r.stdout
+    )
+    ok(import("").code == 3 and vim.fn.readfile(dest)[1]:find("ANTIGA"), "sem resposta: não troca")
+    r = import("s\n")
+    local copies = vim.fn.glob(dir .. "/casa.conf.antes-*", false, true)
+    ok(
+      r.code == 0
+        and vim.fn.readfile(dest)[1]:find("NOVA")
+        and #copies == 1
+        and vim.fn.readfile(copies[1])[1]:find("ANTIGA"),
+      "trocar: guarda a antiga",
+      r.stdout .. r.stderr
+    )
+    ok(
+      import("").code == 0 and #vim.fn.glob(dir .. "/casa.conf.antes-*", false, true) == 1,
+      "arquivo igual: nem pergunta"
+    )
+  end)
+end
 
 section("Busca e substituir: trecho literal para pré-filtrar (<leader>sr)")
 -- a função de verdade (não uma cópia): lua/custom/projetos/buscar_e_substituir.lua

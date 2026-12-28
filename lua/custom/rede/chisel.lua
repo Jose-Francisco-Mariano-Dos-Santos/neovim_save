@@ -132,6 +132,7 @@ function M.client_reverse(server_url, remote_port, local_port, cb, on_stop)
     end)
   )
   M.active[key] = proc
+  require("custom.servidores.seguranca.acessos_abertos").track(proc, bin)
   vim.defer_fn(function()
     if M.active[key] then
       notify(("Túnel chisel ativo: %s → %s:%d"):format(spec, server_url, remote_port))

@@ -196,3 +196,35 @@ ok(ufw:find("192.168.0.0/16") and ufw:find("172.16.0.0/12"), "ufw ativo: SSH lib
 code = inside("neo", on_script)
 _, ak = inside("neo", "grep -c celular-teste ~/.ssh/authorized_keys")
 ok(code == 0 and vim.trim(ak) == "1", "ligar de novo não duplica a chave", ak)
+
+-- "Endurecer" com o SSH já no ar aceitando senha: a senha tem de parar de valer na hora
+--- jeitos de entrar que o sshd em execução oferece ("publickey,password")
+local function methods()
+  local r = vim
+    .system({
+      "ssh",
+      "-o",
+      "PreferredAuthentications=none",
+      "-o",
+      "PubkeyAuthentication=no",
+      "-o",
+      "UserKnownHostsFile=" .. known,
+      "-p",
+      port,
+      "neo@" .. host,
+      "true",
+    }, { text = true })
+    :wait(20000)
+  return (r.stderr or ""):match("denied %((.-)%)") or r.stderr
+end
+local conf = "/etc/ssh/sshd_config.d/00-endurecer.conf"
+inside("neo", ("echo 'PasswordAuthentication yes' | sudo tee %s >/dev/null; sudo systemctl reload ssh"):format(conf))
+local before = methods()
+code, out = inside("neo", (Sistema.ssh_enable_script("", "neo", "127.0.0.1", { ligado = true })))
+local after = methods()
+ok(
+  code == 0 and before:find("password") and after == "publickey",
+  "endurecer com o SSH no ar: o servidor deixa de oferecer senha na hora",
+  ("antes %s · depois %s · %s"):format(before, after, out)
+)
+ok((run(phone_srv, "true")), "endurecer: quem tem a chave continua entrando")

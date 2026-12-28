@@ -49,17 +49,17 @@ function M.ask_key(cb)
   end)
 end
 
---- Linux/macOS: grava a chave agora. Windows: vai dentro do script (admin).
---- → chave que ainda precisa ir para o script
-local function key_for_script(key)
-  if not key then
-    return ""
-  end
-  if O.is_win then
-    return key.line
-  end
-  Receber.authorize_key(key)
-  return ""
+--- Pergunta a chave e monta o script → cb(script, admin). A chave entra no próprio
+--- script: cancelar a prévia não deixa nada gravado.
+local function build_script(opts, cb)
+  M.ask_key(function(key)
+    Receber.plan(key, function(p)
+      cb(Sistema.ssh_enable_script(key and key.line or "", user(), lan_ip(), {
+        ligado = opts.ligado,
+        remover = p.remover,
+      }))
+    end)
+  end)
 end
 
 function M.ssh_disable(after)
@@ -117,12 +117,13 @@ function M.local_ssh()
         elseif choice == "Autorizar a chave de outro aparelho" and not O.is_win then
           M.ask_key(function(key)
             if key then
-              Receber.authorize_key(key) -- só o arquivo: o SSH já está ligado
+              Receber.plan(key, function(p)
+                Receber.authorize_key(key, p.manter) -- só o arquivo: o SSH já está ligado
+              end)
             end
           end)
         elseif choice == "Endurecer (só chave, sem root)" or choice == "Autorizar a chave de outro aparelho" then
-          M.ask_key(function(key)
-            local script, admin = Sistema.ssh_enable_script(key_for_script(key), user(), lan_ip())
+          build_script({ ligado = true }, function(script, admin)
             Exec.confirm_run(nil, "SSH deste PC", script, nil, nil, { admin = admin })
           end)
         end
@@ -153,7 +154,7 @@ function M.local_ssh()
       "> (fura o mais pesado). A própria tela explica qual usar. Para algo que fique",
       "> sempre no ar com domínio, prefira uma VPS (`<leader>kw`).",
     })
-    M.ask_key(function(key)
+    build_script({}, function(script, admin)
       vim.ui.select(
         { { 3600, "1 hora" }, { 4 * 3600, "4 horas" }, { 24 * 3600, "1 dia" }, { false, "Até eu desligar" } },
         {
@@ -166,7 +167,6 @@ function M.local_ssh()
           if not dur then
             return
           end
-          local script, admin = Sistema.ssh_enable_script(key_for_script(key), user(), lan_ip())
           Exec.confirm_run(nil, "Ligar SSH deste PC", script, function(code)
             if code ~= 0 then
               return

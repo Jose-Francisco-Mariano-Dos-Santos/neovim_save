@@ -93,6 +93,7 @@ function M.quick_tunnel(port, cb, host)
       finish(nil, "cloudflared terminou (código " .. tostring(res.code) .. ")")
     end
   )
+  require("custom.servidores.seguranca.acessos_abertos").track(proc, bin)
   vim.defer_fn(function()
     if url or dial_fail then
       finish(nil, M.BLOCKED)

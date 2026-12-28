@@ -25,7 +25,8 @@ local function check_ttls()
   end
 end
 
-local function check_long_running()
+--- varredura de segundo plano (pública para os testes)
+function M.check_long_running()
   Varredura.scan(function(r)
     local msgs = {}
     for _, e in ipairs(r.ports) do
@@ -57,10 +58,12 @@ local function check_long_running()
       }, function(choice)
         if choice == "Desligar agora" then
           require("custom.servidores.este_pc").ssh_disable()
-        else
-          st.ssh_until = nil
-          Registro.write_state(st)
+        elseif choice == "Manter ligado" then
+          local now = Registro.read_state()
+          now.ssh_until = nil
+          Registro.write_state(now)
         end
+        -- Esc: o prazo fica e a pergunta volta só na próxima abertura (warned.ssh)
       end)
     end
     if #msgs > 0 then
@@ -78,10 +81,12 @@ function M.watch()
   if not ttl_timer then
     ttl_timer = uv.new_timer()
     ttl_timer:start(30000, 30000, vim.schedule_wrap(check_ttls))
+    -- uma vez por abertura: programas que um Neovim morto deixou rodando
+    vim.schedule(Registro.check_orphans)
   end
   if not scan_timer then
     scan_timer = uv.new_timer()
-    scan_timer:start(60000, Registro.config.watch_every * 1000, vim.schedule_wrap(check_long_running))
+    scan_timer:start(60000, Registro.config.watch_every * 1000, vim.schedule_wrap(M.check_long_running))
   end
 end
 

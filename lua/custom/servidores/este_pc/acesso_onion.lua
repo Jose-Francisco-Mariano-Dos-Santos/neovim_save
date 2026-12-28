@@ -135,6 +135,8 @@ function M.start(cb, opts)
     finish(nil, "o Tor do serviço oculto parou (código " .. tostring(res.code) .. ")")
   end)
 
+  require("custom.servidores.seguranca.acessos_abertos").track(proc, "tor")
+
   -- tempo limite: publicar o serviço na 1ª vez pode levar ~60-90 s
   vim.defer_fn(function()
     if not done then

@@ -21,7 +21,7 @@ COMPARTILHAR (\<leader>ke): mostrar uma PASTA ou uma APP deste PC para outras pe
 COMPARTILHAR · LINK DA INTERNET: cloudflared "quick tunnel" (https://\<aleatório>.trycloudflare.com) — sem conta e sem abrir portas no roteador. Instala o cloudflared se faltar (~/.local/bin, Homebrew, winget).
 
 - **Quem usa:** `lua/custom/servidores/compartilhar/init.lua`
-- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`
 - **Testes que citam:** `tests/compartilhar.lua`, `tests/escola.lua`, `tests/helpers.lua`
 - **Funções públicas:**
   - `bin()`
@@ -33,7 +33,7 @@ COMPARTILHAR · LINK DA INTERNET: cloudflared "quick tunnel" (https://\<aleatór
 COMPARTILHAR · LINK RESERVA PELA PORTA 443: pinggy.io (sem conta) Para redes que bloqueiam a porta 7844 da Cloudflare (escolas, empresas, Wi-Fi público) mas deixam sair HTTPS. Usa só o ssh do sistema: ssh -p 443 -R0:\<host>:\<porta> a.pinggy.io → https://….pinggy… ssh -p 443 -R0:\<host>:\<porta> tls@a.…
 
 - **Quem usa:** `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** nenhum módulo da config
+- **Depende de:** `lua/custom/servidores/seguranca/acessos_abertos.lua`
 - **Testes que citam:** `tests/compartilhar.lua`
 - **Funções públicas:**
   - `ssh_command(user, host, port)`: comando para o OUTRO computador entrar neste PC: tls://host (só 443, via
@@ -77,7 +77,7 @@ SERVIDORES · DADOS: a lista de servidores, checagens, túneis e apps.
 ESTE PC · ACESSO POR SERVIÇO OCULTO TOR (.onion) O jeito que passa em MAIS bloqueio: o acesso inteiro vai por dentro do Tor, então a rede só vê tráfego Tor (e, se o Tor for bloqueado, há as pontes obfs4). Não precisa de porta 443 livre, de conta, nem de VPS.
 
 - **Quem usa:** `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** `lua/custom/base/sistema_operacional.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`
 - **Testes que citam:** `tests/este_pc.lua`
 - **Funções públicas:**
   - `torrc(dir, ssh_port)`: conteúdo do torrc do nosso Tor (função pura: testável)
@@ -139,7 +139,7 @@ ESTE PC (\<leader>kh): deixar outro aparelho da REDE LOCAL entrar neste PC por S
 ESTE PC · PONTE TLS → SSH (para o túnel tls@ do pinggy.io, só porta 443) O pinggy só REPASSA o TLS (não decifra). Sem esta ponte o sshd recebe o TLS do `openssl s_client` e derruba a conexão ("write:errno=104"). Sobe ponte_tls.py (Python 3 do sistema, sem pacote extra) em 127.0.0.1:\<porta livre> co…
 
 - **Quem usa:** `lua/custom/servidores/este_pc/acesso_remoto.lua`
-- **Depende de:** `lua/custom/base/sistema_operacional.lua`
+- **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`
 - **Testes que citam:** `tests/este_pc.lua`
 - **Funções públicas:**
   - `start(cb, ssh_port, on_stop)`: sobe a ponte para o sshd (porta 22). cb(porta_local, proc) ou cb(nil, erro)
@@ -152,7 +152,8 @@ ESTE PC · RECEBER CHAVE: o outro aparelho manda a chave pública com `curl -T ~
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/este_pc/servidor_ssh.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`
 - **Testes que citam:** `tests/celular.lua`, `tests/este_pc.lua`
 - **Funções públicas:**
-  - `authorize_key(key)`: Chave do outro aparelho: receber por curl (sem digitar), conferir, gravar
+  - `plan(key, cb)`: O que muda no authorized_keys ao autorizar `key`, SEM gravar nada. Outra chave
+  - `authorize_key(key, manter)`: Grava `key` (de Sistema.parse_pubkey) no ~/.ssh/authorized_keys deste PC, com cópia
   - `confirm_key(key, from, cb, where)`: Mostra a impressão digital e pergunta → cb(key) só se confirmar
   - `receive_key(cb, where)`: Recebe a chave pública do outro aparelho por HTTP, só na rede local, com
   - `paste_key(cb, where)`: Colar a chave (conteúdo do .pub). Chave quebrada: explica o motivo e
@@ -170,8 +171,8 @@ ESTE PC · SISTEMA: o servidor SSH deste PC em cada sistema.
   - `sshd_config_port()`: porta configurada no sshd deste PC, ou nil (não configurada = padrão 22)
   - `ssh_server_status(cb)`: SSH deste PC → cb({on, password}) (on = algo escutando na porta 22)
   - `parse_pubkey(text)`: Chave pública (conteúdo do .pub) → {line, type, key, comment, fingerprint} ou nil, motivo.
-  - `authorized_keys_update(lines, key)`: Linhas do authorized_keys depois de autorizar `key` (de M.parse_pubkey):
-  - `ssh_enable_script(pubkey, user, ip)`: script para LIGAR o SSH deste PC (só chave, sem root, só rede local).
+  - `authorized_keys_update(lines, key, manter)`: Linhas do authorized_keys depois de autorizar `key` (de M.parse_pubkey):
+  - `ssh_enable_script(pubkey, user, ip, opts)`: script para LIGAR o SSH deste PC (só chave, sem root, só rede local).
   - `ssh_disable_script()`: script para DESLIGAR o SSH deste PC → script, admin
 
 ## `lua/custom/servidores/executar_com_previa.lua`
@@ -180,7 +181,7 @@ SERVIDORES · EXECUTAR: todo script que mexe num servidor ou neste PC aparece nu
 
 - **Quem usa:** `lua/custom/arsenal/init.lua`, `lua/custom/arsenal/relatorio.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`, `lua/custom/servidores/servicos.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/publicar/dados_de_publicacao.lua`, `lua/custom/servidores/ssh.lua`
-- **Testes que citam:** `tests/seguranca.lua`
+- **Testes que citam:** `tests/este_pc.lua`, `tests/seguranca.lua`
 - **Funções públicas:**
   - `preview(opts)`: Mostra `script` antes de rodar. O texto pode ser editado; \<CR> executa o
   - `explain(title, lines)`: Texto explicativo (markdown), para o que precisa ser feito no painel/site
@@ -384,8 +385,8 @@ PUBLICAR · 1) PREPARAR SERVIDOR (no host, uma vez): usuário com sudo + chave, 
 
 SEGURANÇA · REGISTRO: o que o Neovim abriu (compartilhamentos, SSH deste PC), com risco e PRAZO. Prazo vencido → pergunta; sem resposta em 2 min, fecha sozinho. Ao sair do Neovim fecha tudo (menos o SSH, serviço do sistema, lembrado em stdpath("state")/seguranca.json).
 
-- **Quem usa:** `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`, `lua/custom/web/live_server.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`
+- **Quem usa:** `lua/custom/rede/chisel.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/compartilhar/link_pinggy.lua`, `lua/custom/servidores/este_pc/acesso_onion.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/este_pc/ponte_tls.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`, `lua/custom/web/live_server.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`
 - **Testes que citam:** `tests/celular.lua`, `tests/compartilhar.lua`, `tests/este_pc.lua`, `tests/helpers.lua`, `tests/seguranca.lua`, `tests/web.lua`
 - **Funções públicas:**
   - `read_state()`
@@ -397,6 +398,9 @@ SEGURANÇA · REGISTRO: o que o Neovim abriu (compartilhamentos, SSH deste PC), 
   - `close(id, why)`: fecha um item do Neovim (chama o close dele)
   - `close_all()`
   - `ask_expired(e)`: prazo vencido: pergunta; sem resposta no tempo, fecha
+  - `track(proc, nome)`: anota um processo do vim.system que põe algo no ar → o próprio processo
+  - `orphans(cb)`: Programas que continuam rodando sem o Neovim que os abriu
+  - `check_orphans()`: avisa (uma vez por abertura) do que ficou no ar; só encerra se a pessoa escolher
   - `summary()`: resumo para o Painel: {alto, medio, baixo} só do que o Neovim abriu
 
 ## `lua/custom/servidores/seguranca/init.lua`
@@ -427,7 +431,7 @@ SEGURANÇA · VARREDURA: o que está aberto neste PC POR FORA do Neovim (apps em
 
 - **Quem usa:** `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/verificacao_automatica.lua`
 - **Depende de:** `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/este_pc/servidor_ssh.lua`
-- **Testes que citam:** nenhum pelo nome
+- **Testes que citam:** `tests/este_pc.lua`, `tests/seguranca.lua`
 - **Funções públicas:**
   - `scan(cb)`: cb({ports, containers, ssh}) — tudo assíncrono
   - `risk_of_ssh(ssh)`: nível de risco de cada coisa encontrada
@@ -438,8 +442,9 @@ SEGURANÇA · VIGIA: timers em segundo plano (ligados 1 min depois de abrir o Ne
 
 - **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`, `lua/custom/servidores/seguranca/init.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`, `lua/custom/servidores/seguranca/procurar_portas_abertas.lua`
-- **Testes que citam:** nenhum pelo nome
+- **Testes que citam:** `tests/seguranca.lua`
 - **Funções públicas:**
+  - `check_long_running()`: varredura de segundo plano (pública para os testes)
   - `watch()`: liga o vigia (idempotente)
 
 ## `lua/custom/servidores/servicos.lua`
