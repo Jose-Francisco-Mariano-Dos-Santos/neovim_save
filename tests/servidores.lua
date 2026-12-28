@@ -91,7 +91,7 @@ H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } } }, function(Dd)
     Remotos.add_server()
   end)
   ok(count() == 1, "Esc na última pergunta (chave) cancela: não salva pela metade", r.all())
-  r = user({ "novo", "1.2.3.4 extra" , "1.2.3.5", "root", "22", "" }, function()
+  r = user({ "novo", "1.2.3.4 extra", "1.2.3.5", "root", "22", "" }, function()
     Remotos.add_server()
   end)
   ok(
@@ -112,7 +112,11 @@ H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } } }, function(Dd)
   r = user({ "1.2.3.4", "abc", "2200", "root" }, function()
     Ssh.edit_server(Dd.server_by_name("vps"))
   end)
-  ok(Dd.server_by_name("vps").port == 2200 and r.said("Porta inválida"), "corrigir servidor: porta errada pergunta de novo", r.all())
+  ok(
+    Dd.server_by_name("vps").port == 2200 and r.said("Porta inválida"),
+    "corrigir servidor: porta errada pergunta de novo",
+    r.all()
+  )
 end)
 
 section("Cenários: túneis e monitor")
@@ -161,3 +165,188 @@ H.with_data({ servers = { { name = "vps", host = "127.0.0.1" } } }, function(Dd)
   srv:close()
   Monitor.results = {}
 end)
+
+---------------------------------------------------------------
+section("servers.json: erro no arquivo não apaga nada")
+H.caso("servers.json", function()
+  local function slurp(p)
+    local f = io.open(p, "rb")
+    local t = f and f:read("*a")
+    if f then
+      f:close()
+    end
+    return t
+  end
+  local saved = Dados.config.file
+  Dados.config.file = tmp .. "/quebrado.json"
+  local file = Dados.config.file
+  Dados.save({ servers = { { name = "vps", host = "1.2.3.4" } } })
+  Dados.save({ servers = { { name = "vps", host = "1.2.3.4" }, { name = "b", host = "5.6.7.8" } } })
+  ok(
+    (slurp(file .. ".bak") or ""):find("1.2.3.4", 1, true) and not slurp(file .. ".bak"):find("5.6.7.8", 1, true),
+    "guarda a versão anterior em .bak"
+  )
+  if not O.is_win then
+    ok(
+      vim.fn.getfperm(file .. ".bak") == "rw-------" and vim.fn.getfperm(file) == "rw-------",
+      "o arquivo e a cópia só podem ser lidos por você",
+      vim.fn.getfperm(file .. ".bak")
+    )
+  end
+  local bad = '{\n  "servers": [\n    { "name": "vps" "host": "1.2.3.4" }\n  ]\n}\n'
+  local f = assert(io.open(file, "wb"))
+  f:write(bad)
+  f:close()
+  local n, saved_ok = 0, nil
+  local r = user({}, function(rr)
+    for _ = 1, 5 do
+      n = n + #Dados.load().servers + #Dados.load().checks
+    end
+    wait(function()
+      return #rr.msgs > 0
+    end, 3000)
+    n = n + #rr.msgs * 100 -- quantos avisos as leituras deram
+    saved_ok = pcall(Dados.save, { servers = {} })
+  end)
+  ok(n == 100, "leitura com erro: as telas seguem com listas vazias e o aviso sai uma vez só", n .. " " .. r.all())
+  ok(r.said("linha 3"), "o aviso diz a linha", r.all())
+  ok(saved_ok == false and slurp(file) == bad, "salvar com o arquivo quebrado para e não apaga nada", slurp(file))
+  local left = vim.fn.glob(tmp .. "/quebrado.json.*.tmp", false, true)
+  ok(#left == 0, "nenhum arquivo temporário fica para trás")
+  if not O.is_win then
+    local link = tmp .. "/atalho.json"
+    uv.fs_unlink(file)
+    uv.fs_symlink(file, link)
+    f = assert(io.open(file, "w"))
+    f:write("{}")
+    f:close()
+    Dados.config.file = link
+    Dados.save({ servers = { { name = "x" } } })
+    ok(uv.fs_lstat(link).type == "link" and slurp(file):find('"x"', 1, true), "link simbólico continua sendo link")
+  end
+  Dados.config.file = saved
+end)
+
+section("Exportar sem IPs: também sem domínio, e-mail e IPv6")
+H.caso("exportar", function()
+  local dest = tmp .. "/exportado.json"
+  H.with_data({
+    servers = {
+      { name = "vps", host = "vps.empresa.com.br", user = "root", port = 22 },
+      { name = "casa", host = "2001:db8::10", user = "eu", port = 22 },
+    },
+    checks = {
+      { name = "API", target = "https://api.empresa.com.br/health" },
+      { name = "v6", target = "[2001:db8::10]:443" },
+    },
+    tunnels = { { name = "pg", server = "vps", ["local"] = 1, remote_host = "db.interno.net", remote = 5432 } },
+    deploys = {
+      { name = "api", server = "vps", port = 3000, publish = { mode = "dominio", domain = "api.empresa.com.br" } },
+      { name = "web", server = "vps", port = 3001, publish = { mode = "sslip", domain = "web.1-2-3-4.sslip.io" } },
+    },
+    stacks = { { server = "vps", proxy = "caddy", email = "dono@empresa.com.br" } },
+    hidden = { "git.empresa.com.br" },
+  }, function(Dd)
+    user({ "Sem IPs", dest }, function()
+      Dados.export()
+    end)
+    local text = table.concat(vim.fn.readfile(dest), "\n")
+    ok(
+      not text:find("empresa")
+        and not text:find("interno")
+        and not text:find("2001:db8")
+        and not text:find("1%-2%-3%-4"),
+      "nada identifica os servidores",
+      text
+    )
+    local e = vim.json.decode(text)
+    ok(
+      e.deploys[1].server == "vps"
+        and e.servers[1].host == "IP"
+        and e.checks[1].target:find("^https://DOMINIO%d/health$")
+        and e.checks[1].target:find(e.deploys[1].publish.domain, 1, true),
+      "nomes, portas e ligações entre os itens continuam",
+      text
+    )
+    ok(Dd.load().servers[1].host == "vps.empresa.com.br", "exportar não muda os seus dados")
+    user({ "Completo", dest }, function()
+      Dados.export()
+    end)
+    ok(table.concat(vim.fn.readfile(dest)):find("dono@empresa.com.br", 1, true), "o completo continua completo")
+  end)
+end)
+
+section("Menu do servidor: não tranca você para fora")
+if not O.is_win and vim.fn.executable("bash") == 1 then
+  local Servicos = require("custom.servidores.servicos")
+  H.caso("parar", function()
+    local ran = {}
+    local function stop(answer, unit)
+      ran = {}
+      return user({ unit, "Parar", answer }, function()
+        H.with(Ssh, {
+          run = function(_, _, cb)
+            cb(true, "ssh.service loaded active running OpenBSD\ncron.service loaded active running Cron\n", "")
+          end,
+          term = function(_, cmd)
+            ran[#ran + 1] = cmd
+          end,
+        }, function()
+          Servicos.services({ name = "vps", host = "1.2.3.4" })
+        end)
+      end)
+    end
+    local r = stop("Não", "ssh")
+    ok(
+      #ran == 0 and (r.prompts[3] or ""):find("perde o acesso", 1, true),
+      "parar o ssh: avisa que você perde o acesso",
+      vim.inspect(r.prompts)
+    )
+    r = stop("Sim", "cron")
+    ok(#ran == 1 and #r.prompts == 3, "parar outro serviço: confirma e para", vim.inspect(ran))
+  end)
+  local rules =
+    "Status: active\n\n[ 1] 2222/tcp                   ALLOW IN    Anywhere\n[ 2] 8080/tcp                   ALLOW IN    Anywhere\n[ 3] OpenSSH (v6)               ALLOW IN    Anywhere (v6)\n[ 4] 2200:2300/tcp              ALLOW IN    Anywhere\n[12] 25/tcp                     DENY IN     Anywhere\n"
+  local function ufw(script, input)
+    local log = tmp .. "/ufw-" .. uv.hrtime()
+    local bin = H.fake_bin({
+      sudo = 'exec env "$@"',
+      install = "exit 0",
+      sshd = 'echo "port 2222"',
+      ufw = ("if [ \"$1\" = status ]; then cat <<'EOF'\n%s\nEOF\nelse echo \"$*\" >> '%s'; fi"):format(rules, log),
+    })
+    local res = vim
+      .system({ "bash", "-c", script }, { text = true, stdin = input, env = { PATH = bin .. ":" .. vim.env.PATH } })
+      :wait(10000)
+    local f = io.open(log)
+    local calls = f and f:read("*a") or ""
+    if f then
+      f:close()
+    end
+    return calls, res.stdout .. res.stderr
+  end
+  H.caso("ativar firewall", function()
+    local calls, out = ufw(Servicos.firewall_on_script(22), "")
+    ok(
+      calls:find("allow 22/tcp", 1, true) and calls:find("allow 2222/tcp", 1, true) and calls:find("enable%s*$"),
+      "ativar firewall: libera a porta cadastrada e a que o sshd usa de verdade",
+      calls .. out
+    )
+  end)
+  H.caso("remover regra", function()
+    local s = Servicos.firewall_delete_script(22)
+    for _, n in ipairs({ "1", "3", "4" }) do
+      local calls, out = ufw(s, n .. "\nnão\n")
+      ok(
+        calls == "" and out:find("trancado para fora", 1, true),
+        "remover a regra do SSH (" .. n .. "): avisa e não remove",
+        calls .. out
+      )
+    end
+    local yes = ufw(s, "1\nSIM\n")
+    local other = ufw(s, "2\n")
+    local none, out = ufw(s, "9\n")
+    ok(yes == "delete 1\n" and other == "delete 2\n", "com SIM remove; a de outra porta não pergunta", yes .. other)
+    ok(none == "" and out:find("não há regra 9", 1, true), "número que não existe: não remove nada", out)
+  end)
+end

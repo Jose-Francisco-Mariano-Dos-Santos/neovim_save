@@ -61,13 +61,14 @@ SERVIDORES · DADOS: a lista de servidores, checagens, túneis e apps.
 - **Testes que citam:** `tests/bancos.lua`, `tests/escola.lua`, `tests/helpers.lua`, `tests/preparar.lua`, `tests/remoto.lua`, `tests/servidores.lua`
 - **Funções públicas:**
   - `setup(opts)`
-  - `load()`: Dados (servers.json)
-  - `save(data)`
+  - `load()`: Dados do servers.json. Com erro no arquivo: avisa uma vez, devolve listas
+  - `save(data)`: Grava por troca de arquivo (uma queda no meio não deixa metade) e guarda a
   - `parse_host(text)`: Separa o que o usuário digitou em Host/IP: tira "http://", "usuário@",
   - `check_host(text)`: Confere o endereço digitado (para ui.input_valid) → ok, motivo
   - `is_private(host)`: IP de rede local (não é alcançável pela internet)
   - `is_this_pc(host)`: o host é este próprio PC?
   - `servers(data)`: lista de servidores (servers.json + hosts do ~/.ssh/config). Aceita um
+  - `sem_enderecos(data)`: Cópia dos dados sem o que identifica os servidores: IPv4, IPv6, domínios
   - `export()`: Exporta servers.json para um arquivo (com ou sem os IPs)
   - `import()`: Importa um arquivo exportado, somando ao que já existe (não sobrescreve nada)
 
@@ -177,7 +178,7 @@ ESTE PC · SISTEMA: o servidor SSH deste PC em cada sistema.
 
 SERVIDORES · EXECUTAR: todo script que mexe num servidor ou neste PC aparece numa PRÉVIA editável (\<CR> executa, q cancela) e roda num terminal que avisa ao terminar. Usado por publicar/, este_pc/, compartilhar/ e pelo painel.
 
-- **Quem usa:** `lua/custom/arsenal/init.lua`, `lua/custom/arsenal/relatorio.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`
+- **Quem usa:** `lua/custom/arsenal/init.lua`, `lua/custom/arsenal/relatorio.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/laboratorio_linux.lua`, `lua/custom/reverso/programa_em_execucao.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/compartilhar/link_cloudflare.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/este_pc/init.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/seguranca/porta_temporaria.lua`, `lua/custom/servidores/servicos.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/publicar/dados_de_publicacao.lua`, `lua/custom/servidores/ssh.lua`
 - **Testes que citam:** `tests/seguranca.lua`
 - **Funções públicas:**
@@ -281,11 +282,16 @@ PUBLICAR · 2) STACK DE CONTAINERS (~/stack/compose.yaml no servidor): bancos (b
 - **Funções públicas:**
   - `url(d, server)`: 2) STACK DE CONTAINERS (~/stack/compose.yaml)
   - `proxied_sites(apps)`: sites publicados pelo proxy: { domain, port }
-  - `stack_files(st, apps)`: Gera os arquivos do stack de um servidor → { [caminho relativo a ~/stack] = conteúdo }
+  - `stack_files(st, apps, extra)`: Gera os arquivos do stack de um servidor → { [caminho relativo a ~/stack] = conteúdo }
   - `stack_script(st, apps, opts)`: Script que grava os arquivos em ~/stack e sobe tudo.
   - `local_port(d)`: porta em que a app responde DENTRO do servidor (127.0.0.1)
   - `check_lines(d, st)`: Fim do deploy: espera a app responder de verdade (até 60 s). Se não
-  - `apply_stack(server, opts, after)`: aplica o stack do servidor (prévia → terminal)
+  - `parse_compose(text)`: O que já está no servidor × a lista deste PC. O "up --remove-orphans" remove
+  - `parse_sites(text)`: sites nas configs do proxy (Caddyfile, ou os .http.conf do Nginx) → { {domain, port} }
+  - `leftovers(snapshot, st, apps, removed)`: O que o próximo Aplicar tiraria do servidor → itens para o ui.marcar
+  - `keep(items, volumes, st)`: transforma os itens marcados em mudanças na stack (o que este PC sabe gerar)
+  - `compare(server, st, apps, opts, cb)`: Compara com o servidor antes de aplicar e pergunta o que fazer com o que
+  - `apply_stack(server, opts, after)`: aplica o stack do servidor (compara → prévia → terminal).
   - `choose_proxy(st, cb)`
   - `bancos_menu(srv)`: Lista de marcar os bancos do servidor. Marcar só grava a escolha neste PC:
   - `bancos_abriveis(st, apps)`: bancos que dá para abrir: cada banco ligado × cada banco de app dentro dele
@@ -299,7 +305,7 @@ PUBLICAR · COMUM: dados de stack/deploy no servers.json e peças usadas por pre
 
 - **Quem usa:** `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/tuneis_ssh.lua`
 - **Depende de:** `lua/custom/servidores/dados_salvos.lua`, `lua/custom/servidores/gerenciar_servidores.lua`
-- **Testes que citam:** nenhum pelo nome
+- **Testes que citam:** `tests/publicar.lua`
 - **Funções públicas:**
   - `sh(s)`: aspas POSIX para o que roda no SERVIDOR (sempre bash, qualquer que seja o seu PC)
   - `where(server)`: " · servidor" para títulos
@@ -308,6 +314,7 @@ PUBLICAR · COMUM: dados de stack/deploy no servers.json e peças usadas por pre
   - `deploys_of(server_name)`
   - `save_deploy(d)`
   - `remove_deploy(d)`
+  - `stack_toggle(st, id, on)`: liga/desliga um banco ou o cloudflared na stack, lembrando que foi escolha
   - `with_server(server, cb)`: servidor escolhido (ou já passado)
 
 ## `lua/custom/servidores/publicar/init.lua`
@@ -323,7 +330,12 @@ PUBLICAR (\<leader>kw): levar o projeto atual para um servidor e deixá-lo no ar
   - `python_cmd(dir, port)`: CMD do Dockerfile Python pelo framework das dependências → texto JSON
   - `sslip(name, server)`: nome.1-2-3-4.sslip.io: HTTPS sem domínio próprio (precisa do IPv4 do servidor)
   - `check_domain(text)`: domínio digitado (aceita colar com https:// ou /caminho) → ok, motivo
-  - `upload(d, server, cb)`: Envia o projeto para ~/apps/\<nome> no servidor → cb(ok, erro).
+  - `port_owner(d, server_name, port)`: quem já usa a porta `port` DENTRO do servidor (127.0.0.1): outra app ou um
+  - `project_files(dir)`: arquivos (e links) que o deploy enviaria → { "src/a.js", ... } em ordem
+  - `env_files(dir)`: .env.production, .env.local… do projeto (o .env nunca vai; exemplos não têm senha)
+  - `group_remote_only(remote, sent)`: Arquivos que só existem no servidor, agrupados para mostrar: pasta que o
+  - `swap_script(name, deletions)`: Troca o código de ~/apps/\<nome> pelo que chegou em ~/apps/.\<nome>.novo, um
+  - `upload(d, server, cb, opts)`: Envia o projeto para ~/apps/\<nome> no servidor → cb(ok, erro).
   - `systemd_script(d)`
   - `public_hint(d, server, curl_rc)`: Dica quando o servidor responde por dentro, mas o endereço público não
   - `check_public(d, server, cb)`: Depois do deploy: confere DESTE PC se o endereço público responde (tenta
@@ -332,6 +344,7 @@ PUBLICAR (\<leader>kw): levar o projeto atual para um servidor e deixá-lo no ar
   - `guess_dbs(dir)`: bancos que o projeto parece usar, pelo compose.yaml dele (as imagens dos serviços)
   - `choose_dbs(d, marcados, cb)`: Lista de marcar: os bancos da stack que ESTA app usa → cb(lista de ids).
   - `set_dbs(d, ids)`: grava os bancos da app e liga na stack do servidor os que faltavam
+  - `check_new_name(name)`: nome para uma app NOVA → ok, motivo (as já cadastradas não passam por aqui)
   - `_new_deploy_rest(dir, kind, port, name, server)`: resto do assistente (depois de nome e servidor)
   - `remove_script(d, wipe)`: script que desliga uma app no servidor (container ou serviço systemd),
   - `remove(d, done)`: Remover uma app: só da lista, ou desligando no servidor também
@@ -354,13 +367,17 @@ PUBLICAR · ORACLE CLOUD (Free Tier): criar VPS e abrir portas na Security List 
 
 PUBLICAR · 1) PREPARAR SERVIDOR (no host, uma vez): usuário com sudo + chave, SSH sem senha/root, firewall (ufw), fail2ban e Docker.
 
-- **Quem usa:** `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/init.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/plugins/servidores.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/servidores/dados_salvos.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/dados_de_publicacao.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/ssh.lua`
+- **Quem usa:** `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/init.lua`, `lua/custom/servidores/publicar/init.lua`, `lua/custom/servidores/servicos.lua`, `lua/plugins/servidores.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/dados_salvos.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/publicar/containers_do_servidor.lua`, `lua/custom/servidores/publicar/dados_de_publicacao.lua`, `lua/custom/servidores/publicar/oracle_cloud.lua`, `lua/custom/servidores/ssh.lua`
 - **Testes que citam:** `tests/preparar.lua`, `tests/publicar.lua`
 - **Funções públicas:**
   - `facts(server, cb)`: Coleta informações do servidor (SO, sudo, firewall, docker...) → cb(facts)
   - `ssh_port(server)`
+  - `closing_ports(listening, ports)`: portas abertas para fora que o firewall fecharia ao ser ligado, fora as de
+  - `firewall_script(f, ports)`: Script de firewall conforme o sistema (ufw, firewalld ou iptables da Oracle)
   - `user_script(f, name)`
+  - `fail2ban_script(f, port)`
+  - `docker_script(f, restart)`: restart = pode reiniciar o Docker mesmo com containers rodando
   - `prepare(server)`: Menu "Preparar servidor": cada passo mostra ✓ quando já está feito
 
 ## `lua/custom/servidores/seguranca/acessos_abertos.lua`
@@ -430,9 +447,11 @@ SEGURANÇA · VIGIA: timers em segundo plano (ligados 1 min depois de abrir o Ne
 SERVIDORES · SERVIÇOS: systemd, Docker e firewall (ufw), neste PC ou num servidor. macOS (launchd, firewall de apps) e Windows (Get-Service, Firewall do Windows) têm versões próprias no fim do arquivo.
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/init.lua`, `lua/plugins/kubernetes.lua`
-- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/ssh.lua`
-- **Testes que citam:** `tests/remoto.lua`
+- **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/publicar/preparar_servidor.lua`, `lua/custom/servidores/ssh.lua`
+- **Testes que citam:** `tests/remoto.lua`, `tests/servidores.lua`
 - **Funções públicas:**
+  - `firewall_on_script(port)`: liga o ufw liberando antes as portas em que o sshd escuta DE VERDADE (com
+  - `firewall_delete_script(port)`: remove uma regra do ufw pelo número; a do SSH só com confirmação por extenso
   - `services(server)`
   - `docker(server)`
   - `check_ufw_port(p)`: porta para o ufw: 8080, 8080/tcp, 8080/udp → ok, motivo

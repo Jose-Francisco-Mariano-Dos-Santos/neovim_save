@@ -371,3 +371,592 @@ do
   end
   H.ok(P.project_kind(lv) == "laravel", "artisan + composer.json → Laravel (mesmo com package.json do Vite)")
 end
+
+---------------------------------------------------------------
+-- O que não pode se perder num deploy (servidor de mentira: H.fake_server)
+---------------------------------------------------------------
+local function write(path, text)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local f = assert(io.open(path, "wb"))
+  f:write(text)
+  f:close()
+end
+local function read(path)
+  local f = io.open(path, "rb")
+  local text = f and f:read("*a")
+  if f then
+    f:close()
+  end
+  return text
+end
+local unix = not O.is_win and vim.fn.executable("bash") == 1
+
+if unix then
+  local srv = { name = "vps", host = "1.2.3.4", user = "deploy" }
+  --- envia e espera → { ok, erro }, r (perguntas e avisos)
+  local function upload(d, answers, opts, without_rsync)
+    local res
+    local r = H.user(answers, function()
+      H.with(O, {
+        has = function(b)
+          return not (without_rsync and b == "rsync") and vim.fn.executable(b) == 1
+        end,
+      }, function()
+        Publicar.upload(d, srv, function(...)
+          res = { ... }
+        end, opts)
+        wait(function()
+          return res ~= nil
+        end, 20000)
+      end)
+    end)
+    return res or { false, "sem resposta" }, r
+  end
+  local function project()
+    local dir = tmp .. "/proj-" .. uv.hrtime()
+    write(dir .. "/app.js", "novo")
+    write(dir .. "/src/a b.js", "novo")
+    return { name = "api", server = "vps", dir = dir, mode = "docker", port = 3000 }
+  end
+  local function old_version(home)
+    write(home .. "/apps/api/app.js", "velho")
+    write(home .. "/apps/api/src/sumiu.js", "velho")
+    write(home .. "/apps/api/uploads/foto 1.png", "cliente")
+    write(home .. "/apps/api/banco.db", "dados")
+    write(home .. "/apps/api/.env", "SENHA=1")
+  end
+
+  for _, way in ipairs({ { "rsync", false }, { "tar | ssh", true } }) do
+    local label, no_rsync = way[1], way[2]
+    if no_rsync or vim.fn.executable("rsync") == 1 then
+      section("Deploy não apaga o que a app gravou · " .. label)
+      H.caso("mantém os dados", function()
+        H.fake_server(function(home)
+          old_version(home)
+          local app = home .. "/apps/api/"
+          local res, r = upload(project(), { "Continuar" }, nil, no_rsync)
+          ok(
+            res[1] and read(app .. "app.js") == "novo" and read(app .. "src/a b.js") == "novo",
+            "o código novo chega",
+            vim.inspect(res)
+          )
+          ok(
+            read(app .. "uploads/foto 1.png") == "cliente"
+              and read(app .. "banco.db") == "dados"
+              and read(app .. ".env") == "SENHA=1",
+            "uploads, SQLite e .env continuam (Enter = não apagar nada)",
+            vim.inspect(r.prompts)
+          )
+          ok(
+            (r.prompts[1] or ""):find("O que apagar?", 1, true),
+            "pergunta antes, com o que só existe lá",
+            r.prompts[1]
+          )
+        end)
+      end)
+      H.caso("apaga só o marcado", function()
+        H.fake_server(function(home)
+          old_version(home)
+          local app = home .. "/apps/api/"
+          local res = upload(project(), { "src/sumiu.js", "Continuar", "Sim" }, nil, no_rsync)
+          ok(
+            res[1] and not read(app .. "src/sumiu.js") and read(app .. "uploads/foto 1.png") == "cliente",
+            "apaga só o arquivo marcado, depois de confirmar",
+            vim.inspect(res)
+          )
+        end)
+      end)
+      H.caso("Esc cancela", function()
+        H.fake_server(function(home)
+          old_version(home)
+          local res = upload(project(), { H.ESC }, nil, no_rsync)
+          ok(
+            res[1] == false and read(home .. "/apps/api/app.js") == "velho",
+            "Esc na pergunta: nada é enviado nem apagado",
+            vim.inspect(res)
+          )
+        end)
+      end)
+      H.caso("sem os .env recusados", function()
+        H.fake_server(function(home)
+          local d = project()
+          write(d.dir .. "/.env.local", "x")
+          write(d.dir .. "/.env.production", "y")
+          local res = upload(d, {}, { sem = { ".env.local" } }, no_rsync)
+          local app = home .. "/apps/api/"
+          ok(
+            res[1] and not read(app .. ".env.local") and read(app .. ".env.production") == "y",
+            "o .env.* desmarcado não vai; o outro vai",
+            vim.inspect(res)
+          )
+        end)
+      end)
+    end
+  end
+
+  section("Envio por tar: a rede cai no meio")
+  H.caso("rede cai", function()
+    H.fake_server(function(home)
+      old_version(home)
+      write(home .. "/rede-cai", "")
+      write(home .. "/apps/.api.novo/lixo.js", "envio interrompido")
+      local d = project()
+      local res = upload(d, { "Continuar" }, nil, true)
+      ok(
+        res[1] == false
+          and read(home .. "/apps/api/app.js") == "velho"
+          and read(home .. "/apps/api/src/sumiu.js") == "velho",
+        "a app antiga continua inteira no servidor",
+        vim.inspect(res)
+      )
+      uv.fs_unlink(home .. "/rede-cai")
+      res = upload(d, { "Continuar" }, nil, true)
+      ok(
+        res[1]
+          and read(home .. "/apps/api/app.js") == "novo"
+          and not read(home .. "/apps/api/lixo.js")
+          and not uv.fs_stat(home .. "/apps/.api.novo"),
+        "no envio seguinte a pasta temporária antiga é limpa",
+        vim.inspect(res)
+      )
+      write(d.dir .. "/app.js", "terceiro")
+      upload(d, { "Continuar" }, nil, true)
+      ok(
+        read(home .. "/apps/.api.antigo/app.js") == "velho" and read(home .. "/apps/api/app.js") == "terceiro",
+        "a versão que funcionava fica guardada até um deploy dar certo"
+      )
+    end)
+  end)
+  H.caso("pasta × arquivo", function()
+    H.fake_server(function(home)
+      write(home .. "/apps/api/app.js/dado.txt", "dado")
+      write(home .. "/apps/api/src/a b.js", "velho")
+      local res = upload(project(), { "Continuar" }, nil, true)
+      ok(
+        res[1] == false
+          and read(home .. "/apps/api/app.js/dado.txt") == "dado"
+          and read(home .. "/apps/api/src/a b.js") == "velho",
+        "pasta no servidor com nome de arquivo do projeto: para antes de mexer",
+        vim.inspect(res)
+      )
+    end)
+  end)
+end
+
+section("Deploy avisa dos .env.* que vão junto")
+H.caso("env", function()
+  local dir = tmp .. "/com-env"
+  for _, f in ipairs({ ".env", ".env.example", ".env.production", "web/.env.local", "node_modules/x/.env.test" }) do
+    write(dir .. "/" .. f, "A=1")
+  end
+  ok(
+    vim.deep_equal(Publicar.env_files(dir), { ".env.production", "web/.env.local" }),
+    "acha .env.production e .env.local, sem o .env (nunca vai) nem o exemplo",
+    vim.inspect(Publicar.env_files(dir))
+  )
+end)
+if unix then
+  H.caso("pergunta no deploy", function()
+    H.fake_server(function()
+      local dir = tmp .. "/com-env2"
+      write(dir .. "/.env.production", "A=1")
+      write(dir .. "/Dockerfile", "FROM scratch")
+      local d = { name = "loja", server = "vps", dir = dir, mode = "docker", port = 3000, bancos = {} }
+      H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } }, deploys = { d } }, function()
+        local text
+        local r = H.user({ ".env.production", "Continuar" }, function()
+          H.with(require("custom.servidores.ssh"), {
+            ensure_reachable = function(s, action)
+              action(s)
+            end,
+          }, function()
+            Publicar.deploy(d)
+            wait(function()
+              return vim.bo.filetype == "sh"
+            end, 8000)
+          end)
+          text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+          pcall(vim.cmd, "close!")
+        end)
+        ok(
+          r.said("podem ter senhas") and text:find("não vai: .env.production", 1, true),
+          "avisa, pergunta e a prévia mostra o que não vai",
+          r.all() .. text:sub(1, 400)
+        )
+        ok(
+          text:find("curl -s -o /dev/null -m 3", 1, true)
+            and text:find("rm -rf ~/apps/.loja.antigo", 1, true) > text:find("curl -s -o /dev/null -m 3", 1, true),
+          "a cópia da versão anterior só sai depois de a app responder"
+        )
+      end)
+    end)
+  end)
+end
+
+section("Aplicar compara com o que já está no servidor")
+do
+  local st_full = { server = "vps", proxy = "caddy", email = "", postgres = true }
+  local web = { name = "web", mode = "docker", port = 8080, publish = { mode = "privado" }, bancos = {} }
+  local api_app = {
+    name = "api",
+    mode = "docker",
+    port = 3000,
+    bancos = { "postgres" },
+    publish = { mode = "dominio", domain = "api.site.com" },
+  }
+  --- o que o servidor responderia depois de um Aplicar com esta stack
+  local function snapshot(st, apps, running)
+    local f = Stack.stack_files(st, apps)
+    return f["compose.yaml"]
+      .. "\n\n@@nvim-sites\n"
+      .. (f["Caddyfile"] or "")
+      .. "\n\n@@nvim-containers\n"
+      .. (running and table.concat(running, "\n") .. "\ncontainers=ok\n" or "")
+  end
+  local function texts(items)
+    return table.concat(
+      vim.tbl_map(function(i)
+        return (i.marcado and "+" or "-") .. i.texto
+      end, items),
+      " | "
+    )
+  end
+  H.caso("leftovers", function()
+    local snap = snapshot(st_full, { api_app, web }, { "api", "web", "postgres", "caddy" })
+    -- segundo PC: só conhece a web
+    local items, vols = Stack.leftovers(snap, { server = "vps", email = "" }, { web })
+    ok(
+      texts(items):find("+app api", 1, true)
+        and texts(items):find("+banco Postgres", 1, true)
+        and texts(items):find("+proxy caddy", 1, true)
+        and texts(items):find("+site api.site.com", 1, true),
+      "app, banco, proxy e site que este PC não conhece são listados, marcados para ficar",
+      texts(items)
+    )
+    local st, extra = Stack.keep(items, vols, { server = "vps", email = "" })
+    local f = Stack.stack_files(st, { web }, extra)
+    ok(
+      f["compose.yaml"]:find("build: ../apps/api", 1, true)
+        and f["compose.yaml"]:find("\n  postgres:\n", 1, true)
+        and f["compose.yaml"]:find("\n  pg:", 1, true)
+        and f["Caddyfile"]:find("api.site.com {", 1, true),
+      "o que fica entra no compose.yaml e no Caddyfile novos",
+      f["compose.yaml"]
+    )
+    ok(#Stack.leftovers(snap, st_full, { api_app, web }) == 0, "mesma lista nos dois lados: nenhuma pergunta")
+    local moved = vim.tbl_extend("force", api_app, { publish = { mode = "dominio", domain = "novo.site.com" } })
+    ok(#Stack.leftovers(snap, st_full, { moved, web }) == 0, "trocar o domínio da própria app não vira pergunta")
+    ok(
+      #Stack.leftovers(snapshot(st_full, { api_app, web }, { "web", "postgres", "caddy" }), st_full, { web }, api_app)
+        == 0,
+      "app recém-desligada não volta na pergunta"
+    )
+    -- sem o banco marcado, mas com uma app que depende dele
+    for _, i in ipairs(items) do
+      i.marcado = i.service ~= nil
+    end
+    local st2
+    H.user({}, function()
+      st2 = Stack.keep(items, vols, { server = "vps", email = "" })
+    end)
+    ok(st2.postgres == true, "app mantida leva junto o banco de que depende")
+  end)
+  H.caso("desmarcado de propósito", function()
+    local Comum = require("custom.servidores.publicar.dados_de_publicacao")
+    local st = vim.deepcopy(st_full)
+    Comum.stack_toggle(st, "postgres", false)
+    local items = Stack.leftovers(snapshot(st_full, { web }, { "web", "postgres", "caddy" }), st, { web })
+    ok(texts(items):find("^%-banco Postgres"), "banco desmarcado aqui já começa em SAI", texts(items))
+  end)
+  if unix then
+    H.caso("apply_stack de ponta a ponta", function()
+      H.fake_server(function(home)
+        local f = Stack.stack_files(st_full, { api_app, web })
+        write(home .. "/stack/compose.yaml", f["compose.yaml"])
+        write(home .. "/stack/Caddyfile", f["Caddyfile"])
+        write(home .. "/containers", "api\nweb\npostgres\ncaddy\n")
+        H.with_data({
+          servers = { { name = "vps", host = "1.2.3.4" } },
+          stacks = { st_full },
+          deploys = { vim.tbl_extend("force", web, { server = "vps" }) },
+        }, function()
+          local text = ""
+          local r = H.user({ "Continuar" }, function()
+            Stack.apply_stack({ name = "vps", host = "1.2.3.4" })
+            wait(function()
+              return vim.bo.filetype == "sh"
+            end, 8000)
+            text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+            pcall(vim.cmd, "close!")
+          end)
+          ok(
+            (r.prompts[1] or ""):find("O que fica?", 1, true) and text:find("build: ../apps/api", 1, true),
+            "app tirada só da lista: o Aplicar pergunta e ela continua no compose.yaml",
+            vim.inspect(r.prompts)
+          )
+        end)
+      end)
+    end)
+    H.caso("cópia do compose.yaml", function()
+      H.fake_server(function(home)
+        write(home .. "/stack/compose.yaml", "o que valia")
+        local script = Stack.stack_script({ server = "vps", email = "" }, { web })
+        vim.system({ "ssh", "x", "bash -s" }, { stdin = script }):wait(20000)
+        local copies = vim.fn.glob(home .. "/stack/copias/*/compose.yaml", false, true)
+        ok(#copies == 1 and read(copies[1]) == "o que valia", "guarda cópia do compose.yaml antes de trocar", #copies)
+      end)
+    end)
+  end
+  H.caso("proxy nenhum", function()
+    H.with_data({
+      servers = { { name = "vps", host = "1.2.3.4" } },
+      stacks = { st_full },
+      deploys = { vim.tbl_extend("force", api_app, { server = "vps" }) },
+    }, function(Dd)
+      local r = H.user({ "Proxy/HTTPS", "Nenhum", "Não" }, function()
+        Stack.stack_menu({ name = "vps", host = "1.2.3.4" })
+      end)
+      ok(
+        (r.prompts[3] or ""):find("api.site.com", 1, true) and Dd.load().stacks[1].proxy == "caddy",
+        "proxy “Nenhum”: diz quais sites saem do ar e só troca com Sim",
+        vim.inspect(r.prompts)
+      )
+    end)
+  end)
+  H.caso("banco de app antiga", function()
+    H.with_data({
+      stacks = { st_full },
+      deploys = { { name = "velha", server = "vps", mode = "docker", port = 3000 } },
+    }, function()
+      local r = H.user({ "Postgres" }, function()
+        Stack.bancos_menu({ name = "vps" })
+      end)
+      ok(r.said("velha usa(m)"), "desmarcar banco avisa também pelas apps antigas (sem lista de bancos)", r.all())
+    end)
+  end)
+end
+
+section("Assistente: porta e nome que já têm dono")
+H.caso("porta repetida", function()
+  local dir = tmp .. "/node2"
+  write(dir .. "/package.json", "{}")
+  local first =
+    { name = "api", server = "vps", dir = "/x", mode = "docker", port = 3000, publish = { mode = "privado" } }
+  H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } }, deploys = { first } }, function(Dd)
+    local vps = { name = "vps", host = "1.2.3.4" }
+    local r = H.user({ "Container", "3000", "Continuar", "Privado", "3000", "3005", "Não" }, function()
+      Publicar._new_deploy_rest(dir, "node", 3000, "loja", vps)
+    end)
+    local by = {}
+    for _, d in ipairs(Dd.load().deploys) do
+      by[d.name] = d.port
+    end
+    ok(
+      by.loja == 3005 and by.api == 3000 and r.said("já é de api"),
+      "porta de outra app: avisa e pede outra, sem mexer na que está no ar",
+      vim.inspect(by) .. r.all()
+    )
+    r = H.user({ "Container", "3000", "Continuar", "IP:porta", "8081", "Não" }, function()
+      Publicar._new_deploy_rest(dir, "node", 3000, "site", vps)
+    end)
+    ok(r.left == 0 and #Dd.load().deploys == 3, "por IP:porta a porta interna pode repetir", vim.inspect(r.prompts))
+    r = H.user({ "Mudar forma", "Privado", "Não" }, function()
+      Publicar.deploy_menu(vim.deepcopy(first))
+    end)
+    ok(not r.said("já é de"), "a própria app não conta ao republicar", r.all())
+  end)
+end)
+H.caso("nome reservado", function()
+  for _, n in ipairs({ "redis", "caddy", "postgres", "cloudflared", "certbot" }) do
+    if Publicar.check_new_name(n) then
+      ok(false, "nome reservado aceito: " .. n)
+    end
+  end
+  local _, why = Publicar.check_new_name("redis")
+  ok(
+    why and why:find("redis-app", 1, true) and Publicar.check_new_name("redis-app"),
+    "recusa nome de serviço e sugere outro",
+    why
+  )
+  local dir = tmp .. "/redis"
+  write(dir .. "/index.html", "oi")
+  local old =
+    { name = "redis", server = "vps", dir = dir, mode = "docker", port = 8080, publish = { mode = "privado" } }
+  H.with_data({ servers = { { name = "vps", host = "1.2.3.4" } }, deploys = { old } }, function(Dd)
+    H.user({ "Só remover", "Sim" }, function()
+      Publicar.remove(old)
+    end)
+    ok(#Dd.load().deploys == 0, "app antiga com nome reservado ainda pode ser removida")
+  end)
+end)
+
+---------------------------------------------------------------
+-- Preparar servidor: os scripts rodam aqui, com /etc trocado por uma pasta
+---------------------------------------------------------------
+if unix then
+  section("Preparar servidor: não perde chave nem configuração")
+  --- roda `script` com /etc e /run numa pasta temporária e programas de mentira
+  local function sandbox(etc, script, extra)
+    local bin = H.fake_bin(vim.tbl_extend("force", {
+      sudo = 'exec env "$@"',
+      sshd = ([[case "$1" in
+-T) echo "port 2222" ;;
+-t) if [ -e '%s/recusa' ] && grep -rqs --include='*.conf' --include=sshd_config 'PasswordAuthentication no' '%s/ssh'; then echo 'linha ruim' >&2; exit 1; fi ;;
+esac]]):format(etc, etc),
+      systemctl = 'echo "$*" >> \'' .. etc .. "/systemctl.log'",
+      install = 'for a; do d="$a"; done; mkdir -p "$d"',
+      docker = 'case "$1" in ps) cat "' .. etc .. '/rodando" 2>/dev/null ;; esac; exit 0',
+      ["fail2ban-client"] = "exit 0",
+      ["apt-get"] = "exit 0",
+      curl = "exit 0", -- nunca baixa o instalador do Docker de verdade
+      chown = "exit 0",
+      visudo = "exit 0",
+      useradd = "exit 0",
+      usermod = "exit 0",
+      getent = ('[ "$1" = passwd ] && echo "neo:x:1000:1000::%s/casa-neo:/bin/bash"; exit 0'):format(etc),
+    }, extra or {}))
+    script = script:gsub("/etc/", etc .. "/"):gsub("/run/sshd", etc .. "/run-sshd")
+    local res = vim
+      .system({ "bash", "-c", script }, {
+        text = true,
+        env = { PATH = bin .. ":" .. vim.env.PATH, HOME = etc .. "/casa-atual" },
+      })
+      :wait(20000)
+    return res.code, (res.stdout or "") .. (res.stderr or "")
+  end
+  local function new_etc()
+    local etc = tmp .. "/etc-" .. uv.hrtime()
+    for _, d in ipairs({ "ssh/sshd_config.d", "sudoers.d", "docker", "fail2ban", "casa-atual" }) do
+      vim.fn.mkdir(etc .. "/" .. d, "p")
+    end
+    return etc
+  end
+
+  H.caso("chaves", function()
+    local etc = new_etc()
+    write(etc .. "/casa-atual/.ssh/authorized_keys", "ssh-ed25519 AAAA eu\nssh-ed25519 BBBB nova")
+    write(etc .. "/casa-neo/.ssh/authorized_keys", "ssh-ed25519 CCCC colega\nssh-ed25519 AAAA eu")
+    local script = Preparar.user_script({ root = true }, "neo")
+    local code, out = sandbox(etc, script)
+    sandbox(etc, script)
+    ok(
+      code == 0
+        and read(etc .. "/casa-neo/.ssh/authorized_keys")
+          == "ssh-ed25519 CCCC colega\nssh-ed25519 AAAA eu\nssh-ed25519 BBBB nova\n",
+      "passo 1: soma as chaves (sem repetir nem grudar), mesmo rodando duas vezes",
+      out .. "\n" .. tostring(read(etc .. "/casa-neo/.ssh/authorized_keys"))
+    )
+  end)
+
+  H.caso("endurecer", function()
+    local with_include = "Include /etc/ssh/sshd_config.d/*.conf\nPort 2222\n"
+    local etc = new_etc()
+    write(etc .. "/ssh/sshd_config", (with_include:gsub("/etc/", etc .. "/")))
+    write(etc .. "/recusa", "")
+    local code = sandbox(etc, Preparar.harden_script)
+    ok(
+      code ~= 0
+        and not read(etc .. "/ssh/sshd_config.d/00-endurecer.conf")
+        and not (read(etc .. "/systemctl.log") or ""):find("reload"),
+      "passo 2: sshd -t recusou → o arquivo ruim não fica e o SSH não recarrega",
+      code
+    )
+    uv.fs_unlink(etc .. "/recusa")
+    code = sandbox(etc, Preparar.harden_script)
+    ok(
+      code == 0 and (read(etc .. "/ssh/sshd_config.d/00-endurecer.conf") or ""):find("PermitRootLogin no"),
+      "passo 2: aprovado → grava e recarrega",
+      code
+    )
+
+    -- sem a linha Include: mexe no próprio sshd_config
+    etc = new_etc()
+    write(etc .. "/ssh/sshd_config", "Port 2222\n")
+    write(etc .. "/recusa", "")
+    code = sandbox(etc, Preparar.harden_script)
+    ok(code ~= 0 and read(etc .. "/ssh/sshd_config") == "Port 2222\n", "sem Include, recusado: volta o original", code)
+    uv.fs_unlink(etc .. "/recusa")
+    uv.fs_unlink(etc .. "/ssh/sshd_config.bak-neovim")
+    sandbox(etc, Preparar.harden_script)
+    sandbox(etc, Preparar.harden_script)
+    ok(
+      read(etc .. "/ssh/sshd_config.bak-neovim") == "Port 2222\n"
+        and select(2, read(etc .. "/ssh/sshd_config"):gsub("PermitRootLogin no", "")) == 1,
+      "sem Include, duas vezes: a cópia boa continua sendo a do original",
+      read(etc .. "/ssh/sshd_config.bak-neovim")
+    )
+  end)
+
+  H.caso("daemon.json e jail.local", function()
+    local etc = new_etc()
+    write(etc .. "/docker/daemon.json", '{"data-root":"/dados"}')
+    write(etc .. "/fail2ban/jail.local", "[sshd]\nenabled = true\nmaxretry = 3\n")
+    local code, out = sandbox(etc, Preparar.docker_script({ pm = "apt" }))
+    ok(
+      code == 0
+        and read(etc .. "/docker/daemon.json") == '{"data-root":"/dados"}'
+        and not (read(etc .. "/systemctl.log") or ""):find("restart docker"),
+      "daemon.json que já existe não muda, e o Docker não reinicia",
+      out
+    )
+    code, out = sandbox(etc, Preparar.fail2ban_script({ pm = "apt" }, 22))
+    ok(
+      code == 0 and read(etc .. "/fail2ban/jail.local") == "[sshd]\nenabled = true\nmaxretry = 3\n",
+      "jail.local que já existe não muda",
+      out
+    )
+    etc = new_etc()
+    write(etc .. "/rodando", "abc\n")
+    sandbox(etc, Preparar.docker_script({ pm = "apt" }))
+    local log = read(etc .. "/systemctl.log") or ""
+    ok(
+      (read(etc .. "/docker/daemon.json") or ""):find("max%-size") and not log:find("restart docker"),
+      "com containers rodando e sem o seu sim, grava o limite mas não reinicia o Docker",
+      log
+    )
+    sandbox(etc, Preparar.fail2ban_script({ pm = "apt" }, 22))
+    ok((read(etc .. "/fail2ban/jail.local") or ""):find("port = 2222"), "sem jail.local, cria com a porta real do SSH")
+    write(etc .. "/fail2ban/jail.local", (read(etc .. "/fail2ban/jail.local"):gsub("port = 2222", "port = 22")))
+    sandbox(etc, Preparar.fail2ban_script({ pm = "apt" }, 22))
+    ok(
+      read(etc .. "/fail2ban/jail.local"):find("port = 2222"),
+      "o jail.local criado por aqui continua sendo atualizado"
+    )
+  end)
+
+  H.caso("firewall lista o que fecha", function()
+    local listening = O.parse_ss(table.concat({
+      'tcp LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=1,fd=3))',
+      'tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("java",pid=2,fd=3))',
+      'tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:* users:(("postgres",pid=3,fd=3))',
+      "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*",
+      'tcp LISTEN 0 128 0.0.0.0:9000 0.0.0.0:* users:(("docker-proxy",pid=4,fd=3))',
+      'tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=5,fd=3))',
+    }, "\n"))
+    local closing = Preparar.closing_ports(listening, { 22, 80, 443 })
+    ok(
+      #closing == 2 and closing[1].port == 8080 and closing[2].port == 51820 and closing[2].proto == "udp",
+      "acha o que fecharia: nem SSH, nem local, nem Docker, nem as liberadas",
+      vim.inspect(closing)
+    )
+    local text = ""
+    local r = H.user({ "3. Firewall", "Só SSH", "51820/udp", "Continuar" }, function()
+      H.with(Preparar, {
+        facts = function(_, cb)
+          cb({ firewall = "ufw", listening = listening, containers = 0 })
+        end,
+      }, function()
+        Preparar.prepare({ name = "vps", host = "1.2.3.4" })
+      end)
+      text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+      pcall(vim.cmd, "close!")
+    end)
+    ok(
+      text:find("FECHAM para fora: 80/tcp · nginx, 8080/tcp · java", 1, true)
+        and text:find("ufw allow 51820/udp", 1, true)
+        and not text:find("ufw allow 8080", 1, true),
+      "a prévia diz o que fecha; a porta marcada é liberada",
+      vim.inspect(r.prompts) .. text:sub(1, 500)
+    )
+  end)
+end

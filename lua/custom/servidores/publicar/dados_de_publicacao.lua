@@ -19,13 +19,15 @@ end
 ---------------------------------------------------------------
 -- Dados (servers.json)
 ---------------------------------------------------------------
+--- st.tirar = { postgres = true }: desmarcado de propósito neste PC (diferente
+--- de "este PC não sabia que o servidor tem"); ver containers_do_servidor.compare
 function M.stack_of(name)
   for _, st in ipairs(Dados.load().stacks) do
     if st.server == name then
       return st
     end
   end
-  return { server = name, proxy = nil, email = "", postgres = false, redis = false, cloudflared = false }
+  return { server = name, email = "" }
 end
 
 function M.save_stack(st)
@@ -58,6 +60,16 @@ function M.remove_deploy(d)
     return not (x.name == d.name and x.server == d.server)
   end, data.deploys)
   Dados.save(data)
+end
+
+--- liga/desliga um banco ou o cloudflared na stack, lembrando que foi escolha
+function M.stack_toggle(st, id, on)
+  st[id] = on
+  st.tirar = st.tirar or {}
+  st.tirar[id] = not on or nil
+  if not next(st.tirar) then
+    st.tirar = nil
+  end
 end
 
 --- servidor escolhido (ou já passado)

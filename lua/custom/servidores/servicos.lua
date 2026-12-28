@@ -16,6 +16,55 @@ local function where(server)
   return server and (" · " .. server.name) or " · local"
 end
 
+--- liga o ufw liberando antes as portas em que o sshd escuta DE VERDADE (com
+--- redirecionamento, a porta cadastrada não é a de dentro do servidor)
+function M.firewall_on_script(port)
+  local Preparar = require("custom.servidores.publicar.preparar_servidor")
+  return table.concat({
+    'command -v sudo >/dev/null || sudo() { "$@"; } # root sem sudo instalado',
+    "command -v ufw >/dev/null || { echo 'ufw não instalado: menu do servidor → Preparar servidor → 3. Firewall'; exit 1; }",
+    "# portas do SSH: a cadastrada e as do próprio sshd",
+    Preparar.SSHD_PORTS,
+    ('for p in %s $SSHD_PORTS; do sudo ufw allow "$p/tcp" || exit 1; done'):format(port),
+    "echo; echo 'Em uso agora (o que não estiver liberado nas regras fecha para fora):'",
+    'ss -tulnH 2>/dev/null | awk \'$5 !~ /^(127\\.|\\[::1\\])/ {print "  " $1 " " $5}\' | sort -u',
+    "sudo ufw enable && sudo ufw status",
+  }, "\n")
+end
+
+--- remove uma regra do ufw pelo número; a do SSH só com confirmação por extenso
+function M.firewall_delete_script(port)
+  local Preparar = require("custom.servidores.publicar.preparar_servidor")
+  return table.concat({
+    'command -v sudo >/dev/null || sudo() { "$@"; } # root sem sudo instalado',
+    "sudo ufw status numbered",
+    "printf 'Número da regra: '; read -r n",
+    "case \"$n\" in ''|*[!0-9]*) echo 'cancelado'; exit 0 ;; esac",
+    'regra=$(sudo ufw status numbered | grep -E "^\\[ *$n\\]")',
+    '[ -n "$regra" ] || { echo "não há regra $n"; exit 1; }',
+    "# a regra é a do SSH? (número, faixa 20:30, lista 22,80 ou o nome OpenSSH)",
+    Preparar.SSHD_PORTS,
+    "alvo=$(printf '%s' \"$regra\" | sed -E 's/^\\[ *[0-9]+\\] *//; s/ +(ALLOW|LIMIT|DENY|REJECT).*//; s/ \\(v6\\)//; s,/(tcp|udp),,')",
+    "ssh=",
+    'case "$alvo" in *OpenSSH*|*ssh*|*SSH*) ssh=1 ;; esac',
+    ("for p in %s $SSHD_PORTS; do"):format(port),
+    "  for a in $(printf '%s' \"$alvo\" | tr ',' ' '); do",
+    '    case "$a" in',
+    '      "$p") ssh=1 ;;',
+    '      [0-9]*:[0-9]*) if [ "$p" -ge "${a%%:*}" ] && [ "$p" -le "${a##*:}" ]; then ssh=1; fi ;;',
+    "    esac",
+    "  done",
+    "done",
+    'case "$regra" in *DENY*|*REJECT*) ssh= ;; esac',
+    'if [ -n "$ssh" ]; then',
+    '  echo; echo "ATENÇÃO: esta regra libera o SSH ($alvo). Sem ela você pode ficar trancado para fora."',
+    "  printf 'Digite SIM para remover mesmo assim: '; read -r r",
+    "  [ \"$r\" = SIM ] || { echo 'cancelado: a regra continua'; exit 0; }",
+    "fi",
+    'sudo ufw delete "$n"',
+  }, "\n")
+end
+
 local function output_view(title, server, sh)
   Lista.view({
     title = title .. where(server),
@@ -99,7 +148,21 @@ function M.services(server)
           {
             "Parar",
             function()
-              Ssh.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
+              local why = ""
+              if s.unit:match("^sshd?$") or s.unit:match("^sshd?@") then
+                why = server and "\nÉ o SSH: você perde o acesso a este servidor."
+                  or "\nÉ o SSH: ninguém mais entra neste PC por ele."
+              elseif
+                s.unit == "NetworkManager"
+                or s.unit == "networking"
+                or s.unit == "systemd-networkd"
+                or s.unit == "tailscaled"
+              then
+                why = "\nÉ a rede: a conexão pode cair" .. (server and ", e você perde o acesso ao servidor." or ".")
+              end
+              ui.ask_yes(("Parar %s%s?%s"):format(s.unit, where(server), why), function()
+                Ssh.term(server, sudo(server) .. "systemctl stop " .. s.unit, "stop " .. s.unit)
+              end, true)
             end,
           },
         }
@@ -265,6 +328,11 @@ function M.firewall(server)
     return M.local_firewall_other()
   end
   local s = sudo(server)
+  local ssh_port = server and tonumber(server.port) or 22
+  -- só aqui: executar_com_previa carrega o publicar/, que volta para a área
+  local function Exec()
+    return require("custom.servidores.executar_com_previa")
+  end
   local actions = {
     {
       "Ver regras",
@@ -297,20 +365,16 @@ function M.firewall(server)
     {
       "Remover regra",
       function()
-        Ssh.term(
-          server,
-          s .. "ufw status numbered && printf 'Número da regra: ' && read n && " .. s .. "ufw delete $n",
-          "ufw delete"
-        )
+        Exec().run_script(server, M.firewall_delete_script(ssh_port), "ufw delete")
       end,
     },
     {
       "Ativar firewall",
       function()
-        -- libera a porta SSH de verdade (não só a regra OpenSSH = 22): senão
-        -- um servidor com SSH em outra porta tranca você para fora
-        local port = server and tostring(server.port or 22) or "22"
-        Ssh.term(server, ("%sufw allow %s/tcp && %sufw enable && %sufw status"):format(s, port, s, s), "ufw enable")
+        Exec().confirm_run(server, "Ativar firewall", M.firewall_on_script(ssh_port), nil, {
+          "Libera o SSH (a porta cadastrada e as que o sshd usa de verdade) e liga o ufw.",
+          "Mostra o que está em uso; para deixar outra porta aberta, use antes “Liberar porta”.",
+        })
       end,
     },
   }

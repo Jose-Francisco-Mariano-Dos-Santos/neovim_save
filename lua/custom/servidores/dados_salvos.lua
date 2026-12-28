@@ -30,42 +30,143 @@ end
 ---------------------------------------------------------------
 -- Dados (servers.json)
 ---------------------------------------------------------------
-function M.load()
+local KEYS = { "servers", "checks", "tunnels", "deploys", "stacks", "hidden" }
+
+--- lê o arquivo → dados | nil, motivo. Sem arquivo (ou vazio) = {}
+local function read_file()
   local f = io.open(M.config.file, "r")
-  local data = {}
-  if f then
-    local ok, decoded = pcall(vim.json.decode, f:read("*a"))
-    f:close()
-    data = ok and type(decoded) == "table" and decoded or {}
+  if not f then
+    -- existe mas não abre (permissão, disco): não é "lista vazia"
+    if uv.fs_stat(M.config.file) then
+      return nil, "não consegui ler o arquivo (permissão?)"
+    end
+    return {}
   end
-  data.servers = data.servers or {}
-  data.checks = data.checks or {}
-  data.tunnels = data.tunnels or {}
-  data.deploys = data.deploys or {} -- servidores/publicar/
-  data.stacks = data.stacks or {}
-  data.hidden = data.hidden or {} -- hosts do ~/.ssh/config ocultos no painel
+  local text = f:read("*a") or ""
+  f:close()
+  if vim.trim(text) == "" then
+    return {}, nil, text
+  end
+  local ok, decoded = pcall(vim.json.decode, text)
+  if not ok then
+    local pos = tonumber(tostring(decoded):match("at character (%d+)"))
+    if pos then
+      local _, breaks = text:sub(1, pos):gsub("\n", "")
+      return nil, ("erro de digitação perto da linha %d"):format(breaks + 1)
+    end
+    return nil, "não é um JSON válido"
+  end
+  if type(decoded) ~= "table" then
+    return nil, "não é um JSON válido"
+  end
+  for _, k in ipairs(KEYS) do
+    if decoded[k] == vim.NIL or (type(decoded[k]) == "table" and next(decoded[k]) == nil) then
+      decoded[k] = nil -- null ou {}: vazio, sem reclamar
+    elseif decoded[k] ~= nil and not vim.islist(decoded[k]) then
+      return nil, ("“%s” deveria ser uma lista: [ ... ]"):format(k)
+    end
+  end
+  return decoded, nil, text
+end
+
+local function broken_msg(why)
+  local msg = ("%s está com problema: %s. Nada será salvo até corrigir em :Servers editar"):format(
+    vim.fn.fnamemodify(M.config.file, ":~"),
+    why
+  )
+  if uv.fs_stat(M.config.file .. ".bak") then
+    msg = msg .. "\nA versão anterior está em " .. vim.fn.fnamemodify(M.config.file .. ".bak", ":~")
+  end
+  return msg
+end
+
+-- arquivo já avisado: monitor e painel leem o tempo todo, e um aviso basta
+local warned
+
+--- Dados do servers.json. Com erro no arquivo: avisa uma vez, devolve listas
+--- vazias com `erro` preenchido (as telas continuam) e o M.save recusa gravar.
+function M.load()
+  local data, why = read_file()
+  if data then
+    warned = nil
+  else
+    data = { erro = why }
+    if warned ~= M.config.file then
+      warned = M.config.file
+      vim.schedule(function()
+        notify(broken_msg(why), vim.log.levels.ERROR)
+      end)
+    end
+  end
+  for _, k in ipairs(KEYS) do -- deploys e stacks: servidores/publicar/; hidden: ocultos no painel
+    data[k] = data[k] or {}
+  end
   return data
 end
 
+--- grava só para você ler (IPs, usuários e caminhos de chave) → true | nil, erro
+local function write_private(path, text)
+  -- 600 desde a criação: nunca existe um instante em que outros possam ler
+  local fd, err = uv.fs_open(path, "w", tonumber("600", 8))
+  if not fd then
+    return nil, err
+  end
+  pcall(uv.fs_chmod, path, tonumber("600", 8))
+  local n, werr = uv.fs_write(fd, text)
+  if n == #text then
+    uv.fs_fsync(fd)
+  end
+  uv.fs_close(fd)
+  if n ~= #text then
+    uv.fs_unlink(path)
+    return nil, werr or "disco cheio?"
+  end
+  return true
+end
+
+--- Grava por troca de arquivo (uma queda no meio não deixa metade) e guarda a
+--- versão anterior em servers.json.bak. Arquivo atual com erro: avisa e PARA
+--- com erro, para quem chamou não dizer "salvo".
 function M.save(data)
-  vim.fn.mkdir(vim.fs.dirname(M.config.file), "p")
-  local f = assert(io.open(M.config.file, "w"))
-  -- IPs, usuários e caminhos de chave: não deixa outros usuários da máquina lerem
-  pcall(vim.uv.fs_chmod, M.config.file, tonumber("600", 8))
+  local old, why, old_text = read_file()
+  if not old then
+    notify(broken_msg(why), vim.log.levels.ERROR)
+    error("servers.json não foi alterado: " .. why, 0)
+  end
+  -- link simbólico (dotfiles): troca o arquivo de verdade, não o link
+  local file = uv.fs_realpath(M.config.file) or M.config.file
+  vim.fn.mkdir(vim.fs.dirname(file), "p")
   -- uma entrada por linha: fácil de editar à mão
   local out = { "{" }
-  local keys = { "servers", "checks", "tunnels", "deploys", "stacks", "hidden" }
-  for i, k in ipairs(keys) do
+  for i, k in ipairs(KEYS) do
     out[#out + 1] = ('  "%s": ['):format(k)
     local list = data[k] or {}
     for j, item in ipairs(list) do
       out[#out + 1] = "    " .. vim.json.encode(item) .. (j < #list and "," or "")
     end
-    out[#out + 1] = "  ]" .. (i < #keys and "," or "")
+    out[#out + 1] = "  ]" .. (i < #KEYS and "," or "")
   end
   out[#out + 1] = "}"
-  f:write(table.concat(out, "\n") .. "\n")
-  f:close()
+  local text = table.concat(out, "\n") .. "\n"
+  if text == old_text then
+    return
+  end
+  if old_text and vim.trim(old_text) ~= "" then
+    local ok, err = write_private(M.config.file .. ".bak", old_text)
+    if not ok then
+      notify("Sem cópia de segurança do servers.json: " .. tostring(err), vim.log.levels.WARN)
+    end
+  end
+  local tmp = ("%s.%d.tmp"):format(file, uv.os_getpid())
+  local ok, err = write_private(tmp, text)
+  if ok then
+    ok, err = uv.fs_rename(tmp, file)
+  end
+  if not ok then
+    uv.fs_unlink(tmp)
+    notify("Não consegui gravar " .. M.config.file .. ": " .. tostring(err), vim.log.levels.ERROR)
+    error("servers.json não foi gravado", 0)
+  end
 end
 
 --- Hosts do ~/.ssh/config (sem curingas)
@@ -203,28 +304,108 @@ M.server_by_name = server_by_name
 ---------------------------------------------------------------
 -- Exportar / importar (levar os servidores para outra máquina)
 ---------------------------------------------------------------
---- troca IPs públicos por "IP" (mantém 127.0.0.1 e 0.0.0.0), inclusive no formato do sslip.io
-local function strip_ips(v)
-  if type(v) == "string" then
+--- domínio dentro de um endereço ("https://api.site.com/x", "db.site.com:5432")
+--- → "api.site.com"; IP, localhost e nome sem ponto → nil
+local function domain_of(text)
+  if type(text) ~= "string" then
+    return nil
+  end
+  local host = M.parse_host((text:gsub("[?#].*$", ""))):lower()
+  if host:match("^[%w_-]+%.[%w_.-]*%a[%w-]*$") and not host:find("%.sslip%.io$") and not host:find("%.nip%.io$") then
+    return host
+  end
+end
+
+--- Cópia dos dados sem o que identifica os servidores: IPv4, IPv6, domínios
+--- e e-mails (127.0.0.1, 0.0.0.0, ::1 e :: ficam). Cada domínio vira DOMINIO1,
+--- DOMINIO2…: o mesmo domínio tem sempre o mesmo nome, então as referências
+--- entre servidor, app e checagem continuam certas.
+function M.sem_enderecos(data)
+  data = vim.deepcopy(data)
+  data.hidden = {} -- só nomes do seu ~/.ssh/config
+  local domains, seen = {}, {}
+  local function add(text)
+    local d = domain_of(text)
+    if d and not seen[d] then
+      seen[d] = true
+      domains[#domains + 1] = d
+    end
+  end
+  for _, s in ipairs(data.servers) do
+    add(s.host)
+    add(s.name)
+  end
+  for _, d in ipairs(data.deploys) do
+    add(type(d.publish) == "table" and d.publish.domain or nil)
+  end
+  for _, c in ipairs(data.checks) do
+    add(c.target)
+    add(c.name)
+  end
+  for _, t in ipairs(data.tunnels) do
+    add(t.remote_host)
+  end
+  local label = {}
+  for i, d in ipairs(domains) do
+    label[d] = "DOMINIO" .. i
+  end
+  -- os mais longos primeiro: "api.site.com" antes de "site.com"
+  table.sort(domains, function(a, b)
+    return #a > #b
+  end)
+  local function clean(v)
+    if type(v) == "table" then
+      local out = {}
+      for k, x in pairs(v) do
+        out[k] = clean(x)
+      end
+      return out
+    elseif type(v) ~= "string" then
+      return v
+    end
+    v = v:gsub("[%w._%%+-]+@[%w-]+%.[%w.-]*%a", "EMAIL")
+    for _, d in ipairs(domains) do
+      -- sem diferenciar maiúsculas
+      local pat = vim.pesc(d):gsub("%a", function(c)
+        return ("[%s%s]"):format(c, c:upper())
+      end)
+      v = v:gsub(pat, label[d])
+    end
     v = v:gsub("(%d+)%.(%d+)%.(%d+)%.(%d+)", function(...)
       local ip = table.concat({ ... }, ".")
       return (ip == "127.0.0.1" or ip == "0.0.0.0") and ip or "IP"
     end)
-    return (v:gsub("%d+%-%d+%-%d+%-%d+%.sslip%.io", "IP.sslip.io"))
-  elseif type(v) == "table" then
-    local out = {}
-    for k, x in pairs(v) do
-      out[k] = strip_ips(x)
-    end
-    return out
+    v = v:gsub("%d+%-%d+%-%d+%-%d+%.sslip%.io", "IP.sslip.io")
+    -- IPv6: "::" ou os 8 grupos, e nunca no meio de uma palavra ("std::cout")
+    return (
+      v:gsub("%f[%w:][%x:]+%f[^%w:]", function(ip)
+        local _, colons = ip:gsub(":", "")
+        if ip ~= "::1" and ip ~= "::" and (ip:find("::", 1, true) or colons == 7) then
+          return "IP"
+        end
+      end)
+    )
   end
-  return v
+  for _, st in ipairs(data.stacks) do
+    st.email = st.email and "" or nil -- vazio = nenhum: "EMAIL" iria para o Caddy de quem importar
+  end
+  data = clean(data)
+  for _, s in ipairs(data.servers) do
+    -- nome de host também identifica; "IP" é o que o importar pede para preencher
+    if s.host and s.host ~= "127.0.0.1" and s.host ~= "localhost" and s.host ~= "::1" then
+      s.host = "IP"
+    end
+  end
+  return data
 end
 
 --- Exporta servers.json para um arquivo (com ou sem os IPs)
 function M.export()
+  if M.load().erro then
+    return notify("Nada exportado: " .. broken_msg(M.load().erro), vim.log.levels.ERROR)
+  end
   vim.ui.select({
-    { false, "Sem IPs (modelo para compartilhar: nomes, usuários, deploys e checagens)" },
+    { false, "Sem IPs, domínios e e-mail (modelo para compartilhar: nomes, usuários, deploys e checagens)" },
     { true, "Completo (com IPs — só para outra máquina SUA; não publique)" },
   }, {
     prompt = "Exportar servidores",
@@ -243,7 +424,7 @@ function M.export()
         end
         local data = M.load()
         if not choice[1] then
-          data = strip_ips(data)
+          data = M.sem_enderecos(data)
         end
         data.exportado = { em = os.date("%Y-%m-%d %H:%M"), com_ips = choice[1] }
         local f = io.open(vim.fn.expand(path), "w")
@@ -257,7 +438,7 @@ function M.export()
             path,
             #data.servers,
             #data.deploys,
-            choice[1] and " — contém IPs" or " — sem IPs"
+            choice[1] and " — contém IPs" or " — sem IPs, domínios e e-mail"
           )
         )
       end
@@ -301,7 +482,7 @@ function M.import()
           return x.server
         end,
       }
-      local added, skipped, fill = {}, 0, {}
+      local added, skipped, fill, domains = {}, 0, {}, {}
       for kind, id in pairs(ids) do
         local have = {}
         for _, x in ipairs(data[kind]) do
@@ -314,6 +495,9 @@ function M.import()
           else
             table.insert(data[kind], x)
             added[kind] = added[kind] + 1
+            if kind == "deploys" and type(x.publish) == "table" and (x.publish.domain or ""):find("^DOMINIO%d") then
+              domains[#domains + 1] = x.name
+            end
             if kind == "servers" and (x.host == nil or x.host == "" or x.host == "IP") then
               fill[#fill + 1] = x.name
             end
@@ -331,7 +515,13 @@ function M.import()
       if #fill > 0 then
         msg = msg .. "\nPreencha o IP de: " .. table.concat(fill, ", ") .. " (:Servers editar)"
       end
-      notify(msg, #fill > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
+      if #domains > 0 then
+        msg = msg
+          .. "\nPreencha o domínio de: "
+          .. table.concat(domains, ", ")
+          .. " (<leader>kw → Mudar forma de publicar)"
+      end
+      notify(msg, (#fill > 0 or #domains > 0) and vim.log.levels.WARN or vim.log.levels.INFO)
     end
   )
 end

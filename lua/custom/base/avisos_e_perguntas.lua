@@ -8,6 +8,7 @@
 --   ui.input("Porta: ", "22", function(v) ... end)   (Esc = não chama)
 --   ui.select(itens, "Escolha", formatar, function(item) ... end)
 --   ui.ask_yes("Remover?", function() ... end[, padrão_não])
+--   ui.marcar({ { texto = "uploads/", marcado = true } }, "Prompt", {}, function(itens) ... end)
 --   local buf, close = ui.float("Título", linhas, "markdown", " q fecha ")
 ------------------------------------------------------------------
 local M = {}
@@ -94,6 +95,39 @@ function M.ask_yes(prompt, cb, default_no)
       cb()
     end
   end)
+end
+
+--- lista de marcar: cada item troca de estado ao ser escolhido, até "▶ Continuar"
+--- (o primeiro da lista: Enter segue com o que já está marcado).
+---@param items {texto:string, marcado:boolean}[] alterados no lugar
+---@param opts? {sim?:string, nao?:string, cancelar?:fun()} palavras de cada estado; cancelar = Esc
+function M.marcar(items, prompt, opts, cb)
+  opts = opts or {}
+  local sim, nao = opts.sim or "[x]", opts.nao or "[ ]"
+  local largura = math.max(vim.fn.strdisplaywidth(sim), vim.fn.strdisplaywidth(nao))
+  local function menu()
+    local linhas = { { "▶ Continuar" } }
+    for _, it in ipairs(items) do
+      local estado = it.marcado and sim or nao
+      estado = estado .. (" "):rep(largura - vim.fn.strdisplaywidth(estado))
+      linhas[#linhas + 1] = { estado .. "  " .. it.texto, it }
+    end
+    vim.ui.select(linhas, {
+      prompt = prompt,
+      format_item = function(x)
+        return x[1]
+      end,
+    }, function(x)
+      if not x then
+        return opts.cancelar and opts.cancelar()
+      elseif not x[2] then
+        return cb(items)
+      end
+      x[2].marcado = not x[2].marcado
+      menu()
+    end)
+  end
+  menu()
 end
 
 --- janela flutuante centralizada (q/Esc fecham) → buf, close

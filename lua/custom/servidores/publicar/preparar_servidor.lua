@@ -3,6 +3,7 @@
 -- chave, SSH sem senha/root, firewall (ufw), fail2ban e Docker.
 ------------------------------------------------------------------
 local M = {}
+local O = require("custom.base.sistema_operacional") -- Linux / macOS / Windows
 local ui = require("custom.base.avisos_e_perguntas")
 local ask_yes, input, select = ui.ask_yes, ui.input, ui.select
 local Dados = require("custom.servidores.dados_salvos")
@@ -33,6 +34,9 @@ docker compose version >/dev/null 2>&1 && echo "compose=1"
 sudo -n sudo -n sshd -T 2>/dev/null | grep -qx "port 443" && echo "ssh443=1"
 sudo -n ss -tlnpH "sport = :443" 2>/dev/null | grep -v sshd | grep -q . && echo "p443_busy=1"
 docker compose version >/dev/null 2>&1 && echo "compose=1"
+[ -s /etc/docker/daemon.json ] && echo "daemon_json=1"
+echo "containers=$(sudo -n docker ps -q 2>/dev/null | grep -c .)"
+{ sudo -n ss -tulnpH 2>/dev/null || ss -tulnH 2>/dev/null; } | sed 's/^/ss=/'
 curl -s -m 2 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ 2>/dev/null | grep -q 200 && echo "oci=1"
 getent passwd | awk -F: '$3>=1000 && $3<65000 {print "human="$1}'
 true
@@ -45,10 +49,13 @@ function M.facts(server, cb)
       return notify("Sem acesso ao servidor:\n" .. err, vim.log.levels.ERROR)
     end
     local f = { humans = {} }
+    local ss = {}
     for line in out:gmatch("[^\n]+") do
       local k, v = line:match("^([%w_]+)=(.*)$")
       if k == "human" then
         f.humans[#f.humans + 1] = v
+      elseif k == "ss" then
+        ss[#ss + 1] = v
       elseif k then
         f[k] = v
       end
@@ -58,6 +65,8 @@ function M.facts(server, cb)
     f.pm = f.has_dnf and f.rhel and "dnf" or (f.has_apt_get and "apt" or (f.has_dnf and "dnf" or "apt"))
     f.firewall = (f.has_firewall_cmd and f.rhel) and "firewalld" or (f.oracle_iptables and "iptables" or "ufw")
     f.root = f.uid == "0"
+    f.containers = tonumber(f.containers) or 0
+    f.listening = O.parse_ss(table.concat(ss, "\n"))
     cb(f)
   end)
 end
@@ -73,8 +82,37 @@ end
 local SSHD_PORTS = [[sudo install -d -m 0755 /run/sshd
 SSHD_PORTS=$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2}' | sort -u)]]
 
+M.SSHD_PORTS = SSHD_PORTS
+
+--- portas abertas para fora que o firewall fecharia ao ser ligado, fora as de
+--- `ports` (números) → { {port, proto, proc} }. O que o Docker publica fica de
+--- fora: ele passa por cima do ufw.
+function M.closing_ports(listening, ports)
+  -- respostas de DHCP e mDNS: o próprio ufw já libera
+  local out, seen = {}, { ["udp68"] = true, ["udp546"] = true, ["udp5353"] = true }
+  for _, p in ipairs(ports) do
+    seen["tcp" .. p] = true
+  end
+  for _, e in ipairs(listening) do
+    local key = e.proto .. e.port
+    if e.exp ~= "local" and not seen[key] and e.proc ~= "sshd" and e.proc ~= "docker-proxy" and e.port > 0 then
+      seen[key] = true
+      out[#out + 1] = { port = e.port, proto = e.proto, proc = e.proc }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a.port < b.port
+  end)
+  return out
+end
+
 --- Script de firewall conforme o sistema (ufw, firewalld ou iptables da Oracle)
-local function firewall_script(f, ports)
+--- `ports`: números (tcp) ou "51820/udp"
+function M.firewall_script(f, ports)
+  local function split(p)
+    local n, proto = tostring(p):match("^(%d+)/?(%a*)$")
+    return tonumber(n), proto ~= "" and proto or "tcp"
+  end
   local lines = { "set -e", "# portas do SSH lidas do próprio sshd (além da porta usada para entrar)", SSHD_PORTS }
   if f.firewall == "firewalld" then
     vim.list_extend(lines, {
@@ -82,7 +120,7 @@ local function firewall_script(f, ports)
       "sudo systemctl enable --now firewalld",
     })
     for _, p in ipairs(ports) do
-      lines[#lines + 1] = ("sudo firewall-cmd --permanent --add-port=%d/tcp"):format(p)
+      lines[#lines + 1] = ("sudo firewall-cmd --permanent --add-port=%d/%s"):format(split(p))
     end
     lines[#lines + 1] = 'for p in $SSHD_PORTS; do sudo firewall-cmd --permanent --add-port="$p"/tcp; done'
     lines[#lines + 1] = "sudo firewall-cmd --reload && sudo firewall-cmd --list-ports"
@@ -92,10 +130,9 @@ local function firewall_script(f, ports)
       "# menos o SSH. Trocar por ufw costuma conflitar; aqui só liberamos as portas.",
     })
     for _, p in ipairs(ports) do
-      lines[#lines + 1] = ("sudo iptables -C INPUT -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(
-        p,
-        p
-      )
+      local n, proto = split(p)
+      local rule = ("-p %s --dport %d -m conntrack --ctstate NEW -j ACCEPT"):format(proto, n)
+      lines[#lines + 1] = ("sudo iptables -C INPUT %s 2>/dev/null || sudo iptables -I INPUT 1 %s"):format(rule, rule)
     end
     lines[#lines + 1] =
       'for p in $SSHD_PORTS; do sudo iptables -C INPUT -p tcp --dport "$p" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 1 -p tcp --dport "$p" -m conntrack --ctstate NEW -j ACCEPT; done'
@@ -108,7 +145,7 @@ local function firewall_script(f, ports)
       "sudo ufw default allow outgoing",
     })
     for _, p in ipairs(ports) do
-      lines[#lines + 1] = ("sudo ufw allow %d/tcp"):format(p)
+      lines[#lines + 1] = ("sudo ufw allow %d/%s"):format(split(p))
     end
     lines[#lines + 1] = 'for p in $SSHD_PORTS; do sudo ufw allow "$p"/tcp; done'
     vim.list_extend(lines, { "sudo ufw --force enable", "sudo ufw status verbose" })
@@ -128,10 +165,18 @@ function M.user_script(f, name)
     'echo "$U ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/90-"$U" >/dev/null',
     'sudo chmod 440 /etc/sudoers.d/90-"$U"',
     'sudo visudo -cf /etc/sudoers.d/90-"$U"',
-    "# mesmas chaves SSH que você usa agora",
+    "# mesmas chaves SSH que você usa agora, somadas às que o usuário já tiver",
     'H=$(getent passwd "$U" | cut -d: -f6)',
     'sudo install -d -m 700 -o "$U" -g "$U" "$H/.ssh"',
-    'cat ~/.ssh/authorized_keys | sudo tee "$H/.ssh/authorized_keys" >/dev/null',
+    'F="$H/.ssh/authorized_keys"; sudo touch "$F"',
+    "# sem quebra de linha no fim, a chave nova grudaria na anterior e nenhuma das duas valeria",
+    'if [ -n "$(sudo tail -c1 "$F")" ]; then echo | sudo tee -a "$F" >/dev/null; fi',
+    "if [ -f ~/.ssh/authorized_keys ]; then",
+    '  while IFS= read -r k <&3 || [ -n "$k" ]; do',
+    '    [ -n "$k" ] || continue',
+    '    sudo grep -qxF -- "$k" "$F" || printf "%s\\n" "$k" | sudo tee -a "$F" >/dev/null',
+    "  done 3< ~/.ssh/authorized_keys",
+    'else echo "AVISO: ~/.ssh/authorized_keys não existe para o usuário atual: nenhuma chave copiada"; fi',
     'sudo chown "$U:$U" "$H/.ssh/authorized_keys"',
     'sudo chmod 600 "$H/.ssh/authorized_keys"',
     'echo "pronto: $U (grupo $G)"',
@@ -141,29 +186,49 @@ function M.user_script(f, name)
   return f.root and ('sudo() { "$@"; }\n' .. script) or script
 end
 
-local harden_script = [[
+M.harden_script = [[
 set -e
 CONF="PasswordAuthentication no
 KbdInteractiveAuthentication no
 ChallengeResponseAuthentication no
 PermitRootLogin no
 PubkeyAuthentication yes"
-if grep -qE '^\s*Include\s+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config; then
-  # "00-" vem antes dos arquivos da imagem (ex: 60-cloudimg-settings.conf): vale a 1ª ocorrência
-  echo "$CONF" | sudo tee /etc/ssh/sshd_config.d/00-endurecer.conf >/dev/null
-else
-  sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak-neovim
-  { echo "# endurecido pelo neovim (backup: sshd_config.bak-neovim)"; echo "$CONF"; cat /etc/ssh/sshd_config.bak-neovim; } | sudo tee /etc/ssh/sshd_config >/dev/null
-fi
+M=/etc/ssh/sshd_config
+D=/etc/ssh/sshd_config.d/00-endurecer.conf
 # "Missing privilege separation directory": /run/sshd só existe com o serviço
 # rodando (Ubuntu 22.10+ sobe o SSH sob demanda pelo ssh.socket)
 sudo install -d -m 0755 /run/sshd
+sudo sshd -t || { echo "ERRO: a configuração atual do SSH já tem erro (acima). Nada foi mudado."; exit 1; }
+# qualquer falha até o "sshd -t" final desfaz tudo: com um arquivo ruim gravado,
+# o SSH não subiria no próximo reinício do servidor
+desfazer() { :; }
+trap 'rc=$?; if [ "$rc" != 0 ]; then desfazer; echo "ERRO: o sshd recusou a configuração; a anterior foi restaurada e o SSH não foi recarregado."; fi; exit $rc' EXIT
+if grep -qE '^\s*Include\s+/etc/ssh/sshd_config.d/' "$M"; then
+  if [ -f "$D" ]; then
+    sudo cp -p "$D" "$D.anterior"
+    desfazer() { sudo mv -f "$D.anterior" "$D"; }
+  else
+    desfazer() { sudo rm -f "$D"; }
+  fi
+  # "00-" vem antes dos arquivos da imagem (ex: 60-cloudimg-settings.conf): vale a 1ª ocorrência
+  echo "$CONF" | sudo tee "$D" >/dev/null
+elif sudo grep -q "^# endurecido pelo neovim" "$M"; then
+  echo "já estava endurecido: $M não muda (a cópia do original continua intacta)"
+else
+  B="$M.bak-neovim"
+  if [ -e "$B" ]; then B="$B-$(date +%Y%m%d-%H%M%S)"; fi # nunca por cima de uma cópia
+  sudo cp -p "$M" "$B"
+  desfazer() { sudo cp -p "$B" "$M"; }
+  { echo "# endurecido pelo neovim (backup: $(basename "$B"))"; echo "$CONF"; sudo cat "$B"; } | sudo tee "$M" >/dev/null
+fi
 sudo sshd -t
+trap - EXIT
+sudo rm -f "$D.anterior"
 sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd
 echo "SSH: só chave, sem root e sem senha"
 ]]
 
-local function fail2ban_script(f, port)
+function M.fail2ban_script(f, port)
   local install = f.pm == "dnf"
       and 'sudo dnf install -y "oracle-epel-release-el$(rpm -E %rhel)" 2>/dev/null || sudo dnf install -y epel-release\nsudo dnf install -y fail2ban'
     or "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y fail2ban"
@@ -174,17 +239,18 @@ local function fail2ban_script(f, port)
     "# (nas portas em que o sshd escuta de verdade; " .. port .. " se não der para ler)",
     SSHD_PORTS,
     ('P=$(echo $SSHD_PORTS | tr " " ","); P=${P:-%d}'):format(port),
-    "sudo tee /etc/fail2ban/jail.local >/dev/null <<EOF",
-    "[DEFAULT]",
-    "bantime = 1h",
-    "findtime = 10m",
-    "maxretry = 5",
-    "backend = systemd",
-    "",
-    "[sshd]",
-    "enabled = true",
-    "port = $P",
-    "EOF",
+    "J=/etc/fail2ban/jail.local",
+    "REGRAS=$(printf '%s\\n' '[DEFAULT]' 'bantime = 1h' 'findtime = 10m' 'maxretry = 5' 'backend = systemd' '' '[sshd]' 'enabled = true')",
+    "# jail.local que não é o deste script (as mesmas linhas, fora a porta) é seu: não muda",
+    'if [ ! -s "$J" ] || [ "$(sudo grep -v "^port = " "$J")" = "$REGRAS" ]; then',
+    '  printf "%s\\nport = %s\\n" "$REGRAS" "$P" | sudo tee "$J" >/dev/null',
+    "elif sudo grep -qE '^[[:space:]]*\\[sshd\\]' \"$J\"; then",
+    '  echo "$J já existe e cuida do SSH: mantido como está"',
+    "else",
+    '  echo "$J já existe: mantido; a regra do SSH vai em jail.d/neovim.local"',
+    "  sudo mkdir -p /etc/fail2ban/jail.d",
+    '  printf "%s\\n" "[sshd]" "enabled = true" "port = $P" "backend = systemd" "maxretry = 5" "findtime = 10m" "bantime = 1h" | sudo tee /etc/fail2ban/jail.d/neovim.local >/dev/null',
+    "fi",
     "sudo systemctl enable --now fail2ban",
     "sudo systemctl restart fail2ban",
     "# logo após reiniciar o socket ainda não existe: espera ficar pronto (até 15 s)",
@@ -193,7 +259,8 @@ local function fail2ban_script(f, port)
   }, "\n")
 end
 
-local function docker_script(f)
+--- restart = pode reiniciar o Docker mesmo com containers rodando
+function M.docker_script(f, restart)
   local install
   if f.pm == "dnf" then
     install = table.concat({
@@ -210,12 +277,24 @@ local function docker_script(f)
   end
   return table.concat({
     "set -e",
+    "# já instalado: não reinstala (atualizar o Docker reinicia os containers)",
+    "if sudo docker compose version >/dev/null 2>&1; then",
+    '  echo "Docker já instalado"',
+    "  command -v rsync >/dev/null || "
+      .. (f.pm == "dnf" and "sudo dnf install -y rsync" or "sudo apt-get install -y rsync"),
+    "else",
     install,
+    "fi",
     "# logs dos containers limitados (disco pequeno no free tier)",
     "sudo mkdir -p /etc/docker",
-    [[echo '{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }' | sudo tee /etc/docker/daemon.json >/dev/null]],
     "sudo systemctl enable --now docker",
-    "sudo systemctl restart docker",
+    "if [ -s /etc/docker/daemon.json ]; then",
+    '  echo "/etc/docker/daemon.json já existe: mantido como está"',
+    "else",
+    [[  echo '{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }' | sudo tee /etc/docker/daemon.json >/dev/null]],
+    restart and "  sudo systemctl restart docker"
+      or '  if [ -z "$(sudo docker ps -q)" ]; then sudo systemctl restart docker; else echo "limite dos logs gravado: vale quando o Docker reiniciar"; fi',
+    "fi",
     '[ "$(id -u)" = 0 ] || sudo usermod -aG docker "$(id -un)"',
     "mkdir -p ~/stack ~/apps",
     "sudo docker compose version",
@@ -342,7 +421,7 @@ function M.prepare(server)
                 "3. Volte aqui.",
               })
             end
-            Exec.confirm_run(srv, "Endurecer SSH", harden_script, function(code)
+            Exec.confirm_run(srv, "Endurecer SSH", M.harden_script, function(code)
               Exec.finished("Endurecer SSH")(code)
               -- confirma que ainda dá para entrar (conexão nova)
               Ssh.run(srv, "true", function(ok)
@@ -372,20 +451,83 @@ function M.prepare(server)
                 note[#note + 1] =
                   "Oracle Cloud: libere também na Security List (menu do servidor → Oracle Cloud: abrir portas)."
               end
-              Exec.confirm_run(srv, "Firewall", firewall_script(f, ports), Exec.finished("Firewall", again), note)
+              local function run()
+                Exec.confirm_run(srv, "Firewall", M.firewall_script(f, ports), Exec.finished("Firewall", again), note)
+              end
+              -- já ligado (ou iptables da Oracle, que já bloqueia): nada fecha agora
+              local closing = fw_done and {} or M.closing_ports(f.listening, ports)
+              if #closing == 0 then
+                return run()
+              end
+              local items = vim.tbl_map(function(e)
+                return {
+                  texto = ("%d/%s%s"):format(e.port, e.proto, e.proc and (" · " .. e.proc) or ""),
+                  marcado = false,
+                  porta = ("%d/%s"):format(e.port, e.proto),
+                }
+              end, closing)
+              ui.marcar(
+                items,
+                "Portas em uso que o firewall vai fechar para fora",
+                { sim = "continua aberta", nao = "FECHA" },
+                function()
+                  local fechadas = {}
+                  for _, it in ipairs(items) do
+                    if it.marcado then
+                      ports[#ports + 1] = it.porta
+                    else
+                      fechadas[#fechadas + 1] = it.texto
+                    end
+                  end
+                  note[1] = "Portas: " .. table.concat(ports, ", ")
+                  if #fechadas > 0 then
+                    note[#note + 1] = "Em uso hoje e que FECHAM para fora: " .. table.concat(fechadas, ", ")
+                  end
+                  run()
+                end
+              )
             end)
           end,
         },
         {
           mark(f.f2b_active) .. "4. fail2ban (bloqueia tentativas de senha no SSH)",
           function()
-            Exec.confirm_run(srv, "fail2ban", fail2ban_script(f, M.ssh_port(srv)), Exec.finished("fail2ban", again))
+            Exec.confirm_run(srv, "fail2ban", M.fail2ban_script(f, M.ssh_port(srv)), Exec.finished("fail2ban", again))
           end,
         },
         {
           mark(f.compose) .. "5. Docker + Compose (tudo o mais roda em containers)",
           function()
-            Exec.confirm_run(srv, "Docker", docker_script(f), Exec.finished("Docker", again))
+            local function run(restart)
+              Exec.confirm_run(
+                srv,
+                "Docker",
+                M.docker_script(f, restart),
+                Exec.finished("Docker", again),
+                f.containers > 0
+                    and not f.compose
+                    and {
+                      "O Docker está sem o Compose: instalar pode atualizar o Docker e reiniciar os containers.",
+                    }
+                  or nil
+              )
+            end
+            if f.containers == 0 or (f.daemon_json and f.compose) then
+              return run(false)
+            end
+            select(
+              {
+                { false, "Não reiniciar agora (o limite dos logs vale no próximo reinício)" },
+                { true, "Reiniciar o Docker agora" },
+              },
+              ("Há %d container(s) rodando: reiniciar o Docker os para por alguns segundos"):format(f.containers),
+              function(x)
+                return x[2]
+              end,
+              function(x)
+                run(x[1])
+              end
+            )
           end,
         },
       }

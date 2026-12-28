@@ -123,7 +123,7 @@ Menu do servidor (`<leader>kr` → servidor, ou `Enter` nele no painel):
 | Portas escutando | o que está aberto lá |
 | Serviços (systemd) | status, logs ao vivo, reiniciar, parar |
 | Docker | logs, shell no container, reiniciar, parar, iniciar, uso de CPU/memória |
-| Firewall (ufw) | regras, liberar porta ou IP, remover regra, ativar (libera o SSH antes) |
+| Firewall (ufw) | regras, liberar porta ou IP, remover regra (a do SSH pede `SIM`), ativar (libera antes as portas que o SSH usa de verdade) |
 | Preparar servidor · Stack · Oracle: abrir portas | [Publicar](06-publicar.md#preparar-um-servidor) |
 | Novo túnel · Testar uma porta daqui · Copiar minha chave | |
 | Chaves SSH autorizadas | quem entra **nesse servidor** (avisa antes de remover a sua ou a última) |

@@ -176,12 +176,14 @@ Windows `%LOCALAPPDATA%\nvim-data`. `:echo stdpath("data")` mostra a exata.
 
 **Exportar / importar servidores:**
 - `:Servers exportar` (ou `m` no painel → Exportar):
-  - **Sem IPs:** modelo para compartilhar (os IPs viram `IP`);
+  - **Sem IPs:** modelo para compartilhar (IPs viram `IP`, domínios viram `DOMINIO1`…, e o e-mail sai);
   - **Completo:** com IPs, para **outra máquina sua**. Não publique esse arquivo.
 - `:Servers importar` soma ao que existe e **nunca sobrescreve** (mesmo nome = mantém o seu).
   No fim, avisa quais ficaram sem IP (`:Servers editar` para preencher).
 
 O `servers.json` tem uma entrada por linha e pode ser editado à mão com `:Servers editar`.
+Se ficar com um erro de digitação, um aviso diz a linha e nada é salvo por cima até corrigir;
+a versão anterior fica em `servers.json.bak`.
 
 ## Manter atualizado
 

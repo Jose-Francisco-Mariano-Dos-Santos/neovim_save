@@ -310,6 +310,62 @@ function M.check_domain(text)
   return true
 end
 
+--- quem já usa a porta `port` DENTRO do servidor (127.0.0.1): outra app ou um
+--- banco ligado → nome, ou nil. A própria app não conta.
+function M.port_owner(d, server_name, port)
+  local Stack = require("custom.servidores.publicar.containers_do_servidor")
+  for _, x in ipairs(Comum.deploys_of(server_name)) do
+    if x.name ~= d.name and Stack.local_port(x) == port then
+      return x.name
+    end
+  end
+  for _, b in ipairs(Bancos.ligados(Comum.stack_of(server_name))) do
+    if b.porta == port then
+      return b.nome
+    end
+  end
+end
+
+--- App nova: a porta no servidor está livre? Se não, pergunta outra → cb().
+--- (só depois da forma de publicar: em IP:porta quem ocupa o servidor é a pública)
+local function ensure_free_port(d, server, cb)
+  local Stack = require("custom.servidores.publicar.containers_do_servidor")
+  local owner = M.port_owner(d, server.name, Stack.local_port(d))
+  if not owner then
+    return cb()
+  end
+  local free = d.port
+  repeat
+    free = free + 1
+  until not M.port_owner(d, server.name, free)
+  notify(
+    ("A porta %d de %s já é de %s: as duas não sobem juntas. Escolha outra para %s; a app recebe o número na variável PORT."):format(
+      d.port,
+      server.name,
+      owner,
+      d.name
+    ),
+    vim.log.levels.WARN
+  )
+  ui.input_valid("Porta de " .. d.name .. " (livre no servidor): ", tostring(free), function(p)
+    local port = ui.valid_port(p)
+    if not port then
+      return false, "Porta inválida: “" .. p .. "” — use um número de 1 a 65535"
+    end
+    local who = M.port_owner(d, server.name, port)
+    if who then
+      return false, ("Porta ocupada: a %d já é de %s neste servidor"):format(port, who)
+    end
+    return true
+  end, function(p)
+    d.port = ui.valid_port(p)
+    if (d.publish or {}).public_port and d.mode == "systemd" then
+      d.publish.public_port = d.port
+    end
+    cb()
+  end)
+end
+
 --- Pergunta como publicar → cb(publish)
 local function choose_publish(d, server, cb)
   local st = Comum.stack_of(server.name)
@@ -366,7 +422,7 @@ local function choose_publish(d, server, cb)
           if token == "" then
             return
           end
-          st.cloudflared = true
+          Comum.stack_toggle(st, "cloudflared", true)
           Comum.save_stack(st)
           M._cf_token = token -- vai no próximo deploy/aplicar
           done()
@@ -394,11 +450,9 @@ local function choose_publish(d, server, cb)
           then
             return false, ("A porta %d já é do proxy (%s) deste servidor: escolha outra"):format(port, st.proxy)
           end
-          for _, x in ipairs(Comum.deploys_of(server.name)) do
-            local xp = x.publish or {}
-            if x.name ~= d.name and xp.mode == "ip" and (xp.public_port or x.port) == port then
-              return false, ("A porta %d já é usada por %s neste servidor: escolha outra"):format(port, x.name)
-            end
+          local owner = M.port_owner(d, server.name, port)
+          if owner then
+            return false, ("A porta %d já é usada por %s neste servidor: escolha outra"):format(port, owner)
           end
           return true
         end
@@ -414,69 +468,320 @@ end
 
 local EXCLUDES = { ".git", "node_modules", "target", "build", "dist", ".env", ".venv", "__pycache__", ".cache" }
 
+--- arquivos (e links) que o deploy enviaria → { "src/a.js", ... } em ordem
+function M.project_files(dir)
+  local skip, out = {}, {}
+  for _, x in ipairs(EXCLUDES) do
+    skip[x] = true
+  end
+  local function walk(rel)
+    for name, kind in vim.fs.dir(dir .. "/" .. rel) do
+      if not skip[name] then
+        local path = rel .. name
+        if not kind or kind == "unknown" then
+          kind = (vim.uv.fs_lstat(dir .. "/" .. path) or {}).type
+        end
+        if kind == "directory" then
+          walk(path .. "/")
+        else
+          out[#out + 1] = path
+        end
+      end
+    end
+  end
+  walk("")
+  table.sort(out)
+  return out
+end
+
+--- .env.production, .env.local… do projeto (o .env nunca vai; exemplos não têm senha)
+function M.env_files(dir)
+  return vim.tbl_filter(function(p)
+    local tail = vim.fs.basename(p):match("^%.env%.(.+)$")
+    return tail ~= nil
+      and not tail:find("example")
+      and not tail:find("sample")
+      and not tail:find("template")
+      and not tail:find("exemplo")
+      and tail ~= "dist"
+  end, M.project_files(dir))
+end
+
+--- Pergunta quais .env.* vão junto → cb(lista dos que NÃO vão). Todos começam
+--- marcados: Next.js e Vite leem o .env.production ao compilar.
+local function choose_env_files(d, cb)
+  local files = M.env_files(d.dir)
+  if #files == 0 then
+    return cb({})
+  end
+  notify(
+    ("Estes arquivos podem ter senhas e vão para o servidor%s: %s\nNext.js e Vite precisam do .env.production para compilar; o .env.local costuma ser só deste PC."):format(
+      d.mode == "systemd" and "" or " e para dentro da imagem Docker",
+      table.concat(files, ", ")
+    ),
+    vim.log.levels.WARN
+  )
+  local items = vim.tbl_map(function(f)
+    return { texto = f, marcado = true }
+  end, files)
+  ui.marcar(items, "Arquivos de ambiente: quais enviar?", { sim = "envia", nao = "NÃO envia" }, function()
+    local out = {}
+    for _, it in ipairs(items) do
+      if not it.marcado then
+        out[#out + 1] = it.texto
+      end
+    end
+    cb(out)
+  end)
+end
+
+--- Arquivos que só existem no servidor, agrupados para mostrar: pasta que o
+--- projeto não tem vira uma linha ("uploads/ (214 arquivos)")
+---@return {texto:string, marcado:boolean, files:string[]}[]
+function M.group_remote_only(remote, sent)
+  local have, dirs = {}, {}
+  for _, p in ipairs(sent) do
+    have[p] = true
+    for i in p:gmatch("()/") do
+      dirs[p:sub(1, i)] = true
+    end
+  end
+  local groups, by = {}, {}
+  for _, p in ipairs(remote) do
+    if not have[p] then
+      local key = p
+      for i in p:gmatch("()/") do
+        if not dirs[p:sub(1, i)] then
+          key = p:sub(1, i)
+          break
+        end
+      end
+      if not by[key] then
+        by[key] = { texto = key, marcado = false, files = {} }
+        groups[#groups + 1] = by[key]
+      end
+      table.insert(by[key].files, p)
+    end
+  end
+  for _, g in ipairs(groups) do
+    if g.texto:sub(-1) == "/" then
+      g.texto = ("%s (%d arquivo%s)"):format(g.texto, #g.files, #g.files == 1 and "" or "s")
+    end
+  end
+  return groups
+end
+
+--- Pergunta o que apagar do que só existe no servidor → cb(caminhos a apagar)
+--- ou cancel(). O padrão é manter: pode ser upload de cliente ou banco SQLite.
+local function choose_deletions(d, server, remote, sent, cb, cancel)
+  local groups = M.group_remote_only(remote, sent)
+  if #groups == 0 then
+    return cb({})
+  end
+  ui.marcar(
+    groups,
+    ("Só em %s:~/apps/%s (não estão neste PC; podem ser dados da app). O que apagar?"):format(server.name, d.name),
+    { sim = "APAGA", nao = "fica", cancelar = cancel },
+    function()
+      local out = {}
+      for _, g in ipairs(groups) do
+        if g.marcado then
+          vim.list_extend(out, g.files)
+        end
+      end
+      if #out == 0 then
+        return cb(out)
+      end
+      vim.ui.select({ "Não", "Sim" }, {
+        prompt = ("Apagar %d arquivo(s) de ~/apps/%s em %s? Não tem volta."):format(#out, d.name, server.name),
+      }, function(x)
+        if x == "Sim" then
+          cb(out)
+        else
+          cancel()
+        end
+      end)
+    end
+  )
+end
+
+--- roda um script bash no servidor pela entrada padrão (sem limite de tamanho)
+local function run_stdin(server, script, cb)
+  vim.system(
+    vim.list_extend(Ssh.ssh_base(server, { batch = true }), { "bash -s" }),
+    { text = true, stdin = script },
+    vim.schedule_wrap(function(res)
+      cb(res.code == 0, res.stderr)
+    end)
+  )
+end
+
+--- linhas que definem `apagar` e a chamam para cada caminho aprovado
+local function deletion_lines(files, body)
+  local out = { "apagar() {", body, '  rmdir -p -- "$(dirname -- "$1")" 2>/dev/null || true # só pastas vazias', "}" }
+  for _, f in ipairs(files) do
+    out[#out + 1] = "apagar " .. sh("./" .. f)
+  end
+  return out
+end
+
+--- Troca o código de ~/apps/<nome> pelo que chegou em ~/apps/.<nome>.novo, um
+--- arquivo por vez (mv na mesma partição). O .env e os dados da app nem são
+--- tocados. O que sai (trocado ou apagado) fica em ~/apps/.<nome>.antigo até a
+--- app nova responder; depois de um deploy que falhou, essa cópia continua sendo
+--- a da última versão boa.
+function M.swap_script(name, deletions)
+  local out = {
+    "set -e",
+    ("cd ~/apps; APP=~/apps/%s; NOVO=~/apps/.%s.novo; ANTIGO=~/apps/.%s.antigo"):format(name, name, name),
+    'mkdir -p "$APP" "$ANTIGO"',
+    'L=$(mktemp); trap \'rm -f "$L"\' EXIT; cd "$NOVO"; find . ! -type d -print0 > "$L"',
+    "# pasta do servidor onde o projeto tem um arquivo: para antes de mexer em qualquer coisa",
+    "while IFS= read -r -d '' f; do",
+    '  if [ -d "$APP/$f" ] && [ ! -L "$APP/$f" ]; then echo "no servidor, $f é uma pasta; no projeto, é um arquivo. Tire um dos dois." >&2; exit 1; fi',
+    'done < "$L"',
+    "guardar() { # só a primeira cópia vale: é a da versão que funcionava",
+    '  [ -e "$APP/$1" ] || [ -L "$APP/$1" ] || return 0',
+    '  [ ! -e "$ANTIGO/$1" ] && [ ! -L "$ANTIGO/$1" ] || return 0',
+    '  mkdir -p -- "$ANTIGO/$(dirname -- "$1")"; cp -pP -- "$APP/$1" "$ANTIGO/$1"',
+    "}",
+    "while IFS= read -r -d '' d; do mkdir -p -- \"$APP/$d\"; done < <(find . -type d -print0)",
+    "while IFS= read -r -d '' f; do",
+    '  guardar "$f"; mv -f -- "$f" "$APP/$f"',
+    'done < "$L"',
+    'cd "$APP"; rm -rf -- "$NOVO"',
+  }
+  vim.list_extend(out, deletion_lines(deletions, '  guardar "$1"; rm -f -- "$1"'))
+  return table.concat(out, "\n")
+end
+
 --- Envia o projeto para ~/apps/<nome> no servidor → cb(ok, erro).
---- Com rsync (Linux/macOS): só o que mudou. Sem rsync (Windows): tar | ssh,
---- apagando antes o que não existe mais (menos o .env de produção).
-function M.upload(d, server, cb)
+--- Com rsync (Linux/macOS): só o que mudou. Sem rsync (Windows): tar | ssh para
+--- uma pasta temporária, e só então a troca.
+--- Nada some sem perguntar: o que só existe lá é listado antes (uploads, SQLite).
+---@param opts? {sem?:string[]} sem = caminhos do projeto que não vão
+function M.upload(d, server, cb, opts)
   local dest = "apps/" .. d.name
+  local without = (opts or {}).sem or {}
   local function fail(msg)
     cb(false, msg)
   end
-  Ssh.run(server, "mkdir -p " .. dest, function(ok, _, err)
-    if not ok then
-      return fail(err)
+
+  local function send_rsync(deletions)
+    -- BatchMode: sem pedir senha/confirmação escondido em segundo plano
+    -- (sem chave, falha na hora com a mensagem do ssh)
+    local base = Ssh.ssh_base(server, { batch = true })
+    local target = table.remove(base)
+    table.remove(base, 1)
+    local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
+    -- sem --delete: ele apagaria também o que a app gravou depois da pergunta
+    local args = { "rsync", "-az" }
+    for _, x in ipairs(EXCLUDES) do
+      vim.list_extend(args, { "--exclude", x })
     end
-    if O.has("rsync") and not O.is_win then
-      -- BatchMode: sem pedir senha/confirmação escondido em segundo plano
-      -- (sem chave, falha na hora com a mensagem do ssh)
-      local base = Ssh.ssh_base(server, { batch = true })
-      local target = table.remove(base)
-      table.remove(base, 1)
-      local e = "ssh" .. (#base > 0 and (" " .. table.concat(vim.tbl_map(sh, base), " ")) or "")
-      local args = { "rsync", "-az", "--delete" }
-      for _, x in ipairs(EXCLUDES) do
-        vim.list_extend(args, { "--exclude", x })
+    for _, x in ipairs(without) do
+      vim.list_extend(args, { "--exclude", "/" .. x:gsub("[%*%?%[\\]", "\\%0") })
+    end
+    vim.list_extend(args, { "-e", e, d.dir .. "/", ("%s:%s/"):format(target, dest) })
+    vim.system(
+      args,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        if res.code ~= 0 or #deletions == 0 then
+          return cb(res.code == 0, res.stderr)
+        end
+        local lines = deletion_lines(deletions, '  rm -f -- "$1"')
+        table.insert(lines, 1, "set -e; cd ~/" .. dest)
+        run_stdin(server, table.concat(lines, "\n"), cb)
+      end)
+    )
+  end
+
+  -- tar | ssh: o tar.exe já vem no Windows 10+; aqui o "cano" é feito em Lua
+  local function send_tar(deletions)
+    local new = ("apps/.%s.novo"):format(d.name)
+    -- começa limpando o que um envio interrompido deixou
+    local remote = ("rm -rf %s && mkdir -p %s && { tar -xzf - -C %s || { rm -rf %s; exit 1; }; }"):format(
+      new,
+      new,
+      new,
+      new
+    )
+    local res = {}
+    -- só troca com os DOIS lados certos: um tar que falhou ainda fecha um
+    -- arquivo válido, e o servidor não teria como saber que falta código
+    local finish = vim.schedule_wrap(function()
+      if not (res.tar and res.ssh) then
+        return
+      elseif res.tar.code ~= 0 then
+        return fail("tar neste PC: " .. vim.trim(res.tar.stderr or ""))
+      elseif res.ssh.code ~= 0 then
+        return fail(res.ssh.stderr)
       end
-      vim.list_extend(args, { "-e", e, d.dir .. "/", ("%s:%s/"):format(target, dest) })
-      return vim.system(
-        args,
-        { text = true },
-        vim.schedule_wrap(function(res)
-          cb(res.code == 0, res.stderr)
-        end)
-      )
-    end
-    -- tar | ssh: o tar.exe já vem no Windows 10+; aqui o "cano" é feito em Lua
-    local remote = ("cd %s && find . -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} + && tar -xzf -"):format(dest)
+      run_stdin(server, M.swap_script(d.name, deletions), cb)
+    end)
     local ssh = vim.system(
       vim.list_extend(Ssh.ssh_base(server, { batch = true }), { remote }),
-      { stdin = true },
-      vim.schedule_wrap(function(res)
-        cb(res.code == 0, res.stderr)
-      end)
+      { stdin = true, text = true },
+      function(r)
+        res.ssh = r
+        finish()
+      end
     )
     local args = { "tar", "-czf", "-" }
     for _, x in ipairs(EXCLUDES) do
       args[#args + 1] = "--exclude=" .. x
     end
+    for _, x in ipairs(without) do
+      args[#args + 1] = "--exclude=./" .. x:gsub("[%*%?%[\\]", "\\%0")
+    end
     vim.list_extend(args, { "-C", d.dir, "." })
     local ok_tar = pcall(vim.system, args, {
       stdout = function(_, data)
-        if data then
-          ssh:write(data)
-        else
-          ssh:write(nil) -- fim do arquivo
-        end
+        pcall(ssh.write, ssh, data) -- nil = fim do arquivo; o ssh pode já ter caído
       end,
-    }, function(res)
-      if res.code ~= 0 then
+    }, function(r)
+      res.tar = r
+      if r.code ~= 0 then
         pcall(ssh.kill, ssh, 15)
       end
+      finish()
     end)
     if not ok_tar then
       pcall(ssh.kill, ssh, 15)
       fail("tar não encontrado neste PC")
     end
+  end
+
+  -- o que já existe lá, menos as pastas que o deploy nunca toca
+  local prune = table.concat(
+    vim.tbl_map(function(x)
+      return "-name " .. x
+    end, EXCLUDES),
+    " -o "
+  )
+  local list = ("mkdir -p %s && cd %s && find . \\( %s \\) -prune -o ! -type d -print0"):format(dest, dest, prune)
+  Ssh.run(server, list, function(ok, out, err)
+    if not ok and out == "" then
+      return fail(err)
+    end
+    local remote = {}
+    for p in out:gmatch("[^%z]+") do
+      remote[#remote + 1] = (p:gsub("^%./", ""))
+    end
+    table.sort(remote)
+    local sent = vim.tbl_filter(function(p)
+      return not vim.tbl_contains(without, p)
+    end, M.project_files(d.dir))
+    choose_deletions(d, server, remote, sent, function(deletions)
+      if O.has("rsync") and not O.is_win then
+        send_rsync(deletions)
+      else
+        send_tar(deletions)
+      end
+    end, function()
+      fail("cancelado: nada foi enviado nem apagado")
+    end)
   end)
 end
 
@@ -588,6 +893,7 @@ end
 
 --- Faz o deploy: envia o código (rsync) e reconstrói/reinicia
 function M.deploy(d)
+  local Stack = require("custom.servidores.publicar.containers_do_servidor")
   local server = Dados.server_by_name(d.server)
   if not server then
     return notify("Servidor " .. d.server .. " não está mais na lista", vim.log.levels.ERROR)
@@ -598,8 +904,7 @@ function M.deploy(d)
       vim.log.levels.ERROR
     )
   end
-  local function go()
-    local st = Comum.stack_of(server.name)
+  local function preview(without, st, extra)
     local apps = Comum.deploys_of(server.name)
     local remote
     if d.mode == "systemd" then
@@ -609,16 +914,21 @@ function M.deploy(d)
         .. require("custom.servidores.publicar.containers_do_servidor").stack_script(
           st,
           apps,
-          { cf_token = M._cf_token, check = d }
+          { cf_token = M._cf_token, check = d, extra = extra }
         )
     else
       remote = require("custom.servidores.publicar.containers_do_servidor").stack_script(
         st,
         apps,
-        { build = d.name, cf_token = M._cf_token, check = d }
+        { build = d.name, cf_token = M._cf_token, check = d, extra = extra }
       )
     end
     M._cf_token = nil
+    -- com "set -e" só chega aqui se a app respondeu
+    remote = remote
+      .. ("\n\n# no ar: a cópia da versão anterior (envio por tar) já pode sair\nrm -rf ~/apps/.%s.antigo"):format(
+        d.name
+      )
     Exec.preview({
       title = "Deploy " .. d.name .. where(server),
       script = remote,
@@ -633,13 +943,18 @@ function M.deploy(d)
           d.name
         ),
         "   (sem .git, node_modules, target, build, dist, .env — o .env de produção fica no servidor)",
+        "   "
+          .. (#without > 0 and "não vai: " .. table.concat(without, ", ") .. " · " or "")
+          .. "antes, pergunta o que fazer com arquivos que só existem lá",
         "2) no servidor, o script abaixo (editável): "
           .. (d.mode == "systemd" and "serviço systemd + proxy" or "docker compose up -d --build " .. d.name),
       },
       run = function(text)
         notify(("Enviando %s para %s..."):format(d.name, server.name))
         M.upload(d, server, function(ok, err)
-          if not ok then
+          if not ok and vim.startswith(tostring(err), "cancelado") then
+            return notify("Deploy " .. err)
+          elseif not ok then
             local hint = Ssh.ssh_error_hint(server, err)
             return notify(
               "Falha ao enviar o código:\n"
@@ -654,13 +969,23 @@ function M.deploy(d)
             "deploy " .. d.name,
             Exec.finished("Deploy " .. d.name, function(done)
               if done then
-                M.check_public(d, server)
+                return M.check_public(d, server)
+              end
+              if O.is_win or not O.has("rsync") then
+                notify(("O código da versão anterior continua no servidor, em ~/apps/.%s.antigo"):format(d.name))
               end
             end)
           )
-        end)
+        end, { sem = without })
       end,
     })
+  end
+  local function go()
+    choose_env_files(d, function(without)
+      Stack.compare(server, Comum.stack_of(server.name), Comum.deploys_of(server.name), {}, function(st, extra)
+        preview(without, st, extra)
+      end)
+    end)
   end
   -- testa o SSH antes: fora do ar, explica o motivo em vez de um erro seco do rsync
   Ssh.ensure_reachable(server, function(s)
@@ -757,7 +1082,7 @@ function M.set_dbs(d, ids)
   local novos = {}
   for _, id in ipairs(ids) do
     if not st[id] then
-      st[id] = true
+      Comum.stack_toggle(st, id, true)
       novos[#novos + 1] = Bancos.por_id[id].nome
     end
   end
@@ -773,6 +1098,41 @@ function M.set_dbs(d, ids)
   end
 end
 
+--- nomes que já são de um serviço do stack (o compose.yaml sairia com dois
+--- iguais, e nenhum deploy do servidor funcionaria) ou do próprio servidor (em
+--- modo systemd, "ssh" trocaria o serviço que deixa você entrar)
+local RESERVED = {
+  caddy = true,
+  nginx = true,
+  certbot = true,
+  cloudflared = true,
+  ssh = true,
+  sshd = true,
+  docker = true,
+  containerd = true,
+}
+for _, b in ipairs(Bancos.lista) do
+  RESERVED[b.id] = true
+end
+
+--- nome para uma app NOVA → ok, motivo (as já cadastradas não passam por aqui)
+function M.check_new_name(name)
+  if not name:match("^[a-z0-9][a-z0-9-]*$") then
+    return false,
+      ("Nome inválido: “%s” — use só letras minúsculas, números e hífen (ex: %s)"):format(
+        name,
+        M.app_name(name)
+      )
+  elseif RESERVED[name] then
+    return false,
+      ("Nome reservado: “%s” — já é o nome de um serviço do servidor; use outro (ex: %s-app)"):format(
+        name,
+        name
+      )
+  end
+  return true
+end
+
 --- Cria a configuração de deploy do projeto (assistente)
 local function new_deploy(dir)
   if vim.fs.normalize(dir) == vim.fs.normalize(vim.fn.expand("~")) then
@@ -782,21 +1142,11 @@ local function new_deploy(dir)
     )
   end
   local kind, port = M.project_kind(dir)
-  local function check_name(name)
-    if not name:match("^[a-z0-9][a-z0-9-]*$") then
-      return false,
-        ("Nome inválido: “%s” — use só letras minúsculas, números e hífen (ex: %s)"):format(
-          name,
-          M.app_name(name)
-        )
-    end
-    return true
-  end
   local function ask_name(default, server)
     ui.input_valid(
       ("Nome da app (pasta %s): "):format(vim.fn.fnamemodify(dir, ":~")),
       default,
-      check_name,
+      M.check_new_name,
       function(name)
         local function with_server(s)
           -- outro projeto com o mesmo nome no mesmo servidor: o deploy de um
@@ -843,15 +1193,17 @@ function M._new_deploy_rest(dir, kind, port, name, server)
         local function finish()
           choose_publish(d, server, function(publish)
             d.publish = publish
-            Comum.save_deploy(d)
-            notify(
-              ("Deploy de %s salvo → %s"):format(
-                name,
-                require("custom.servidores.publicar.containers_do_servidor").url(d, server)
+            ensure_free_port(d, server, function()
+              Comum.save_deploy(d)
+              notify(
+                ("Deploy de %s salvo → %s"):format(
+                  name,
+                  require("custom.servidores.publicar.containers_do_servidor").url(d, server)
+                )
               )
-            )
-            ask_yes("Fazer o primeiro deploy agora?", function()
-              M.deploy(d)
+              ask_yes("Fazer o primeiro deploy agora?", function()
+                M.deploy(d)
+              end)
             end)
           end)
         end
@@ -933,7 +1285,7 @@ function M.remove_script(d, wipe)
     })
   end
   if wipe then
-    out[#out + 1] = 'rm -rf "$HOME/apps/$N" && echo "apagado ~/apps/$N"'
+    out[#out + 1] = 'rm -rf "$HOME/apps/$N" "$HOME/apps/.$N.novo" "$HOME/apps/.$N.antigo" && echo "apagado ~/apps/$N"'
   end
   out[#out + 1] = 'echo "app $N desligada"'
   return table.concat(out, "\n")
@@ -969,7 +1321,7 @@ function M.remove(d, done)
         forget()
         if proxied then
           ask_yes("Atualizar o proxy do servidor (tirar o endereço de " .. d.name .. ")?", function()
-            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server)
+            require("custom.servidores.publicar.containers_do_servidor").apply_stack(server, { removed = d })
           end)
         end
       end),
@@ -978,7 +1330,7 @@ function M.remove(d, done)
   end
   local items = {
     {
-      "Só remover da lista (a app continua rodando no servidor)",
+      "Só remover da lista (continua rodando; o próximo Aplicar ou deploy pergunta se ela fica)",
       function()
         ask_yes("Remover " .. d.name .. " da lista?", forget, true)
       end,
@@ -1098,6 +1450,20 @@ function M.deploy_menu(d)
       "Mudar forma de publicar",
       function()
         choose_publish(d, server, function(publish)
+          -- de IP:porta para as outras formas, a porta no servidor passa a ser a da app
+          local Stack = require("custom.servidores.publicar.containers_do_servidor")
+          local port = Stack.local_port(vim.tbl_extend("force", d, { publish = publish }))
+          local owner = port ~= Stack.local_port(d) and M.port_owner(d, server.name, port)
+          if owner then
+            return notify(
+              ("Nada mudou: nessa forma %s usaria a porta %d do servidor, que já é de %s. Use IP:porta, ou cadastre a app de novo com outra porta."):format(
+                d.name,
+                port,
+                owner
+              ),
+              vim.log.levels.ERROR
+            )
+          end
           d.publish = publish
           Comum.save_deploy(d)
           ask_yes("Aplicar agora (atualiza o proxy no servidor)?", function()

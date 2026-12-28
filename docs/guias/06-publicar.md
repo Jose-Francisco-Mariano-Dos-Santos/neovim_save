@@ -101,11 +101,11 @@ Oracle) e marca com **✓** os passos já feitos. Rode na ordem:
 
 | Passo | O que faz | Por quê |
 |---|---|---|
-| 1. Usuário com sudo + chave | cria o seu usuário, copia suas chaves, **testa o login** e pergunta se passa a usá-lo | não trabalhar como root; **diga sim** |
-| 2. Endurecer SSH | desliga login por senha e de root; só deixa rodar se você já entra com outro usuário | robôs param de tentar; você nunca fica trancado para fora |
-| 3. Firewall | escolha "SSH + 80/443" se vai ter sites (ufw no Ubuntu/Debian, firewalld no Oracle Linux) | só o necessário aberto |
-| 4. fail2ban | bloqueia por 1 h quem erra o login 5 vezes | |
-| 5. Docker + Compose | instala e limita os logs dos containers (10 MB × 3) | onde tudo vai rodar |
+| 1. Usuário com sudo + chave | cria o seu usuário, soma as suas chaves às que ele já tiver, **testa o login** e pergunta se passa a usá-lo | não trabalhar como root; **diga sim** |
+| 2. Endurecer SSH | desliga login por senha e de root; só deixa rodar se você já entra com outro usuário; se o `sshd` recusar a configuração, volta a anterior | robôs param de tentar; você nunca fica trancado para fora |
+| 3. Firewall | escolha "SSH + 80/443" se vai ter sites (ufw no Ubuntu/Debian, firewalld no Oracle Linux). Lista as portas em uso que vão fechar; marque as que continuam abertas | só o necessário aberto |
+| 4. fail2ban | bloqueia por 1 h quem erra o login 5 vezes; um `jail.local` seu não é alterado | |
+| 5. Docker + Compose | instala e limita os logs dos containers (10 MB × 3); um `daemon.json` seu não é alterado, e reiniciar com containers rodando é perguntado | onde tudo vai rodar |
 | 6. SSH também na 443 | entrar de redes que só liberam sites (escola, empresa) | a porta antiga continua valendo |
 
 Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
@@ -117,19 +117,29 @@ Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
 
 | Pergunta | Detalhe |
 |---|---|
-| Nome da app | vira o nome do container/serviço |
+| Nome da app | vira o nome do container/serviço (nomes de serviços, como `redis` e `caddy`, são recusados) |
 | Servidor | um dos cadastrados |
 | Como rodar | **Container** (recomendado; se não houver `Dockerfile`, oferece criar para Node, Maven, Gradle ou Go) ou **serviço systemd** (o runtime precisa estar no servidor) |
-| Porta | detectada: Node 3000, Java/Go 8080 |
+| Porta | detectada: Node 3000, Java/Go 8080. Se já for de outra app do servidor, pede outra |
 | Bancos que a app usa | já sugeridos pelo `compose.yaml` do projeto; banco que não estava no servidor é ligado sozinho |
 | Como publicar | uma das [5 formas](#as-5-formas-de-publicar) |
 
 **O que o deploy faz:**
 1. Envia o código para `~/apps/<nome>`, **sem** `.git`, `node_modules`, `target`,
    `build`, `dist` e `.env` (Linux/macOS com `rsync`, que manda só o que mudou;
-   Windows com `tar` + `ssh`).
-2. No servidor, atualiza a stack, reconstrói e reinicia a app e libera as portas.
-3. Avisa: **"No ar: https://…"**.
+   Windows com `tar` + `ssh`, numa pasta temporária que só troca no fim).
+   - **Só existe no servidor** (uploads, banco SQLite, código que você apagou aqui)?
+     Aparece uma lista: tudo **fica**, e você marca o que apagar.
+   - **`.env.production`, `.env.local`…** podem ter senhas: ele avisa e você escolhe
+     quais vão. Next.js e Vite precisam do `.env.production` para compilar.
+2. Compara com o que já roda lá: app, banco, proxy ou site que não está na lista
+   deste PC (publicado de outro computador, ou removido só da lista) aparece para
+   você dizer o que **fica** e o que **sai**.
+3. No servidor, atualiza a stack, reconstrói e reinicia a app e libera as portas.
+4. Avisa: **"No ar: https://…"**.
+
+Os arquivos anteriores da stack ficam em `~/stack/copias` (as 10 últimas). No envio
+por `tar`, se a app nova não responder, o código anterior continua em `~/apps/.<nome>.antigo`.
 
 **Variáveis que a app recebe sozinha:** `PORT` e as dos bancos marcados. O banco de
 cada app tem o nome dela (`minha-loja` → `minha_loja`):

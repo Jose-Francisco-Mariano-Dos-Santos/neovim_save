@@ -40,8 +40,15 @@ function M.proxied_sites(apps)
   return sites
 end
 
+--- sites desta lista + os que já estavam no servidor e ficam (extra, do M.compare)
+local function all_sites(apps, extra)
+  return vim.list_extend(M.proxied_sites(apps), vim.deepcopy((extra or {}).sites or {}))
+end
+
 --- Gera os arquivos do stack de um servidor → { [caminho relativo a ~/stack] = conteúdo }
-function M.stack_files(st, apps)
+---@param extra? {sites:table[], services:{name:string, text:string}[], volumes:string[]} o que já
+--- está no servidor, este PC não conhece e a pessoa quis manter
+function M.stack_files(st, apps, extra)
   local files, services, volumes = {}, {}, {}
   local function svc(text)
     services[#services + 1] = text
@@ -54,7 +61,7 @@ function M.stack_files(st, apps)
     end
   end
 
-  local sites = M.proxied_sites(apps)
+  local sites = all_sites(apps, extra)
   if st.proxy == "caddy" then
     svc([[
   caddy:
@@ -187,6 +194,15 @@ function M.stack_files(st, apps)
     end
   end
 
+  for _, x in ipairs((extra or {}).services or {}) do
+    svc(x.text)
+  end
+  for _, v in ipairs((extra or {}).volumes or {}) do
+    if not vim.tbl_contains(volumes, v) then
+      volumes[#volumes + 1] = v
+    end
+  end
+
   local compose = { "# Gerado pelo Neovim (lua/custom/servidores/publicar). Senhas em .env (só no servidor)." }
   if #services == 0 then
     compose[#compose + 1] = "services: {}"
@@ -203,10 +219,11 @@ function M.stack_files(st, apps)
 end
 
 --- Script que grava os arquivos em ~/stack e sobe tudo.
---- opts.build = app a (re)construir; opts.cf_token = token novo do Cloudflare
+--- opts.build = app a (re)construir; opts.cf_token = token novo do Cloudflare;
+--- opts.extra = o que manter do servidor (M.compare)
 function M.stack_script(st, apps, opts)
   opts = opts or {}
-  local files = M.stack_files(st, apps)
+  local files = M.stack_files(st, apps, opts.extra)
   local names = vim.tbl_keys(files)
   table.sort(names)
   local out = {
@@ -226,6 +243,16 @@ function M.stack_script(st, apps, opts)
       "echo " .. sh("CF_TUNNEL_TOKEN=" .. opts.cf_token) .. " >> .env",
     })
   end
+  vim.list_extend(out, {
+    "",
+    "# cópia do que está valendo, antes de trocar (ficam as 10 últimas em ~/stack/copias)",
+    "if [ -f compose.yaml ]; then",
+    '  C="copias/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$C"; cp -p compose.yaml "$C/"',
+    '  if [ -f Caddyfile ]; then cp -p Caddyfile "$C/"; fi',
+    '  if [ -d nginx-src ]; then cp -Rp nginx-src "$C/"; fi',
+    '  ls -1 copias | sort -r | tail -n +11 | while read -r x; do rm -rf "copias/$x"; done',
+    "fi",
+  })
   out[#out + 1] = ""
   if st.proxy == "nginx" then
     out[#out + 1] = "rm -rf nginx-src && mkdir -p nginx-src nginx certbot/www certbot/conf"
@@ -244,7 +271,7 @@ function M.stack_script(st, apps, opts)
   end
 
   -- portas do proxy no firewall do servidor
-  local sites = M.proxied_sites(apps)
+  local sites = all_sites(apps, opts.extra)
   local public = {}
   if st.proxy and #sites > 0 then
     vim.list_extend(public, { 80, 443 })
@@ -394,19 +421,226 @@ function M.check_lines(d, st)
   return out
 end
 
---- aplica o stack do servidor (prévia → terminal)
+---------------------------------------------------------------
+-- O que já está no servidor × a lista deste PC. O "up --remove-orphans" remove
+-- todo container fora do compose.yaml: sem comparar, uma app só tirada da
+-- lista (ou publicada por outro PC) sairia do ar sem aviso.
+---------------------------------------------------------------
+--- serviços e volumes de um compose.yaml → { {name, text, deps} }, linhas dos volumes
+function M.parse_compose(text)
+  local services, volumes = {}, {}
+  local section, indent, current
+  for _, line in ipairs(vim.split(text or "", "\r?\n")) do
+    local top = line:match("^([%w_-]+):")
+    if top then
+      section, indent, current = top, nil, nil
+    elseif section == "services" and line:find("%S") and not line:match("^%s*#") then
+      local spaces = #line:match("^ *")
+      indent = indent or spaces
+      local name = spaces == indent and line:match("^%s*[\"']?([%w_.-]+)[\"']?:")
+      if name then
+        current = { name = name, lines = {} }
+        services[#services + 1] = current
+      end
+      if current then
+        -- sempre 2 espaços, como o arquivo gerado (um compose à mão pode usar 4)
+        current.lines[#current.lines + 1] = "  " .. line:sub(indent + 1)
+      end
+    elseif section == "volumes" and line:find("%S") and not line:match("^%s*#") then
+      indent = indent or #line:match("^ *")
+      volumes[#volumes + 1] = "  " .. line:sub(indent + 1)
+    end
+  end
+  for _, s in ipairs(services) do
+    s.text = table.concat(s.lines, "\n")
+    s.lines = nil
+    s.deps = {}
+    for dep in (s.text:match("depends_on: %[([^%]]*)%]") or ""):gmatch("[%w_.-]+") do
+      s.deps[#s.deps + 1] = dep
+    end
+  end
+  return services, volumes
+end
+
+--- sites nas configs do proxy (Caddyfile, ou os .http.conf do Nginx) → { {domain, port} }
+function M.parse_sites(text)
+  local out, domain = {}, nil
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    domain = line:match("^([%w.-]+%.[%w.-]+) {") or line:match("^%s*server_name ([%w.-]+);") or domain
+    local port = line:match("reverse_proxy 127%.0%.0%.1:(%d+)") or line:match("proxy_pass http://127%.0%.0%.1:(%d+)")
+    if domain and port then
+      out[#out + 1] = { domain = domain, port = tonumber(port) }
+      domain = nil
+    end
+  end
+  return out
+end
+
+-- separadores que não aparecem nos arquivos; "containers=ok" = deu para perguntar ao Docker
+local SNAPSHOT = [[cd ~/stack 2>/dev/null || exit 0
+cat compose.yaml 2>/dev/null; echo; echo '@@nvim-sites'
+if grep -qs '^  nginx:' compose.yaml; then cat nginx-src/*.http.conf 2>/dev/null; else cat Caddyfile 2>/dev/null; fi
+echo; echo '@@nvim-containers'
+D=docker; docker info >/dev/null 2>&1 || D="sudo -n docker"
+$D ps -a --filter label=com.docker.compose.project=stack --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null && echo containers=ok
+true]]
+M.snapshot_script = SNAPSHOT
+
+--- O que o próximo Aplicar tiraria do servidor → itens para o ui.marcar
+--- ("marcado" = fica). `removed` = app que acabou de ser desligada.
+function M.leftovers(snapshot, st, apps, removed)
+  local compose, rest = snapshot:match("^(.-)\n@@nvim%-sites\n(.*)$")
+  if not compose then
+    return {}, {}
+  end
+  local sites_text, running_text = rest:match("^(.-)\n@@nvim%-containers\n(.*)$")
+  local services, volumes = M.parse_compose(compose)
+  local running = running_text:find("containers=ok", 1, true) and {} or nil
+  if running then
+    for line in running_text:gmatch("[^\r\n]+") do
+      running[line] = true
+    end
+  end
+  local novo = {}
+  for _, s in ipairs((M.parse_compose(M.stack_files(st, apps)["compose.yaml"]))) do
+    novo[s.name] = true
+  end
+  local proxies = { caddy = true, nginx = true, certbot = true }
+  local tirar = st.tirar or {} -- desmarcado aqui de propósito: já começa em "SAI"
+  local items = {}
+  for _, s in ipairs(services) do
+    local gone = novo[s.name] or (running and not running[s.name]) or (removed and removed.name == s.name)
+    if not gone then
+      local b = Bancos.por_id[s.name]
+      if b then
+        items[#items + 1] = {
+          texto = ("banco %s (se sair, os dados ficam no volume)"):format(b.nome),
+          marcado = not tirar[s.name],
+          banco = s.name,
+        }
+      elseif s.name == "cloudflared" then
+        items[#items + 1] = { texto = "Cloudflare Tunnel", marcado = not tirar.cloudflared, cloudflared = true }
+      elseif proxies[s.name] then
+        -- caddy ↔ nginx é troca, não perda; o certbot acompanha o nginx
+        if not st.proxy and s.name ~= "certbot" then
+          items[#items + 1] = {
+            texto = ("proxy %s (sem ele, os sites com domínio saem do ar)"):format(s.name),
+            marcado = st.proxy == nil,
+            proxy = s.name,
+          }
+        end
+      else
+        items[#items + 1] = { texto = "app " .. s.name, marcado = true, service = s }
+      end
+    end
+  end
+  -- site de porta conhecida = app desta lista que mudou de endereço
+  local ports, domains = {}, {}
+  for _, d in ipairs(vim.list_extend({ removed }, apps)) do
+    ports[d.port] = true
+  end
+  for _, s in ipairs(M.proxied_sites(apps)) do
+    domains[s.domain] = true
+  end
+  for _, s in ipairs(M.parse_sites(sites_text)) do
+    if not ports[s.port] and not domains[s.domain] then
+      items[#items + 1] = { texto = ("site %s (porta %d)"):format(s.domain, s.port), marcado = true, site = s }
+    end
+  end
+  return items, volumes
+end
+
+--- transforma os itens marcados em mudanças na stack (o que este PC sabe gerar)
+--- e em `extra` (o que é copiado do servidor como está) → st, extra
+function M.keep(items, volumes, st)
+  st = vim.deepcopy(st)
+  local extra = { services = {}, sites = {}, volumes = {} }
+  local changed = false
+  for _, it in ipairs(items) do
+    if it.marcado then
+      if it.banco then
+        Comum.stack_toggle(st, it.banco, true)
+        changed = true
+      elseif it.cloudflared then
+        Comum.stack_toggle(st, "cloudflared", true)
+        changed = true
+      elseif it.proxy then
+        st.proxy, changed = it.proxy, true
+      elseif it.site then
+        extra.sites[#extra.sites + 1] = it.site
+      elseif it.service then
+        extra.services[#extra.services + 1] = it.service
+      end
+    end
+  end
+  for _, s in ipairs(extra.services) do
+    for _, dep in ipairs(s.deps) do
+      if Bancos.por_id[dep] and not st[dep] then
+        Comum.stack_toggle(st, dep, true)
+        changed = true
+        notify(("%s fica: a app %s depende dele"):format(Bancos.por_id[dep].nome, s.name), vim.log.levels.WARN)
+      end
+    end
+  end
+  if #extra.services > 0 then
+    extra.volumes = volumes
+  end
+  return st, extra, changed
+end
+
+--- Compara com o servidor antes de aplicar e pergunta o que fazer com o que
+--- sairia de lá → cb(stack, extra). Esc cancela.
+---@param opts {removed?:table}
+function M.compare(server, st, apps, opts, cb)
+  require("custom.servidores.ssh").run(server, SNAPSHOT, function(ok, out, err)
+    if not ok then
+      return ui.ask_yes(
+        ("Não consegui ver o que já roda em %s (%s). Aplicar sem comparar? Apps que não estão nesta lista sairiam do ar."):format(
+          server.name,
+          vim.trim(err)
+        ),
+        function()
+          cb(st, {})
+        end,
+        true
+      )
+    end
+    local items, volumes = M.leftovers(out, st, apps, opts.removed)
+    if #items == 0 then
+      return cb(st, {})
+    end
+    ui.marcar(
+      items,
+      ("Já está em %s, mas não na lista deste PC. O que fica?"):format(server.name),
+      { sim = "fica", nao = "SAI" },
+      function()
+        local kept, extra, changed = M.keep(items, volumes, st)
+        if changed then
+          Comum.save_stack(kept)
+        end
+        cb(kept, extra)
+      end
+    )
+  end)
+end
+
+--- aplica o stack do servidor (compara → prévia → terminal).
+--- opts.removed = app recém-desligada (não perguntar por ela)
 function M.apply_stack(server, opts, after)
-  local st = Comum.stack_of(server.name)
-  Exec.confirm_run(
-    server,
-    "Aplicar stack",
-    M.stack_script(st, Comum.deploys_of(server.name), opts),
-    Exec.finished("Stack", after),
-    {
-      "Grava ~/stack (compose.yaml e configs do proxy) e sobe os containers.",
-      "Senhas ficam em ~/stack/.env no servidor.",
-    }
-  )
+  opts = opts or {}
+  local apps = Comum.deploys_of(server.name)
+  M.compare(server, Comum.stack_of(server.name), apps, opts, function(st, extra)
+    Exec.confirm_run(
+      server,
+      "Aplicar stack",
+      M.stack_script(st, apps, { cf_token = opts.cf_token, extra = extra }),
+      Exec.finished("Stack", after),
+      {
+        "Grava ~/stack (compose.yaml e configs do proxy) e sobe os containers.",
+        "Senhas ficam em ~/stack/.env no servidor; a versão anterior dos arquivos, em ~/stack/copias.",
+      }
+    )
+  end)
 end
 
 function M.choose_proxy(st, cb)
@@ -461,14 +695,15 @@ function M.bancos_menu(srv)
     items[#items + 1] = {
       ("[%s] %s  porta %-5d%s"):format(st[b.id] and "x" or " ", nome, b.porta, b.aviso and ("  " .. b.aviso) or ""),
       function()
-        st[b.id] = not st[b.id]
+        Comum.stack_toggle(st, b.id, not st[b.id])
         Comum.save_stack(st)
         if st[b.id] and b.nota then
           notify(b.nota)
         elseif not st[b.id] then
           local usam = {}
           for _, d in ipairs(Comum.deploys_of(srv.name)) do
-            if d.bancos and vim.tbl_contains(d.bancos, b.id) then
+            -- app antiga (sem lista de bancos) usa todos os ligados
+            if d.mode ~= "systemd" and (d.bancos == nil or vim.tbl_contains(d.bancos, b.id)) then
               usam[#usam + 1] = d.name
             end
           end
@@ -609,7 +844,6 @@ function M.stack_menu(server)
       {
         "Proxy/HTTPS: " .. (st.proxy or "nenhum") .. " (trocar)",
         function()
-          st.proxy = nil
           select(
             { { "caddy", "Caddy (HTTPS automático)" }, { "nginx", "Nginx + certbot" }, { false, "Nenhum" } },
             "Proxy",
@@ -617,9 +851,27 @@ function M.stack_menu(server)
               return x[2]
             end,
             function(x)
-              st.proxy = x[1] or nil
-              Comum.save_stack(st)
-              M.stack_menu(srv)
+              local function trocar()
+                st.proxy = x[1] -- false = escolhido "Nenhum" (nil = nunca escolhido)
+                Comum.save_stack(st)
+                M.stack_menu(srv)
+              end
+              local sites = M.proxied_sites(Comum.deploys_of(srv.name))
+              if x[1] or #sites == 0 then
+                return trocar()
+              end
+              ui.ask_yes(
+                ("Sem proxy, saem do ar no próximo Aplicar: %s. Continuar?"):format(
+                  table.concat(
+                    vim.tbl_map(function(s)
+                      return s.domain
+                    end, sites),
+                    ", "
+                  )
+                ),
+                trocar,
+                true
+              )
             end
           )
         end,
@@ -638,7 +890,7 @@ function M.stack_menu(server)
         on(st.cloudflared) .. "Cloudflare Tunnel (publicar sem abrir portas)",
         function()
           if st.cloudflared then
-            st.cloudflared = false
+            Comum.stack_toggle(st, "cloudflared", false)
             Comum.save_stack(st)
             return M.stack_menu(srv)
           end
@@ -647,7 +899,7 @@ function M.stack_menu(server)
             if token == "" then
               return
             end
-            st.cloudflared = true
+            Comum.stack_toggle(st, "cloudflared", true)
             Comum.save_stack(st)
             M.apply_stack(srv, { cf_token = token })
           end)
