@@ -29,6 +29,7 @@ As teclas são as mesmas do Red Team, e `<Tab>` alterna entre os dois.
 | `y` | copia o comando de instalação |
 | `g` | abre o repositório no GitHub |
 | `f` | filtra: todas, só prontas, só as que faltam |
+| `]` / `[` | categoria seguinte / anterior |
 | `R` | relatório (também `:BlueTeam report`) |
 | `t` | abre um terminal |
 | `?` | lista todas as teclas · `q` fecha |

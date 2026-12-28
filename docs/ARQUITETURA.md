@@ -159,7 +159,7 @@ Regras desta pasta:
 
    O valor errado **não encerra o fluxo**: aparece um aviso com o motivo, e a caixa pergunta de novo com o que foi digitado e `✗ motivo` no título. `Esc` sempre cancela sem salvar nada pela metade.
 4. **Script que muda um servidor ou este PC** vai por `Exec.confirm_run`: prévia editável, depois terminal. Nada roda sem a pessoa ver antes.
-5. **Telas de lista** usam `base/janela_de_lista.lua`, que corta linhas longas com "…" e mantém a mesma margem dos dois lados. A tela só diz o significado da linha (`Title`, `Comment`, `Diagnostic*`, `PainelAcoes`); régua, cor do sinal e teclas do rodapé saem de lá.
+5. **Telas de lista** usam `base/janela_de_lista.lua`, que corta linhas longas com "…" e mantém a mesma margem dos dois lados. A tela só diz o significado da linha (`Title`, `Comment`, `Diagnostic*`, `PainelAcoes`); régua, cor do sinal, teclas do rodapé e o pulo entre seções (`]`, `[`) saem de lá. Opcionais: `partes` (cor por trecho), `direita` (texto no fim da régua), `hint` (dica na linha do cursor) e `accent` (cor do título).
 6. **Nada é sobrescrito sem perguntar**: templates, compactar, descompactar, apps com o mesmo nome no mesmo servidor.
 7. **Mensagens de erro dizem o que fazer** (`:DevCheck`, qual menu, qual tecla), não só o erro técnico.
 8. **`has("ferramenta")` só depois do `extend_path()`**: `config/lazy.lua` chama o `extend_path()` no topo, antes de decidir quais extras importar; quem procurar um programa antes disso não enxerga `~/.local/bin`, Homebrew, `nvim-tools`.

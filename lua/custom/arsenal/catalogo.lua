@@ -25,7 +25,7 @@ local M = {}
 
 M.teams = { "red_team", "blue_team" }
 
---- catálogo de um time: { id, title, key, notice, sections, tools }
+--- catálogo de um time: { id, title, key, accent, notice, sections, tools }
 function M.get(id)
   return require("custom.arsenal." .. id)
 end

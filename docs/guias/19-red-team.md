@@ -37,13 +37,15 @@ Dentro do painel (`<leader>H`):
 | `y` | copia o comando de instalação |
 | `R` | relatório do que está instalado (também `:RedTeam report`) |
 | `f` | filtra: todas, só prontas, só as que faltam |
+| `]` / `[` | categoria seguinte / anterior |
 | `<Tab>` | troca para o [Blue Team](20-blue-team.md) (defesa) |
 | `t` | abre um terminal com as ferramentas no PATH |
 | `r` | atualiza a lista (depois de instalar) |
 | `?` | lista todas as teclas · `q` fecha |
 
 O sinal na frente diz o estado: `✓` pronta · `○` dá para instalar aqui · `◌`
-sem instalação neste sistema (no Windows, use a WSL). Ao lado de cada categoria, quantas já estão prontas (`2/7`).
+sem instalação neste sistema (no Windows, use a WSL). À direita de cada categoria, quantas já estão prontas (`2/7`). Na linha do
+cursor aparece por onde a ferramenta será instalada (`apt`, `go`, `pipx`…).
 
 ## As ferramentas
 

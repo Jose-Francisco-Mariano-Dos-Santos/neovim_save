@@ -154,7 +154,7 @@ do
   ok(text():find("Nmap", 1, true), "abre no Red Team")
   press("f")
   press("f")
-  ok(text():find("Mostrando só as que faltam", 1, true) and not text():find("\n  ✓", 1, true), "f filtra")
+  ok(text():find("Mostrando só as que faltam", 1, true) and not text():find("\n  ✓  ", 1, true), "f filtra")
   press("<Tab>")
   ok(text():find("Lynis", 1, true) and not text():find("Nmap", 1, true), "<Tab> troca para o Blue Team")
   press("<Tab>")
@@ -172,6 +172,11 @@ do
     }
   end
   local view = Painel.open("blue_team")
+  local first = view.item()
+  press("]")
+  ok(view.item() and view.item() ~= first, "] vai para a categoria seguinte")
+  press("[")
+  ok(view.item() == first, "[ volta")
   press("i")
   ok(text():find("\ncomando-um", 1, true), "i mostra o comando antes de rodar")
   ok(text():find("# Outro caminho: comando-dois", 1, true), "e os outros caminhos, como comentário")

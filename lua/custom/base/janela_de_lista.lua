@@ -17,6 +17,12 @@
 --                   começa por um; sem sinal, na linha toda
 --   "PainelAcoes"   linha de ações: { linha, "PainelAcoes", colunas = {2, 34} }
 --                   põe a tecla que começa em cada coluna (em bytes) em destaque
+--   direita = "2/7" num "Title": texto no fim da régua
+--   partes = { { início, fim, grupo } }   cor por trecho (colunas em bytes),
+--                   somada ao destaque da linha
+--   hint = function(item)   texto à direita, só na linha do cursor
+--   accent = "Grupo"        cor do título da janela
+--   "]" e "["       seção seguinte e anterior
 --   "?"             lista todas as teclas (se a tela não usar "?" para ajuda)
 ------------------------------------------------------------------
 local M = {}
@@ -32,15 +38,20 @@ local api, uv = vim.api, vim.uv
 ---@field footer? string[] itens do rodapé (padrão: todas as teclas)
 ---@field fit? boolean altura acompanha o conteúdo
 ---@field width? integer largura máxima (padrão 120)
+---@field hint? fun(item:any): string? texto à direita na linha do cursor
+---@field accent? string grupo de cor do título
 ---@field refresh_key? string|false tecla de atualizar (padrão "r"; false = nenhuma)
 
 local ns = api.nvim_create_namespace("custom_lista")
+local ns_hint = api.nvim_create_namespace("custom_lista_dica")
 
 -- cores: o tema define (interface/tema_jetbrains.lua); com outro tema valem estas
 local links = {
   PainelSecao = "Title",
   PainelRegua = "WinSeparator",
   PainelTexto = "NormalFloat",
+  PainelNome = "Normal",
+  PainelDica = "Special",
   PainelApagado = "Comment",
   PainelTecla = "Special",
   PainelCursor = "CursorLine",
@@ -57,6 +68,15 @@ end
 --- pinta a linha `row` (0-based) conforme o destaque pedido pela tela
 local function paint(buf, row, line, h, width)
   local group = h[2]
+  for _, p in ipairs(h.partes or {}) do
+    local from, to = math.min(p[1], #line), math.min(p[2], #line)
+    if from < to then
+      api.nvim_buf_set_extmark(buf, ns, row, from, { end_col = to, hl_group = p[3] })
+    end
+  end
+  if not group then
+    return
+  end
   if group == "PainelAcoes" then
     for _, col in ipairs(h.colunas or {}) do
       local key = line:sub(col + 1):match("^%S+")
@@ -67,11 +87,12 @@ local function paint(buf, row, line, h, width)
     return
   end
   if group == "Title" then
-    local fill = width - vim.fn.strdisplaywidth(line) - 3
+    local right = h.direita and (" " .. h.direita) or ""
+    local fill = width - vim.fn.strdisplaywidth(line) - vim.fn.strdisplaywidth(right) - 3
     api.nvim_buf_set_extmark(buf, ns, row, 0, {
       end_col = #line,
       hl_group = "PainelSecao",
-      virt_text = fill > 3 and { { ("─"):rep(fill), "PainelRegua" } } or nil,
+      virt_text = fill > 3 and { { ("─"):rep(fill), "PainelRegua" }, { right, "PainelApagado" } } or nil,
       virt_text_pos = "eol",
       hl_mode = "combine",
     })
@@ -159,9 +180,26 @@ function M.view(opts)
   })
   vim.wo[win].cursorline = true
   vim.wo[win].wrap = false
-  vim.wo[win].winhl = "CursorLine:PainelCursor"
+  vim.wo[win].winhl = "CursorLine:PainelCursor" .. (opts.accent and ",FloatTitle:" .. opts.accent or "")
 
   local v = { buf = buf, win = win, items = {} }
+  local sections = {} -- linhas (1-based) dos títulos, para "]" e "["
+  --- escreve a dica do item sob o cursor (uma marca só: não redesenha a lista)
+  local function show_hint()
+    if not (opts.hint and api.nvim_win_is_valid(win)) then
+      return
+    end
+    api.nvim_buf_clear_namespace(buf, ns_hint, 0, -1)
+    local row = api.nvim_win_get_cursor(win)[1]
+    local text = v.items[row] and opts.hint(v.items[row])
+    if text and text ~= "" then
+      api.nvim_buf_set_extmark(buf, ns_hint, row - 1, 0, {
+        virt_text = { { text .. "  ", "PainelDica" } },
+        virt_text_pos = "right_align",
+        hl_mode = "combine",
+      })
+    end
+  end
   local timer, placed
   local function set(lines, items, hl)
     if not api.nvim_buf_is_valid(buf) then
@@ -193,8 +231,12 @@ function M.view(opts)
       })
     end
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    sections = {}
     for _, h in ipairs(hl or {}) do
       if h[1] < #lines then
+        if h[2] == "Title" then
+          sections[#sections + 1] = h[1] + 1
+        end
         paint(buf, h[1], lines[h[1] + 1], h, width)
       end
     end
@@ -211,6 +253,7 @@ function M.view(opts)
       end
       api.nvim_win_set_cursor(win, { first, 0 })
     end
+    show_hint()
   end
   function v.refresh()
     opts.render(set)
@@ -227,6 +270,28 @@ function M.view(opts)
   local function map(lhs, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true })
   end
+  --- põe o cursor no primeiro item da seção seguinte (step = 1) ou anterior (-1)
+  local function jump(step)
+    local row, current = api.nvim_win_get_cursor(win)[1], 0
+    for i, line in ipairs(sections) do
+      current = line <= row and i or current
+    end
+    local target = sections[current + step]
+    if target then
+      local line = target
+      while line < api.nvim_buf_line_count(buf) and not v.items[line] do
+        line = line + 1
+      end
+      api.nvim_win_set_cursor(win, { v.items[line] and line or target, 0 })
+      show_hint()
+    end
+  end
+  map("]", function()
+    jump(1)
+  end)
+  map("[", function()
+    jump(-1)
+  end)
   map("q", v.close)
   map("<Esc>", v.close)
   if refresh_key then
@@ -240,6 +305,9 @@ function M.view(opts)
   if not own_help then
     map("?", function()
       local all = { { "q", "sair" } }
+      if #sections > 1 then
+        all[#all + 1] = { "] [", "seção seguinte / anterior" }
+      end
       if refresh_key then
         all[#all + 1] = { refresh_key, "atualizar" }
       end
@@ -268,6 +336,9 @@ function M.view(opts)
         vim.notify(("Atualizando a cada %ds"):format(opts.every), vim.log.levels.INFO, { title = opts.title })
       end
     end)
+  end
+  if opts.hint then
+    api.nvim_create_autocmd("CursorMoved", { buffer = buf, callback = show_hint })
   end
   api.nvim_create_autocmd("BufWipeout", {
     buffer = buf,

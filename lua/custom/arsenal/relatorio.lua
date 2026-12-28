@@ -11,23 +11,24 @@ local Catalogo = require("custom.arsenal.catalogo")
 local Instalacao = require("custom.arsenal.instalacao")
 
 --- Quantas ferramentas do time já estão neste PC.
----@return integer have, integer total, table<string, {have: integer, total: integer}> by_section
+---@return integer have, integer total, table<string, {have: integer, total: integer}> by_section, table<table, string> states estado de cada ferramenta
 function M.counts(team)
-  local have, total, by_section = 0, 0, {}
+  local have, total, by_section, states = 0, 0, {}, {}
   Catalogo.each(team, function(section, t)
     local s = by_section[section] or { have = 0, total = 0 }
     by_section[section] = s
-    local n = Instalacao.status(t) == "installed" and 1 or 0
+    states[t] = Instalacao.status(t)
+    local n = states[t] == "installed" and 1 or 0
     s.have, s.total = s.have + n, s.total + 1
     have, total = have + n, total + 1
   end)
-  return have, total, by_section
+  return have, total, by_section, states
 end
 
 --- Relatório em markdown do que está pronto e do que falta, por categoria.
 ---@return string[] linhas
 function M.report(team)
-  local have, total, by_section = M.counts(team)
+  local have, total, by_section, states = M.counts(team)
   local out = { ("# %s — %d de %d ferramentas prontas"):format(team.title, have, total) }
   local current
   Catalogo.each(team, function(section, t)
@@ -36,7 +37,7 @@ function M.report(team)
       local s = by_section[section]
       vim.list_extend(out, { "", ("## %s (%d/%d)"):format(section, s.have, s.total) })
     end
-    local mark = Instalacao.status(t) == "installed" and "x" or " "
+    local mark = states[t] == "installed" and "x" or " "
     out[#out + 1] = ("- [%s] %-20s %s"):format(mark, t.name, t.desc)
   end)
   return out

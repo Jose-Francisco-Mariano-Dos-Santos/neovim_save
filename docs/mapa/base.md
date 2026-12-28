@@ -91,7 +91,9 @@ OS: tudo o que muda entre Linux, macOS e Windows fica aqui. Os outros módulos (
   - `python()`: Python 3 do sistema (python3 · python · py)
   - `shell(cmd)`: comando (lista) que roda uma linha de shell local
   - `shell_and_stay(cmd)`: roda `cmd` e deixa um shell interativo aberto no mesmo terminal
-  - `apt_has(package)`: O apt desta distribuição tem o pacote? (Debian/Ubuntu e derivados)
+  - `apt_preload(cb)`: Lê a lista do apt em segundo plano (~0,2 s) e chama cb() quando chegar.
+  - `apt_wait()`: Espera a leitura começada por apt_preload, se houver (antes de instalar).
+  - `apt_has(package)`: O apt desta distribuição tem o pacote? (Debian/Ubuntu e derivados).
   - `quote(arg)`: aspas para o shell local (sh: '...' · cmd: "...")
   - `join_lines(parts)`: junta partes de um comando longo com continuação de linha do shell local
   - `one_line(text)`: desfaz as continuações (cmd /c só lê uma linha)

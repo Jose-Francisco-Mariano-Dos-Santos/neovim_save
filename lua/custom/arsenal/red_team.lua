@@ -9,6 +9,7 @@ local M = {
   id = "red_team",
   title = "Red Team",
   key = "<leader>H",
+  accent = "ArsenalRed",
   notice = "Só onde você tem autorização: seu lab, CTF ou pentest contratado.",
 }
 
@@ -395,7 +396,7 @@ M.tools = {
     run = "sudo bettercap",
     apt = "bettercap",
     brew = "bettercap",
-    go = "github.com/bettercap/bettercap",
+    go = "github.com/bettercap/bettercap/v2",
   },
   responder = {
     bin = "responder",
@@ -572,7 +573,7 @@ M.tools = {
     desc = "Framework de exploração (console)",
     repo = "rapid7/metasploit-framework",
     run = "msfconsole -q",
-    note = "Instalador oficial da Rapid7. Em Kali/Parrot: sudo apt install metasploit-framework.",
+    note = "O instalador da Rapid7 pede sudo e acrescenta o repositório apt deles ao sistema.",
     script = {
       linux = 'f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb -o "$f" && chmod 755 "$f" && "$f"',
       mac = 'f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb -o "$f" && chmod 755 "$f" && "$f"',
@@ -597,7 +598,7 @@ M.tools = {
     repo = "Pennyw0rth/NetExec",
     run = "nxc --help",
     pipx = "git+https://github.com/Pennyw0rth/NetExec",
-    note = "Sucessor do CrackMapExec; instala do repositório oficial via pipx.",
+    note = "Traz programas de extração de senha (nanodump, handlekatz) para rodar no alvo: o antivírus pode acusar.",
   },
   evilwinrm = {
     bin = "evil-winrm",

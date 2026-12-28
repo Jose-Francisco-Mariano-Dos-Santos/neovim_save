@@ -10,6 +10,7 @@ local M = {
   id = "blue_team",
   title = "Blue Team",
   key = "<leader>A",
+  accent = "ArsenalBlue",
   notice = "Algumas instalam um serviço que fica ligado; a prévia avisa antes.",
 }
 

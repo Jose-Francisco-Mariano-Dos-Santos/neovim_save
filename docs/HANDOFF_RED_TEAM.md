@@ -23,7 +23,7 @@ Tudo mora em `lua/custom/arsenal/`. O resto da config só tem a porta de entrada
 
 | Função | O que faz |
 |---|---|
-| `catalogo.get(id)` | catálogo de um time: `id, title, key, notice, sections, tools` |
+| `catalogo.get(id)` | catálogo de um time: `id, title, key, accent, notice, sections, tools` |
 | `catalogo.each(time, fn)` | percorre na ordem da tela: `fn(categoria, ferramenta, id)` |
 | `catalogo.lint(time)` | problemas do catálogo (lista vazia = tudo certo) |
 | `instalacao.find(t)` | caminho do executável (considera `alt` e `native`) |
@@ -36,7 +36,8 @@ Tudo mora em `lua/custom/arsenal/`. O resto da config só tem a porta de entrada
 | `relatorio.report(time)` / `show(time)` | linhas do relatório / numa janela |
 | `init.open(id)` / `command(id, arg)` | abre o painel / comandos `:RedTeam` e `:BlueTeam` |
 
-Em `base/sistema_operacional.lua` entraram `apt_has(pacote)` e
+Em `base/sistema_operacional.lua` entraram `apt_has(pacote)`,
+`apt_preload(cb)`/`apt_wait()` (a lista do apt é lida em segundo plano) e
 `shell_and_stay(cmd)` (roda e deixa o shell aberto).
 
 ## 3. O que toca o resto da config
@@ -75,7 +76,28 @@ Em `base/sistema_operacional.lua` entraram `apt_has(pacote)` e
   o caminho completo.
 - O instalador do Metasploit usava um nome fixo em `/tmp`: agora é `mktemp`.
 
-## 6. Em aberto
+## 6. Conferência de segurança dos pacotes (2026-12-28)
+
+Foi feita só lendo, sem instalar nada. Vale para as versões daquele dia.
+
+- **Banco de pacotes maliciosos (OSV)**: 65 entradas de `pipx`, `go`, `cargo` e
+  `gem`, nenhuma marcada como maliciosa.
+- **Dono do pacote**: confere com o repositório do catálogo.
+- **Código Python publicado**: busca por código embaralhado, envio de dados a
+  webhooks e arquivos `.pth`. Só apareceu o esperado: o NetExec embute programas
+  de extração de senha (nanodump, handlekatz), que rodam no alvo e que o
+  antivírus pode acusar.
+- **Instaladores**: o do TruffleHog confere o checksum. O do Metasploit usa a chave
+  da Rapid7, pede `sudo` e deixa o repositório apt deles no sistema.
+- **Corrigido**: o Bettercap apontava para um módulo Go antigo, com falha conhecida
+  (GO-2026-5003); agora é o `/v2`.
+- **Sem conferência de assinatura**: Sliver e Chainsaw baixam o binário direto das
+  releases do GitHub.
+- **Limites**: não é leitura linha a linha, não cobre os binários e o código de Go,
+  Rust e Ruby não foi varrido. Hydra está arquivado; hashID, termshark e
+  waybackurls estão parados.
+
+## 7. Em aberto
 
 - **Nenhuma instalação foi rodada de verdade.** Foi conferido na internet que os
   pacotes e arquivos existem. Os que mais valem um teste, por serem caminhos
@@ -86,7 +108,7 @@ Em `base/sistema_operacional.lua` entraram `apt_has(pacote)` e
   `gem` e brew.
 - **Ideias:** `tags` (`root`, `gpu`…) e instalar uma categoria inteira.
 
-## 7. Ao mexer
+## 8. Ao mexer
 
 ```bash
 nvim --headless -u NONE -l scripts/mapa.lua

@@ -107,14 +107,50 @@ function M.shell_and_stay(cmd)
   return { "sh", "-c", cmd .. '; echo; exec "${SHELL:-sh}"' }
 end
 
-local apt_names -- pacotes que a distribuição oferece (lidos uma vez por sessão)
---- O apt desta distribuição tem o pacote? (Debian/Ubuntu e derivados)
-function M.apt_has(package)
+-- pacotes que a distribuição oferece (lidos uma vez por sessão) e a leitura em curso
+local apt_names, apt_job
+
+local function apt_parse(res)
   if not apt_names then
     apt_names = {}
-    for name in (vim.fn.system({ "apt-cache", "pkgnames" }) or ""):gmatch("[^\n]+") do
+    for name in (res.stdout or ""):gmatch("[^\n]+") do
       apt_names[name] = true
     end
+  end
+  apt_job = nil
+end
+
+--- Lê a lista do apt em segundo plano (~0,2 s) e chama cb() quando chegar.
+--- Não faz nada se já foi lida ou se não há apt.
+function M.apt_preload(cb)
+  if apt_names or apt_job or not M.has("apt-cache") then
+    return
+  end
+  apt_job = vim.system(
+    { "apt-cache", "pkgnames" },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      apt_parse(res)
+      cb()
+    end)
+  )
+end
+
+--- Espera a leitura começada por apt_preload, se houver (antes de instalar).
+function M.apt_wait()
+  if apt_job then
+    apt_parse(apt_job:wait())
+  end
+end
+
+--- O apt desta distribuição tem o pacote? (Debian/Ubuntu e derivados).
+--- Enquanto a lista está sendo lida, responde que sim.
+function M.apt_has(package)
+  if not apt_names then
+    if apt_job then
+      return true
+    end
+    apt_parse(M.has("apt-cache") and vim.system({ "apt-cache", "pkgnames" }, { text = true }):wait() or {})
   end
   return apt_names[package] == true
 end

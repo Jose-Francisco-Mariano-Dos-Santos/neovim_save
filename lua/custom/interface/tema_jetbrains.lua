@@ -178,6 +178,10 @@ local function on_highlights(h, c)
     PainelSecao = { fg = p.bright, bold = true },
     PainelRegua = { fg = p.separator },
     PainelTexto = { fg = p.text },
+    PainelNome = { fg = p.bright },
+    ArsenalRed = { fg = p.error, bg = p.panel, bold = true }, -- título e aba do Red Team
+    ArsenalBlue = { fg = p.link, bg = p.panel, bold = true }, -- e do Blue Team
+    PainelDica = { fg = p.link, italic = true },
     PainelApagado = { fg = p.dim },
     PainelTecla = { fg = p.link, bg = p.panel, bold = true },
     PainelCursor = { bg = p.select },

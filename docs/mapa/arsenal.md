@@ -20,7 +20,7 @@ CATÁLOGO DO ARSENAL: junta os times (red_team.lua, blue_team.lua) e sabe percor
 - **Depende de:** nenhum módulo da config
 - **Testes que citam:** `tests/arsenal.lua`
 - **Funções públicas:**
-  - `get(id)`: catálogo de um time: { id, title, key, notice, sections, tools }
+  - `get(id)`: catálogo de um time: { id, title, key, accent, notice, sections, tools }
   - `each(team, fn)`: Percorre as categorias na ordem da tela, chamando fn(categoria, ferramenta, id).
   - `lint(team)`: Confere o catálogo de um time e devolve os problemas (vazio = tudo certo).
 
