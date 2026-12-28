@@ -1,0 +1,230 @@
+# Mapa: codigo
+
+<!-- Gerado por scripts/mapa.lua. Não edite: mude o código e gere de novo. -->
+
+[Índice](00-indice.md)
+
+## `lua/custom/codigo/ai.lua`
+
+Pedidos prontos para o Claude Code (claudecode.nvim). Monta o texto com a referência @arquivo#Lx-y do trecho atual e envia ao terminal do Claude (abre e espera conectar se ainda não estiver rodando).
+
+- **Quem usa:** `lua/plugins/ai.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** nenhum pelo nome
+- **Funções públicas:**
+  - `send(text)`
+  - `ask(kind)`: Pedido pronto (explain/review/tests/doc) sobre a seleção ou o arquivo
+  - `fix()`: Corrigir os diagnósticos da seleção / da linha atual (ou do arquivo, se a linha não tiver)
+  - `prompt()`: Pergunta livre sobre a seleção / o arquivo
+
+## `lua/custom/codigo/aprender.lua`
+
+APRENDER: curso completo de um assunto com o Claude como professor. :Aprender [assunto] / \<leader>aL
+
+- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/ai.lua`
+- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `desktop_in(home, roots)`: Primeira pasta de Área de trabalho que existe: no perfil, depois nas pastas do OneDrive
+  - `desktop()`: Área de trabalho do sistema. Pergunta ao sistema uma vez só (no Windows é um PowerShell, lento).
+  - `base()`
+  - `slug(name)`: Nome da pasta: "C++" → "cpp", "C#" → "csharp", "Spring Boot" → "spring-boot"
+  - `subjects(base)`: Assuntos já começados (pastas com CLAUDE.md), o mais recente primeiro
+  - `find(name, base)`: Curso já começado com esse nome: vale o título, o nome da pasta ou o que viraria a pasta.
+  - `title(dir)`: Nome do assunto salvo no CLAUDE.md ("# Professor de \<assunto>")
+  - `rules(name)`: As regras atuais desta config para um assunto (o texto do CLAUDE.md novo)
+  - `prepare(name, base, dir)`: Cria a pasta do assunto com as regras (não sobrescreve o que já existe).
+  - `rules_state(dir)`: As regras desta config mudaram depois que o curso foi criado?
+  - `rules_update(dir)`: Troca o CLAUDE.md pelas regras atuais; o anterior fica em CLAUDE.md.bak
+  - `rules_keep(dir)`: Fica com o CLAUDE.md como está e não pergunta de novo até as regras mudarem outra vez
+  - `current_file(dir)`: Arquivo para abrir em cima: a aula mais recente, senão o PLANO, senão o CLAUDE.md
+  - `first_prompt(dir)`: Primeira mensagem ao professor (nova ou retomando)
+  - `tab_of(dir)`: Aba em que o curso desta pasta já está aberto (marcada em M.start)
+  - `start(name, dir)`: Abre o curso: aba própria, aula em cima, Claude embaixo.
+  - `open(name)`: :Aprender [assunto] — sem assunto, lista os cursos começados e oferece um novo
+
+## `lua/custom/codigo/banco.lua`
+
+BANCO DE DADOS (\<leader>D): acha as conexões do projeto e abre cada uma na tela (TUI) do tipo dela ou no cliente do próprio banco, e roda um arquivo .sql (ou a seleção) numa conexão.
+
+- **Quem usa:** `lua/custom/servidores/publicar/stack.lua`, `lua/plugins/banco.lua`
+- **Depende de:** `lua/custom/base/ui.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `parse_url(url, name)`: "postgresql://u:p@h:5432/db?x=1" (também jdbc:…, sqlite:arquivo, caminho .db) → BancoConn
+  - `is_internal(c)`: a conexão chega daqui? Um host sem ponto (db, postgres, mysql) é nome de
+  - `url(c)`: URL da conexão no formato que a tela dela entende (lazysql, dblab, vi-mongo, iredis)
+  - `describe(c)`: texto curto para a lista: onde está e qual banco
+  - `read_env(lines)`: .env e compose.yaml
+  - `expand(v, env)`: ${VAR}, ${VAR:-padrão}, ${VAR:?erro}, $VAR com os valores de `env`
+  - `from_env(env, root)`: conexões descritas num .env
+  - `compose_services(text)`: Lê os serviços de um compose.yaml (sem biblioteca de YAML: só o que importa,
+  - `from_compose(text, env, root)`: conexões dos serviços de banco de um compose.yaml
+  - `root(buf)`: pasta do projeto do buffer atual (onde estão .env / compose / .git)
+  - `collect(root)`
+  - `container(c)`: Comandos dos clientes
+  - `client(c, batch)`: Cliente interativo ou para rodar SQL (`batch`) → cmd, env (nil se o banco do Docker está parado).
+  - `wrap_script(c, text)`: o que o SQL precisa em volta para parar no primeiro erro e sair (Oracle)
+  - `ponte(c, cb)`: sobe (ou reaproveita) a ponte e chama cb(c) com host/porta daqui
+  - `fechar_pontes()`: fecha as pontes abertas nesta sessão
+  - `lazysql()`: \<leader>Dl: o lazysql sozinho, com as conexões que ele mesmo guarda
+  - `vimongo_config(c)`: vi-mongo não aceita URL na linha de comando: um config dele só para esta
+  - `tui_cmd(c)`: comando da tela da conexão (sem ponte: c já aponta para host/porta daqui) → cmd, env
+  - `tui(c)`: abre a conexão na tela do tipo dela (passando pela ponte, se o banco só existe no Docker)
+  - `open_client(c)`: abre o cliente do banco (psql, mysql, sqlite3, sqlcmd, sqlplus, mongosh, redis-cli, cqlsh)
+  - `run_text(c, text, label)`: Roda `text` (um arquivo .sql, .js do Mongo, comandos do Redis…) na conexão;
+  - `pick(root, prompt, cb)`: escolhe uma conexão do projeto → cb(c)
+  - `paste(cb)`: nova conexão a partir de uma URL (fica nesta sessão)
+  - `add(c)`: guarda uma conexão nesta sessão (a stack chama com o túnel já aberto)
+  - `menu(c, root)`: menu de uma conexão
+  - `open()`: \<leader>Dd: conexões do projeto → menu
+  - `run(range)`: \<leader>Dr: roda o arquivo (ou a seleção) na última conexão usada neste projeto
+  - `run_choose(range)`: \<leader>DR: escolher de novo onde o \<leader>Dr roda
+  - `from_stack(nome, url)`: A stack (\<leader>kx) abriu um túnel até o banco do servidor: guarda a
+
+## `lua/custom/codigo/cmake.lua`
+
+CMAKE: configurar / compilar / executar / depurar / testar sem plugin. (substitui o cmake-tools.nvim)
+
+- **Quem usa:** `lua/custom/codigo/painel.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/reverso/processo.lua`, `lua/plugins/cmake.lua`, `lua/plugins/ui.lua`
+- **Depende de:** `lua/custom/base/cores.lua`, `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `root(buf)`: Projeto e estado salvo
+  - `state(root)`
+  - `has_presets(root)`: Presets (CMakePresets.json / CMakeUserPresets.json)
+  - `presets(root)`: Presets de configuração visíveis: {name, desc}. Usa o próprio cmake
+  - `build_dir(root)`
+  - `kits()`
+  - `is_gui(tj)`
+  - `targets(root)`
+  - `executables(root)`
+  - `configure_cmd(root)`
+  - `cache_moved(root)`: O cache foi criado noutra pasta (projeto copiado/movido)? Aí todo configure/build falha.
+  - `link_compile_commands(root)`: compile_commands.json na raiz: o clangd procura nela antes de \<raiz>/build.
+  - `status()`: Para a statusline: "󱌢 alvo · Debug" quando o buffer está num projeto CMake.
+  - `ensure(root, force, cb)`: Configura se preciso (ou se `force`) e chama `cb` quando estiver pronto
+  - `build_args(root, target)`: o mesmo build como lista (vim.system, sem shell)
+  - `wipe_and_configure(root, question, on_cancel, cb)`: Apaga a pasta de build atual (pede confirmação) e configura do zero; depois chama `cb`
+  - `split_args(s)`: Separa argumentos como o shell: respeita "aspas duplas", 'simples' e \
+  - `run_cmd(root, t)`: Linha que roda o executável do alvo (na raiz): argumentos + entrada do painel.
+  - `tasks(root)`: Tarefas para \<leader>rs (comandos de shell, rodam na raiz)
+
+## `lua/custom/codigo/cpp.lua`
+
+C++: gerar a implementação de uma função declarada no header.
+
+- **Quem usa:** `lua/plugins/codigo.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `definition_signature(buf)`: Monta a assinatura da definição a partir da declaração sob o cursor
+  - `param_shape(params)`: Tipos dos parâmetros, sem nomes/espaços: {"int a", "const T& b = x"} → "int,constT&"
+  - `implement()`
+
+## `lua/custom/codigo/docker.lua`
+
+CÓDIGO · DOCKER (local): gestão de containers deste PC fora do Kubernetes — Compose (up/down/logs/ps/build), build de um Dockerfile e limpeza (prune). O painel de containers em si (logs, start/stop/remover) fica em custom/servidores/servicos.lua (docker); aqui ficam as ações de projeto. Atalhos em…
+
+- **Quem usa:** `lua/plugins/cloud.lua`
+- **Depende de:** `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`, `lua/custom/servidores/executar.lua`
+- **Testes que citam:** nenhum pelo nome
+- **Funções públicas:**
+  - `compose()`
+  - `build()`
+  - `images()`: imagens locais: o painel kdd é só de containers; aqui lista e remove imagens
+  - `prune()`
+
+## `lua/custom/codigo/esp.lua`
+
+Placas (PlatformIO, sem interface gráfica): \<leader>E / :Esp ESP32, ESP8266, Arduino (Uno, Nano, Mega…), Pico, STM32, Teensy.
+
+- **Quem usa:** `lua/custom/base/setup.lua`, `lua/custom/codigo/runner.lua`, `lua/plugins/esp.lua`
+- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/base/ui.lua`, `lua/custom/codigo/runner.lua`
+- **Testes que citam:** `tests/atalhos.lua`, `tests/devcheck.lua`, `tests/esp.lua`, `tests/placas.lua`
+- **Funções públicas:**
+  - `bin()`: caminho do script: PATH, ~/.local/bin ou o bin/esp desta config (máquina nova)
+  - `bash()`: Windows: o bash do Git (entende C:/...). O bash.exe do System32 é o WSL,
+  - `cmd(args)`: comando completo de `esp <args>`: no Windows vai pelo bash do Git → lista, ou nil e o motivo
+  - `valid_board(id)`: mesma regra do script para o ID da placa
+  - `valid_name(name)`: mesma regra do script: letras, números, _ e -, sem começar com -
+  - `root(buf)`: pasta com platformio.ini acima do buffer (ou do cwd)
+  - `state(root)`: Escolhas guardadas por projeto, ambientes e lista de placas
+  - `save_state()`
+  - `envs(root)`: placas ([env:...]) do platformio.ini, na ordem do arquivo
+  - `libs(root)`: bibliotecas do lib_deps (todas as placas do projeto, sem repetir)
+  - `options(root, want)`: opções do script com o que foi escolhido para o projeto: -e \<placa> e
+  - `pick_board(prompt, cb)`: escolhe a placa numa lista (as mais usadas + digitar o ID); cb(id)
+  - `term(args, cwd, on_ok)`: roda `esp <args>` no terminal de baixo; on_ok() se terminar com sucesso
+  - `novo(name, board)`: Criar
+  - `importar(file, board)`: :Esp importar [sketch.ino] [placa]; sem arquivo, usa o .ino do buffer ou pergunta.
+  - `move_buffers(old, new)`: Renomear
+  - `leave_project(root)`: O Windows não renomeia uma pasta em uso: nem o cwd do Neovim nem o do clangd
+  - `renomear(new_name)`: :Esp renomear [novo]; sem nome, pergunta (padrão = nome atual)
+  - `parar()`: fecha o monitor serial (\<leader>Em/\<leader>Eg) e libera a porta para outro programa
+  - `apagar()`: apaga a flash inteira: só depois do "Sim" ("Não" vem primeiro)
+  - `ambiente(name)`: Placa (ambiente) e porta do projeto
+  - `placa(id)`: :Esp placa [id]; acrescenta um [env:\<id>] ao projeto (o mesmo código em outra placa)
+  - `parse_ports(text)`: "porta\<TAB>descrição" por linha (saída de `esp portas --lista`)
+  - `porta(port)`: :Esp porta [porta|auto]; fixa a porta do projeto (duas placas ligadas ao mesmo tempo)
+  - `portas()`
+  - `detectar()`: \<leader>Ed: mostra ao vivo o que o sistema detecta ao plugar/desplugar (udevadm, sem sudo)
+  - `usb()`: \<leader>Ev: dispositivos USB e portas seriais por nome (o chip da placa aparece?)
+  - `placas(filter)`: :Esp placas [filtro]; sem filtro, as mais usadas
+  - `lib(action, ...)`: :Esp lib [buscar|instalar|remover|listar] [nome]
+  - `command(opts)`: :Esp \<subcomando> [args]
+
+## `lua/custom/codigo/painel.lua`
+
+PAINEL DE PROJETO (\<leader>r, :Projeto): que projeto é, como vai rodar (argumentos, entrada, classe/alvo), o resultado da última vez e uma letra para cada ação. As letras repetem os atalhos antigos: \<leader>r + r = executar (o antigo \<leader>rr), + b = compilar, + f = só o arquivo... A lógica fica…
+
+- **Quem usa:** `lua/custom/base/setup.lua`, `lua/plugins/codigo.lua`
+- **Depende de:** `lua/custom/base/lista.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/runner.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `context()`
+  - `last_line()`: "Última": resultado da última compilação e da última execução
+  - `actions(ctx)`
+  - `lines(ctx, width)`: Monta as linhas (duas colunas de ações, mesma margem dos dois lados)
+  - `set_args(ctx)`: Argumentos do programa (CMake guarda os dele; o resto fica em projetos.json)
+  - `set_profile(ctx)`: Perfil de compilação do arquivo C/C++ avulso (R.profiles); vale para f, i e A
+  - `input_candidates(dir)`: Arquivos candidatos a entrada: *.in e *.txt da pasta do projeto/arquivo
+  - `set_input(ctx)`: Escolhe o arquivo que vira a entrada (stdin) do programa
+  - `open()`
+
+## `lua/custom/codigo/runner.lua`
+
+RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
+
+- **Quem usa:** `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/docker.lua`, `lua/custom/codigo/esp.lua`, `lua/custom/codigo/painel.lua`, `lua/custom/reverso/alvo.lua`, `lua/custom/reverso/processo.lua`, `lua/plugins/cloud.lua`, `lua/plugins/cmake.lua`, `lua/plugins/codigo.lua`, `lua/plugins/web.lua`
+- **Depende de:** `lua/custom/base/os.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/esp.lua`
+- **Testes que citam:** `tests/codigo.lua`
+- **Funções públicas:**
+  - `settings(key)`
+  - `save_settings()`
+  - `apply_io(cmd, s, style)`: Argumentos e entrada no fim do comando, no jeito de cada ferramenta
+  - `java_mains(root)`: Classes com main() em src/main/java: {"pacote.Classe", ...}
+  - `purge_broken_classes(root)`: O jdtls (LSP do Java) compila no mesmo target/classes do Maven. Arquivo com erro
+  - `choose_main(root, cb, force)`: Maven sem classe no pom: acha a classe com main (uma → usa; várias → pergunta
+  - `profile(file)`: perfil do arquivo (sem escolha = o primeiro, que compila como sempre compilou)
+  - `compile_args(ft, f, flags)`: mesma compilação como lista de argumentos (vim.system, sem shell)
+  - `focus_code()`: Atalho usado com o foco no terminal/quickfix/explorer: volta para a janela de
+  - `close_term()`: Fecha o terminal da execução anterior (e mata o programa, se ainda roda)
+  - `exec(cmd, cwd, opts)`: `cwd` pode vir com o motivo de não haver comando (de file_cmd): é mostrado.
+  - `parse_errors(text, cwd)`: Saída de gcc/clang/ld/CMake → itens da quickfix. Linhas de contexto ficam
+  - `quickfix(title, text, cwd, open)`: Preenche a quickfix com a saída do compilador; `open` abre a janela
+  - `system_cmd(cmd, cwd, resolve)`: Acha o programa de cmd[1] → (lista pronta para vim.system, ou nil se não existe).
+  - `compile(cmd, cwd, title, on_ok)`: Compila com vim.system (lista de argumentos, sem shell). Erro → quickfix
+  - `detect(buf)`: Projeto do buffer atual: a raiz mais profunda vence; empate -> ordem de M.projects.
+  - `action(action)`
+  - `run_file(from_action)`: Rodar só o arquivo. C/C++ de um projeto CMake: pergunta antes (sozinho, o
+  - `input_file(file, create)`: Arquivo de entrada para o programa: \<nome>.in, input.txt, in.txt ou entrada.txt
+  - `run_file_input()`: Executa o arquivo com a entrada vinda de um arquivo (stdin \< input.txt)
+  - `run_file_sanitize(thread)`: C/C++: compila com AddressSanitizer + UBSan + STL de debug (vazamentos, acesso inválido,
+  - `debug_file()`: C/C++: compila com -g -O0 e abre o debugger (codelldb) no arquivo atual.
+  - `show_asm()`: C/C++: o assembly que o compilador gera para o arquivo atual (sintaxe Intel em
+  - `clangd_single(client, buf)`
+  - `test_file()`
+  - `tasks()`
+  - `custom()`
+  - `rerun()`

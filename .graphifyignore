@@ -1,0 +1,9 @@
+# Fora do grafo do Graphify: modelos de outros projetos e arquivos sem lógica da config
+templates/
+snippets/
+docs/mapa/
+lazy-lock.json
+lazyvim.json
+implementation_plan*.md
+task.md
+*_analise.md
