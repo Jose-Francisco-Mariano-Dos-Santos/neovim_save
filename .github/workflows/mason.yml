@@ -1,0 +1,72 @@
+# Máquina nova: abre o Neovim com o Mason vazio e confere se ele instala sozinho o servidor,
+# o formatador e o linter de cada linguagem, e se os três funcionam (tests/mason.lua).
+# Baixa ~1,5 GB por sistema: só roda quando muda algo que decide o que é instalado, ou à mão.
+name: mason
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/mason.yml"
+      - "tests/mason.lua"
+      - "lua/custom/codigo/ferramentas_de_linguagem.lua"
+      - "lua/custom/base/abertura_rapida.lua"
+      - "lua/plugins/formatacao.lua"
+      - "lua/plugins/java.lua"
+      - "lua/plugins/web.lua"
+      - "lazyvim.json"
+      - "lazy-lock.json"
+
+permissions:
+  contents: read
+
+jobs:
+  instalar:
+    name: ${{ matrix.os }} · Java ${{ matrix.java }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # o jdtls muda conforme o Java: 21 usa a versão fixada, 25 a do catálogo
+        include:
+          - { os: ubuntu-latest, java: 21 }
+          - { os: macos-latest, java: 21 }
+          - { os: windows-latest, java: 25 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - uses: rhysd/action-setup-vim@v1
+        if: runner.os != 'Windows'
+        with:
+          neovim: true
+          version: stable
+
+      - name: Neovim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nvim.zip'
+          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/stable/nvim-win64.zip' -OutFile $zip
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nvim')
+          Join-Path $env:RUNNER_TEMP 'nvim\nvim-win64\bin' | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Abre o Neovim e confere cada linguagem
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }} # só leitura; sem ele o GitHub limita os downloads do Mason
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: "true"
+        run: |
+          export XDG_CONFIG_HOME="${RUNNER_TEMP//\\//}/cfg"
+          mkdir -p "$XDG_CONFIG_HOME"
+          cp -r . "$XDG_CONFIG_HOME/nvim"
+          cd "$XDG_CONFIG_HOME/nvim"
+          nvim --headless "+Lazy! restore" +qa
+          nvim -l tests/mason.lua

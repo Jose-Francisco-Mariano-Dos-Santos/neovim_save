@@ -187,6 +187,12 @@ de cada um) a cada push que muda código, testes ou templates; mudar só a
 documentação não gasta minutos. Resultado na aba **Actions**; para rodar à mão,
 Actions → *portabilidade* → **Run workflow**. Situação atual: ✔ Ubuntu · ✔ macOS · ✔ Windows.
 
+O workflow *mason* faz o papel de uma máquina nova: abre o Neovim com o Mason vazio, espera
+ele instalar tudo sozinho e confere, num arquivo de cada linguagem, se o servidor liga, se
+formata e se aponta erros (`tests/mason.lua`). Baixa ~1,5 GB por sistema, então só roda quando
+muda a tabela de ferramentas ou os plugins, ou à mão. Uma ferramenta que saiu do ar no site
+dela também reprova aqui; o motivo aparece logo abaixo da falha.
+
 Se o GitHub avisar de Node.js em desuso numa action, troque a versão dela em
 `.github/workflows/portabilidade.yml` pela mais nova; não afeta os testes.
 

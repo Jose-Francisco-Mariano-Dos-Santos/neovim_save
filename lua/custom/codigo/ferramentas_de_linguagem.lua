@@ -837,6 +837,12 @@ function M.on_open(buf)
           elseif lang.id == "vue" then
             restart_vtsls()
           end
+          -- o linter chegou depois do arquivo: sem isto só rodaria no próximo salvamento
+          if vim.api.nvim_buf_is_valid(buf) then
+            vim.api.nvim_buf_call(buf, function()
+              pcall(vim.api.nvim_exec_autocmds, "BufReadPost", { group = "nvim-lint", buffer = buf, modeline = false })
+            end)
+          end
         end)
       end
       if #plan.falta > 0 then

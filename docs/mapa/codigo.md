@@ -175,7 +175,7 @@ FERRAMENTAS DE LINGUAGEM (:Ferramentas): qual servidor (LSP), formatador e linte
 
 - **Quem usa:** `lua/custom/base/abertura_rapida.lua`, `lua/custom/base/inicializacao.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/plugins/formatacao.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`
-- **Testes que citam:** `tests/ferramentas.lua`
+- **Testes que citam:** `tests/ferramentas.lua`, `tests/mason.lua`
 - **Funções públicas:**
   - `package(tool)`: Escolhas
   - `installed(pkg)`
