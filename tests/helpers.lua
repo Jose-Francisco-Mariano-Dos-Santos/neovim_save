@@ -19,7 +19,7 @@ do
   }
 end
 
-local H = { root = root, pass = 0, fail = 0 }
+local H = { root = root, pass = 0, fail = 0, failures = {} }
 H.O = require("custom.base.sistema_operacional")
 
 function H.ok(cond, name, detail)
@@ -28,6 +28,7 @@ function H.ok(cond, name, detail)
     io.stdout:write("  ok    " .. name .. "\n")
   else
     H.fail = H.fail + 1
+    H.failures[#H.failures + 1] = name .. (detail and (" — " .. tostring(detail):sub(1, 400)) or "")
     io.stdout:write("  FALHA " .. name .. (detail and (" — " .. tostring(detail)) or "") .. "\n")
   end
 end
@@ -253,6 +254,17 @@ end
 
 H.tmp = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(H.tmp, "p")
+-- no macOS a pasta temporária é um link (/var → /private/var) e o Neovim devolve o caminho
+-- real: sem isto a comparação de caminhos falha
+if not H.O.is_win then
+  H.tmp = vim.fs.normalize(vim.uv.fs_realpath(H.tmp) or H.tmp)
+end
+-- pergunta que o teste não esperava: sem ninguém no teclado o Neovim encerraria ali mesmo,
+-- com código 0 (parecia sucesso)
+vim.ui.input = function(opts, on_confirm)
+  H.ok(false, "pergunta sem resposta no teste", (opts or {}).prompt)
+  on_confirm(nil)
+end
 -- o estado real (prazo do SSH deste PC etc.) nunca é lido nem gravado pelos testes
 require("custom.servidores.seguranca.acessos_abertos").config.state_file = H.tmp .. "/seguranca.json"
 require("custom.servidores.servicos").stopped_file = H.tmp .. "/servicos-parados.json"

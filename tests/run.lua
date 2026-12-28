@@ -50,5 +50,10 @@ for _, area in ipairs(areas) do
 end
 
 vim.fn.delete(H.tmp, "rf")
+-- no Actions o log só abre com login; a anotação aparece para todos
+if vim.env.GITHUB_ACTIONS and H.fail > 0 then
+  local text = table.concat(H.failures, "\n"):gsub("%%", "%%25"):gsub("\r", ""):gsub("\n", "%%0A")
+  io.stdout:write("\n::error title=Testes que falharam::" .. text .. "\n")
+end
 io.stdout:write(("\n%d ok, %d falha(s) · %s\n"):format(H.pass, H.fail, H.O.name))
 os.exit(H.fail > 0 and 1 or 0)
