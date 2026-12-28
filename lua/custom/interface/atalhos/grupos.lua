@@ -19,6 +19,7 @@ M.groups = {
   ["<leader>f"] = { "Arquivos", "󰈞", "green" },
   ["<leader>g"] = { "Git", "󰊢", "orange" },
   ["<leader>gh"] = { "Trechos (hunks)", "󰊢", "orange" },
+  ["<leader>i"] = { "Painéis (IDE)", "󰕰", "azure" },
   ["<leader>j"] = { "Java", "󰬷", "red" },
   ["<leader>k"] = { "Cloud/Servidores", "󰒍", "purple" },
   ["<leader>ki"] = { "Rede/Conexão livre", "󰛳", "cyan" },
@@ -39,17 +40,88 @@ M.groups = {
   ["<leader>x"] = { "Diagnósticos", "󱖫", "green" },
 }
 
+-- Seções de cada grupo, na ordem em que aparecem: { título, teclas }. Só organiza
+-- a tela: tecla fora da lista vai para "Outros", e tecla que não existe é ignorada.
+M.sections = {
+  ["<leader>"] = {
+    { "Código", { "c", "r", "m", "j", "t", "d", "x" } },
+    { "Arquivos e busca", { "f", "s", " ", "/", ",", "e", ".", "S", ":" } },
+    { "Projeto", { "g", "D", "W", "R", "E", "T", "B" } },
+    { "IA e servidores", { "a", "k" } },
+    { "Janelas e editor", { "i", "b", "w", "\t", "`", "-", "|", "u", "U", "n", "K", "l", "L", "q" } },
+  },
+  ["<leader>a"] = {
+    { "Conversa", { "c", "f", "C", "r", "m", "b", "s" } },
+    { "Pedidos prontos", { "p", "e", "x", "R", "T", "D", "L" } },
+    { "Alterações propostas", { "a", "d", "q" } },
+  },
+  ["<leader>cx"] = {
+    { "Extrair", { "f", "F", "v", "s" } },
+    { "Inline", { "i", "I" } },
+    { "Prints de debug", { "p", "e", "l", "c" } },
+  },
+  ["<leader>d"] = {
+    { "Sessão", { "c", "a", "l", "C", "P", "t", "s" } },
+    { "Passo a passo", { "O", "i", "o", "j", "k", "g" } },
+    { "Pontos e valores", { "b", "B", "e", "w", "r", "u", "p" } },
+  },
+  ["<leader>E"] = {
+    { "Compilar e gravar", { "b", "u", "g", "f", "t", "s", "x", "X" } },
+    { "Monitor e portas", { "m", "q", "o", "p", "d", "v" } },
+    { "Projeto", { "n", "i", "N", "a", "e", "l", "c", "P", "U" } },
+  },
+  ["<leader>g"] = {
+    { "Repositório", { "g", "G", "s", "l", "L", "S" } },
+    { "Arquivo e linha", { "h", "d", "D", "f", "b", "B", "Y" } },
+    { "GitHub", { "i", "I", "p", "P" } },
+  },
+  ["<leader>k"] = {
+    { "Servidores", { "s", "r", "o", "m" } },
+    { "Publicar", { "w", "b", "x", "v" } },
+    { "Este PC", { "h", "A", "S", "p", "z" } },
+    { "Rede e containers", { "i", "d", "k" } },
+  },
+  ["<leader>kd"] = {
+    { "Ver e gerenciar", { "l", "d", "i" } },
+    { "Projeto", { "c", "b" } },
+    { "Limpeza", { "x" } },
+  },
+  ["<leader>ki"] = {
+    { "Saída para a internet", { "s", "p", "v", "o", "h" } },
+    { "Compartilhar e túneis", { "e", "P", "c", "t" } },
+    { "Rede local", { "n", "f" } },
+  },
+  ["<leader>m"] = {
+    { "Compilar e rodar", { "g", "b", "r", "R", "C", "G" } },
+    { "Alvo e ajustes", { "s", "B", "k", "p", "a", "i" } },
+    { "Depurar e testar", { "d", "D", "t" } },
+  },
+  ["<leader>s"] = {
+    { "Texto", { "g", "G", "w", "W", "b", "B", "r", "/", '"', "R" } },
+    { "Código", { "s", "S", "d", "D", "q", "l", "t", "T" } },
+    { "Neovim", { "h", "k", "c", "C", "a", "H", "i", "M", "m", "j", "u", "p", "n" } },
+  },
+  ["<leader>t"] = {
+    { "Rodar", { "r", "t", "T", "l", "w", "d", "a", "S" } },
+    { "Resultado", { "s", "o", "O" } },
+  },
+  ["<leader>T"] = {
+    { "Templates", { "n", "a", "e", "o" } },
+    { "Snippets", { "l", "s", "S" } },
+  },
+}
+
 -- cores (as mesmas usadas no which-key) → hex
 M.palette = {
-  azure = "#2f9bdb",
-  blue = "#4a8bdf",
-  cyan = "#3bc3c3",
-  green = "#5fb65f",
-  grey = "#9aa0a6",
-  orange = "#e59a3a",
-  purple = "#a86fd6",
-  red = "#e05a5a",
-  yellow = "#d6c24a",
+  azure = "#6b9bfa",
+  blue = "#56a8f5",
+  cyan = "#2aacb8",
+  green = "#5fad65",
+  grey = "#868a91",
+  orange = "#e08855",
+  purple = "#a571e6",
+  red = "#db5c5c",
+  yellow = "#d6ae58",
 }
 
 --- define os grupos de destaque AtalhosXxx (chamado uma vez no setup)
@@ -61,6 +133,7 @@ function M.setup_highlights()
   vim.api.nvim_set_hl(0, "AtalhosKey", { link = "Special", default = true })
   vim.api.nvim_set_hl(0, "AtalhosSep", { link = "Comment", default = true })
   vim.api.nvim_set_hl(0, "AtalhosGroup", { link = "Function", default = true })
+  vim.api.nvim_set_hl(0, "AtalhosSecao", { link = "Title", default = true })
 end
 
 --- grupo de destaque da cor de um grupo ("cyan" → "AtalhosCyan")

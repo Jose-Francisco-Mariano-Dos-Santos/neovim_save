@@ -23,7 +23,11 @@ local lines = {
   "# | sem separador |",
 }
 local blocks = T.find(lines, yes)
-ok(#blocks == 1 and blocks[1].first == 0 and blocks[1].last == 2, "acha só a tabela com separador", vim.inspect(blocks))
+ok(
+  #blocks == 1 and blocks[1].first == 0 and blocks[1].last == 2,
+  "acha só a tabela com separador",
+  vim.inspect(blocks)
+)
 local lay = T.layout(blocks[1])
 local function text(chunks)
   return table.concat(vim.tbl_map(function(c)
@@ -39,7 +43,11 @@ end) == 0, "fora de comentário não desenha")
 ---------------------------------------------------------------
 section("Links markdown")
 ok(L.slug("Por que isso existe?") == "por-que-isso-existe", "âncora no padrão do GitHub")
-ok(L.slug("Tipos e Memória `int` ##") == "tipos-e-memória-int", "acento fica, pontuação sai", L.slug("Tipos e Memória `int` ##"))
+ok(
+  L.slug("Tipos e Memória `int` ##") == "tipos-e-memória-int",
+  "acento fica, pontuação sai",
+  L.slug("Tipos e Memória `int` ##")
+)
 local line = "Veja [aqui](#x) e [b](b.md#y) e https://example.com/a."
 ok(L.at(line, 7) == "#x", "link sob o cursor")
 ok(L.at(line, 21) == "b.md#y", "segundo link na mesma linha")
@@ -114,3 +122,158 @@ ok(#missing == 0, "todo guia está no índice", table.concat(missing, " "))
 G.open()
 ok(vim.fs.basename(vim.api.nvim_buf_get_name(0)) == G.index, ":Guias sem nome abre o índice")
 vim.cmd("tabclose")
+
+---------------------------------------------------------------
+section("Tema JetBrains e painéis de IDE")
+do
+  local T = require("custom.interface.tema_jetbrains")
+  local bad = {}
+  for name, color in pairs(T.palette) do
+    if not color:match("^#%x%x%x%x%x%x$") then
+      bad[#bad + 1] = name
+    end
+  end
+  ok(#bad == 0, "toda cor da paleta é #rrggbb", table.concat(bad, " "))
+  ok(
+    type(T.opts().transparent) == "boolean" and T.opts().styles.floats == "dark",
+    "opções do tokyonight (flutuante sempre sólido)"
+  )
+  local line = T.lualine()
+  ok(
+    line.normal.c.bg == T.palette.panel and line.insert.a.fg ~= line.normal.a.fg,
+    "barra de status: fundo do painel e cor por modo"
+  )
+  ok(T.bufferline().buffer_selected.underline, "aba ativa tem o traço embaixo")
+
+  local P = require("custom.interface.paineis_ide")
+  local keys, dup, missing_fn = {}, {}, {}
+  for _, e in ipairs(P.list) do
+    if type(P[e[1]]) ~= "function" then
+      missing_fn[#missing_fn + 1] = e[1]
+    end
+  end
+  for _, k in ipairs(P.keys()) do
+    if keys[k[1]] then
+      dup[#dup + 1] = k[1]
+    end
+    keys[k[1]] = true
+  end
+  ok(#missing_fn == 0, "todo painel da lista tem função", table.concat(missing_fn, " "))
+  ok(
+    #dup == 0 and keys["<A-1>"] and keys["<leader>ip"],
+    "cada painel tem Alt+número e <leader>i",
+    table.concat(dup, " ")
+  )
+end
+
+section("Tabelas em comentários: só lê a árvore quando há linha separadora")
+do
+  local Tab = require("custom.interface.tabelas_markdown")
+  local calls = 0
+  local function check()
+    calls = calls + 1
+    return true
+  end
+  Tab.find({ "local a = b || c", "---@type string|nil", "-- a | b" }, check)
+  ok(calls == 0, "'|' solto não dispara a conferência", calls)
+  local found = Tab.find({ "-- | A | B |", "-- |---|:-:|", "-- | 1 | 2 |" }, check)
+  ok(#found == 1 and calls > 0, "tabela de verdade continua sendo achada", #found)
+end
+
+section("Janela de lista: cor no sinal, régua na seção e ajuda das teclas")
+do
+  local L = require("custom.base.janela_de_lista")
+  local v = L.view({
+    title = "Teste",
+    keys = { { "d", function() end, "remover" } },
+    render = function(set)
+      set({ "  SEÇÃO", "  ● no ar", "  texto todo", "  a  Agir" }, { [2] = "x" }, {
+        { 0, "Title" },
+        { 1, "DiagnosticOk" },
+        { 2, "DiagnosticWarn" },
+        { 3, "PainelAcoes", colunas = { 2 } },
+      })
+    end,
+  })
+  local ns = vim.api.nvim_get_namespaces().custom_lista
+  local by = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(v.buf, ns, 0, -1, { details = true })) do
+    by[m[2]] = { col = m[3], d = m[4] }
+  end
+  ok(by[0] and by[0].d.virt_text, "seção ganha régua")
+  ok(
+    by[1] and by[1].col == 2 and by[1].d.end_col == 2 + #"●" and by[1].d.hl_group == "PainelOk",
+    "só o sinal é colorido",
+    vim.inspect(by[1])
+  )
+  ok(by[2] and by[2].d.line_hl_group == "PainelAviso", "sem sinal, a linha toda", vim.inspect(by[2]))
+  ok(by[3] and by[3].d.hl_group == "PainelTecla", "tecla da ação em destaque")
+  ok(vim.fn.maparg("?", "n", false, true).buffer == 1, "? lista as teclas")
+  v.close()
+end
+
+section("Abertura rápida: o resto carrega depois do arquivo, uma vez só")
+do
+  local Q = require("custom.base.abertura_rapida")
+  local n = 0
+  local au = vim.api.nvim_create_autocmd("User", {
+    pattern = Q.event,
+    callback = function()
+      n = n + 1
+    end,
+  })
+  Q.setup()
+  local f = H.tmp .. "/abertura.txt"
+  vim.fn.writefile({ "x" }, f)
+  vim.cmd.edit(vim.fn.fnameescape(f))
+  local during = n
+  vim.wait(200, function()
+    return n > 0
+  end)
+  vim.cmd("edit!")
+  vim.wait(50)
+  ok(during == 0 or vim.v.vim_did_enter == 0, "não roda enquanto o arquivo está abrindo", during)
+  ok(n <= 1, "dispara no máximo uma vez", n)
+  vim.api.nvim_del_autocmd(au)
+
+  local original, started = vim.treesitter.start, {}
+  vim.treesitter.start = function(b, l)
+    started[#started + 1] = l or vim.bo[b].filetype
+  end
+  Q.defer_heavy_colors()
+  local b1, b2 = vim.api.nvim_create_buf(false, true), vim.api.nvim_create_buf(false, true)
+  vim.treesitter.start(b1, "lua")
+  ok(#started == 1, "linguagem leve: cor na hora", #started)
+  vim.treesitter.start(b1, "cpp")
+  vim.treesitter.start(b2, "cpp")
+  vim.api.nvim_buf_delete(b2, { force = true })
+  ok(#started == 1, "linguagem pesada: espera a tela", #started)
+  if vim.v.vim_did_enter == 0 then
+    vim.api.nvim_exec_autocmds("VimEnter", { modeline = false })
+  end
+  vim.wait(500, function()
+    return #started > 1
+  end)
+  ok(#started == 2, "depois recebe a cor (buffer fechado no meio é ignorado)", #started)
+  vim.treesitter.start(b1, "cpp")
+  ok(#started == 3, "da segunda vez em diante, na hora", #started)
+  vim.treesitter.start = original
+  vim.api.nvim_buf_delete(b1, { force = true })
+
+  local reads = 0
+  package.loaded["mason-registry.sources.github"] = {
+    get_all_package_specs = function()
+      reads = reads + 1
+      return { { name = "a" }, { name = "b" } }
+    end,
+  }
+  Q.reuse_mason_list()
+  local source = package.loaded["mason-registry.sources.github"]
+  local self = { data_file = f }
+  table.remove(source.get_all_package_specs(self))
+  ok(#source.get_all_package_specs(self) == 2 and reads == 1, "catálogo do Mason lido uma vez", reads)
+  vim.fn.writefile({ "catálogo novo" }, f)
+  source.get_all_package_specs(self)
+  ok(reads == 2, "e de novo quando o arquivo muda", reads)
+  package.loaded["mason-registry.sources.github"] = nil
+end

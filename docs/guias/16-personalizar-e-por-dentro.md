@@ -62,9 +62,13 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 |---|---|
 | reativar um plugin desligado | apagar a linha dele em `lua/plugins/desativados.lua` |
 | voltar o `vim-dadbod` | em `lua/plugins/banco_de_dados.lua`, apagar os três `enabled = false` e o spec do blink.cmp |
-| fundo sólido no tema | `transparent = false` em `lua/plugins/aparencia.lua` |
+| fundo transparente ou sólido | `<leader>uB` (lembra a escolha) |
+| uma cor do tema | tabela `M.palette` em `lua/custom/interface/tema_jetbrains.lua` |
+| voltar as cores originais do tokyonight | apagar `on_colors` e `on_highlights` de `M.opts()` nesse arquivo |
+| teclas dos painéis de IDE (`Alt+1`…) | tabela `M.list` em `lua/custom/interface/paineis_ide.lua` |
 | outro tema | `<leader>uC` para experimentar; fixe em `lua/plugins/aparencia.lua` |
 | nome, ícone ou cor de um grupo de atalhos | tabela `M.groups` em `lua/custom/interface/atalhos/grupos.lua` (cores: azure, blue, cyan, green, grey, orange, purple, red, yellow) |
+| em que seção do painel um atalho aparece | tabela `M.sections` em `lua/custom/interface/atalhos/grupos.lua` |
 | texto de um atalho no painel | `lua/custom/interface/atalhos/rotulos.lua` (até ~29 colunas para caber); apagar a linha volta ao original |
 | trocar o painel de atalhos pelo which-key (padrão do LazyVim) | apagar `lua/plugins/atalhos.lua` e o bloco do painel em `lua/config/autocmds.lua` |
 | voltar a tela inicial do LazyVim | apagar o bloco do dashboard (`folke/snacks.nvim`) em `lua/plugins/aparencia.lua` |
@@ -136,6 +140,12 @@ nvim --headless -u NONE -l tests/run.lua servidores   # só uma área
 ```
 
 O fim mostra `N ok, 0 falha(s) · <sistema>`; com falha, sai com código 1. Roda sem plugins, em qualquer sistema.
+
+Com os plugins (tema, LSP, atalhos e painéis de verdade), também no Linux, macOS e Windows:
+
+```bash
+nvim --headless -i NONE init.lua "+luafile tests/config_completa.lua"
+```
 
 **O que é testado** (no sistema de verdade):
 

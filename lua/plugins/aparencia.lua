@@ -12,20 +12,123 @@ local function lsp_names()
   return #names > 0 and ("󰒋 " .. table.concat(names, ", ")) or ""
 end
 
+local function wide()
+  return vim.o.columns >= 120
+end
+
+--- "nvim › lua › custom › tor.lua ●": caminho a partir da raiz do projeto.
+--- Em janela estreita ficam só as últimas partes.
+local function breadcrumbs()
+  local name = vim.api.nvim_buf_get_name(0)
+  if name == "" or vim.bo.buftype ~= "" then
+    return ""
+  end
+  local root = LazyVim.root()
+  name = vim.fs.normalize(name)
+  local inside = name:sub(1, #root + 1) == root .. "/"
+  local parts = vim.split(inside and name:sub(#root + 2) or vim.fn.fnamemodify(name, ":~"), "/", { trimempty = true })
+  if inside then
+    table.insert(parts, 1, vim.fs.basename(root))
+  end
+  local max = wide() and 6 or 2
+  if #parts > max then
+    parts = vim.list_extend({ "…" }, vim.list_slice(parts, #parts - max + 1))
+  end
+  -- "%" tem significado na barra de status
+  return (table.concat(parts, " › "):gsub("%%", "%%%%")) .. (vim.bo.modified and " ●" or "")
+end
+
+--- "LF  UTF-8  2 espaços"
+local function file_info()
+  local ends = { unix = "LF", dos = "CRLF", mac = "CR" }
+  local sw = vim.bo.shiftwidth > 0 and vim.bo.shiftwidth or vim.bo.tabstop
+  local enc = vim.bo.fileencoding ~= "" and vim.bo.fileencoding or vim.o.encoding
+  return ("%s  %s  %s"):format(
+    ends[vim.bo.fileformat] or "",
+    enc:upper(),
+    vim.bo.expandtab and sw .. " espaços" or "Tab " .. vim.bo.tabstop
+  )
+end
+
 local cmake_fts = { c = true, cpp = true, cmake = true }
 local has_cmake ---@type boolean?
 
 return {
-  -- Tema: tokyonight (variante moon do LazyVim) com fundo transparente — usa
-  -- o fundo do terminal. Janelas flutuantes (painel de atalhos, pickers) continuam
-  -- com fundo escuro para o texto não se misturar com o código atrás.
-  -- Para voltar ao fundo sólido: transparent = false.
+  -- Tema: cores da interface escura do JetBrains sobre o tokyonight
+  -- (lua/custom/interface/tema_jetbrains.lua). <leader>uB alterna entre fundo
+  -- sólido e transparente e lembra a escolha.
   {
     "folke/tokyonight.nvim",
+    opts = function(_, opts)
+      return vim.tbl_deep_extend("force", opts or {}, require("custom.interface.tema_jetbrains").opts())
+    end,
+  },
+
+  -- Painéis nas posições e teclas do JetBrains: Alt+1, Alt+6, Alt+F12... e <leader>i*
+  -- (lua/custom/interface/paineis_ide.lua)
+  {
+    "folke/snacks.nvim",
+    keys = function(_, keys)
+      keys = vim.list_extend(keys or {}, require("custom.interface.paineis_ide").keys())
+      keys[#keys + 1] = {
+        "<leader>uB",
+        function()
+          require("custom.interface.tema_jetbrains").toggle_transparent()
+        end,
+        desc = "Fundo Transparente (liga/desliga)",
+      }
+      return keys
+    end,
+  },
+
+  -- Explorador: sem a caixa de busca parada em cima (aparece ao apertar /)
+  {
+    "folke/snacks.nvim",
     opts = {
-      transparent = true,
-      styles = { sidebars = "transparent", floats = "dark" },
+      picker = {
+        sources = {
+          explorer = {
+            title = "Projeto",
+            layout = {
+              preset = "sidebar",
+              preview = false,
+              auto_hide = { "input" },
+              layout = { width = 38, min_width = 30 },
+            },
+          },
+        },
+      },
     },
+  },
+
+  -- Abas: planas, com um traço azul na ativa
+  {
+    "akinsho/bufferline.nvim",
+    opts = function(_, opts)
+      opts.options = vim.tbl_deep_extend("force", opts.options or {}, {
+        always_show_bufferline = true,
+        indicator = { style = "none" },
+        separator_style = { "", "" },
+        show_buffer_close_icons = true,
+        show_close_icon = false,
+        tab_size = 14,
+        max_name_length = 32,
+        truncate_names = false,
+      })
+      -- cabeçalho do painel da esquerda, no lugar das abas
+      for _, o in ipairs(opts.options.offsets or {}) do
+        if o.filetype == "snacks_layout_box" then
+          o.highlight, o.text_align = "PainelSecao", "left"
+          -- a Estrutura (Alt+7) usa o mesmo tipo de janela, à direita
+          o.text = function()
+            return Snacks.picker.get({ source = "explorer" })[1] and " Projeto" or " Painel"
+          end
+        end
+      end
+      if vim.o.background ~= "light" then
+        opts.highlights = require("custom.interface.tema_jetbrains").bufferline()
+      end
+    end,
   },
 
   -- Tela inicial (lua/custom/interface/tela_inicial.lua): situação do projeto e da máquina, menu em português.
@@ -51,6 +154,26 @@ return {
   {
     "nvim-lualine/lualine.nvim",
     opts = function(_, opts)
+      if vim.o.background ~= "light" then
+        opts.options.theme = require("custom.interface.tema_jetbrains").lualine()
+      end
+      opts.options.section_separators = ""
+      opts.options.component_separators = ""
+      -- esquerda: barra de navegação do JetBrains (projeto › pasta › arquivo › função)
+      local navic, diagnostics
+      for _, comp in ipairs(opts.sections.lualine_c) do
+        if type(comp) == "table" and comp[1] == "navic" then
+          navic = comp
+        elseif type(comp) == "table" and comp[1] == "diagnostics" then
+          diagnostics = comp
+        end
+      end
+      opts.sections.lualine_c = { { breadcrumbs, padding = { left = 1, right = 0 } }, navic }
+      -- direita: linha:coluna, fim de linha, codificação e recuo
+      opts.sections.lualine_y = { { "location", padding = { left = 1, right = 1 } }, { file_info, cond = wide } }
+      if diagnostics then
+        table.insert(opts.sections.lualine_x, 1, diagnostics)
+      end
       table.insert(opts.sections.lualine_x, 1, {
         lsp_names,
         cond = function()

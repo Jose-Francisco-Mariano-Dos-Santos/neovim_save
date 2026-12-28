@@ -179,9 +179,28 @@ de 4 espaços ou Google; `.editorconfig`; `rustfmt.toml`; `ruff.toml`).
 | `󰖟 5500` | Live Server ligado nessa porta |
 | `󰒍 2 fora` | o monitor de servidores achou 2 endereços fora do ar |
 
-**Tema:** tokyonight (moon) com fundo **transparente**, usando o fundo do terminal.
-Janelas flutuantes continuam escuras para o texto não se misturar. `<leader>uC`
-troca o tema na hora; fundo sólido fixo: [Personalizar](16-personalizar-e-por-dentro.md#desfazer-ou-mudar-cada-personalização).
+**Aparência:** as cores da interface escura das IDEs da JetBrains, abas com traço
+azul na ativa, barra de status plana com o caminho (`projeto › pasta › arquivo › função`)
+e, à direita, posição, fim de linha, codificação e recuo. `<leader>uB` troca entre fundo
+sólido e **transparente** (usa o fundo do terminal) e lembra a escolha; `<leader>uC`
+experimenta outros temas.
+
+**Painéis como numa IDE:** a mesma tecla abre e fecha.
+
+| Tecla | Ou | Painel |
+|---|---|---|
+| `Alt+1` | `<leader>ip` | projeto (arquivos), à esquerda |
+| `Alt+4` | `<leader>ir` | executar |
+| `Alt+5` | `<leader>id` | depurar |
+| `Alt+6` | `<leader>ix` | problemas, embaixo |
+| `Alt+7` | `<leader>is` | estrutura do arquivo, à direita |
+| `Alt+9` | `<leader>ig` | git (lazygit) |
+| `Alt+F12` | `<leader>it` | terminal, embaixo |
+
+Se `Alt+número` trocar a aba do **terminal** (o do XFCE faz isso), use `<leader>i` ou
+desligue esse atalho nas preferências dele. No **macOS**, `Alt` é a tecla Option: ligue
+"Option como Meta/Esc+" nas preferências do terminal (iTerm2, Terminal, Ghostty), ou use
+`<leader>i`, que funciona em qualquer sistema.
 
 **Markdown desenhado:** arquivos `.md` (como este) aparecem com tabelas de borda,
 títulos destacados e checkboxes. A linha do cursor mostra o texto cru para editar.
@@ -227,7 +246,7 @@ ou `main.cpp:42`), pastas e URLs. `<C-o>` volta.
 | mini.ai | objetos de texto normais + tree-sitter |
 | treesitter-context | o caminho (classe › função) na barra |
 | vim-dadbod e companhia | `<leader>D` ([Bancos de dados](10-bancos-de-dados.md)) |
-| todo-comments, persistence (sessões), catppuccin | nada (o tema é o tokyonight) |
+| todo-comments, persistence (sessões), catppuccin | nada (o tema é o tokyonight com as cores do JetBrains) |
 
 Para religar qualquer um: [Personalizar](16-personalizar-e-por-dentro.md#desfazer-ou-mudar-cada-personalização).
 

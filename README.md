@@ -124,6 +124,8 @@ Onde fica cada coisa no código e as convenções: [docs/ARQUITETURA.md](docs/AR
 | `<leader>sk` `<leader>?` `<leader>sr` `<leader>n` | procurar atalho · atalhos deste arquivo · buscar e substituir · histórico de avisos |
 | `gd` `gr` `K` `<leader>ca` `<leader>cr` `<leader>cf` `<leader>cs` | definição · usos · documentação · ações · renomear · formatar · símbolos |
 | `]d` `[d` `<leader>xx` `<leader>xX` | próximo/anterior erro · erros do arquivo · do projeto |
+| `<leader>ip` `ir` `id` `ix` `is` `ig` `it` | painéis de IDE: projeto · executar · depurar · problemas · estrutura · git · terminal (ou `Alt+1` `4` `5` `6` `7` `9` `F12`) |
+| `<leader>uB` | fundo sólido ou transparente |
 | `<leader>gg` `<leader>um` `<leader>uw` `<leader>uC` `<leader>l` `<leader>cm` | lazygit · markdown desenhado · quebra de linha · tema · plugins · Mason |
 | `<leader>db` `<leader>dc` `<leader>dO` `<leader>di` `<leader>do` `<leader>dw` `<leader>dt` | breakpoint · continuar · próxima linha · entrar · sair · valor · encerrar |
 | `<leader>tt` `<leader>tr` `<leader>ts` | testes do arquivo · o mais próximo · resumo |
@@ -184,6 +186,8 @@ Onde fica cada coisa no código e as convenções: [docs/ARQUITETURA.md](docs/AR
 
 ```bash
 nvim --headless -u NONE -l tests/run.lua    # tudo, em qualquer sistema, sem plugins
+# a config inteira, com os plugins (tema, LSP, painéis):
+nvim --headless -i NONE init.lua "+luafile tests/config_completa.lua"
 ```
 
 O CI roda no Ubuntu, macOS e Windows a cada mudança de código. O que é testado e os

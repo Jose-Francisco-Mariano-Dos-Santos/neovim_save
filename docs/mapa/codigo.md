@@ -163,7 +163,7 @@ RUNNER: executar / compilar / testar o projeto ou o arquivo atual.
 
 PAINEL DE PROJETO (\<leader>r, :Projeto): que projeto é, como vai rodar (argumentos, entrada, classe/alvo), o resultado da última vez e uma letra para cada ação. As letras repetem os atalhos antigos: \<leader>r + r = executar (o antigo \<leader>rr), + b = compilar, + f = só o arquivo... A lógica fica…
 
-- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/plugins/codigo.lua`
+- **Quem usa:** `lua/custom/base/inicializacao.lua`, `lua/custom/interface/paineis_ide.lua`, `lua/plugins/codigo.lua`
 - **Depende de:** `lua/custom/base/janela_de_lista.lua`, `lua/custom/codigo/cmake.lua`, `lua/custom/codigo/executar_projeto.lua`
 - **Testes que citam:** `tests/codigo.lua`
 - **Funções públicas:**

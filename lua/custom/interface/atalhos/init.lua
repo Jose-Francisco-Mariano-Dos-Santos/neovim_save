@@ -163,74 +163,153 @@ local function close()
   state.win, state.buf = nil, nil
 end
 
--- largura de exibição de uma célula "ícone · tecla → rótulo"
--- (ícone = 2 colunas, 1 espaço, tecla, seta de 3, rótulo)
-local function cell_width(it)
-  return 2 + 1 + vim.fn.strdisplaywidth(keylabel(it.key)) + 3 + vim.fn.strdisplaywidth(it.desc)
-end
-
---- desenha os itens; pagina quando não cabem na altura do terminal.
---- `page` é 0-base. Devolve o nº de páginas (o laço usa para o <Tab>).
-local function render(all_items, exact, prefix, page)
-  local n_all = #all_items
-  local cellw = 20
-  for _, it in ipairs(all_items) do
-    cellw = math.max(cellw, cell_width(it))
-  end
-  cellw = math.min(cellw + 2, 46)
-  local avail = vim.o.columns - 6
-  local cols = math.max(1, math.min(n_all > 0 and n_all or 1, math.floor(avail / cellw)))
-  -- altura útil: tira bordas (2), trilha e a possível linha de rodapé da paginação
-  local rows_fit = math.max(1, vim.o.lines - 7)
-  local per_page = cols * rows_fit
-  local npages = math.max(1, math.ceil(n_all / per_page))
-  page = math.max(0, math.min(page or 0, npages - 1))
-  -- fatia da página atual
-  local items = {}
-  for i = page * per_page + 1, math.min(n_all, (page + 1) * per_page) do
-    items[#items + 1] = all_items[i]
-  end
-  local n = #items
-  local rows = math.max(1, math.ceil(n / cols))
-
-  local lines, hls = {}, {}
-  for r = 1, rows do
-    lines[r] = " " -- margem esquerda; os offsets de destaque já contam com ela
-  end
-  for c = 0, cols - 1 do
-    for r = 1, rows do
-      local it = items[c * rows + r]
-      if it then
-        local line = lines[r]
-        local startb = #line
-        -- ícone com largura fixa de 2 colunas + 1 espaço antes da tecla (grupos
-        -- e ações alinham na mesma coluna, com respiro entre ícone e letra)
-        local glyph = (it.kind == "group" and (it.icon or "") ~= "") and it.icon or (it.kind == "group" and "+" or "")
-        local icon = glyph .. string.rep(" ", math.max(0, 2 - vim.fn.strdisplaywidth(glyph)))
-        local gap = " "
-        local key = keylabel(it.key)
-        local arrow = it.kind == "group" and " ▸ " or " → "
-        local cell = icon .. gap .. key .. arrow .. it.desc
-        if vim.fn.strdisplaywidth(cell) > cellw - 1 then
-          cell = vim.fn.strcharpart(cell, 0, cellw - 2) .. "…"
-        end
-        local iconend = startb + #icon
-        local kb = iconend + #gap
-        local ab = kb + #key
-        local db = ab + #arrow
-        local endb = startb + #cell
-        hls[#hls + 1] = { r - 1, kb, ab, "AtalhosKey" }
-        hls[#hls + 1] = { r - 1, ab, db, "AtalhosSep" }
-        if it.kind == "group" then
-          hls[#hls + 1] = { r - 1, startb, iconend, Grupos.hl(it.color) }
-          hls[#hls + 1] = { r - 1, db, endb, Grupos.hl(it.color) }
-        end
-        local pad = cellw - vim.fn.strdisplaywidth(cell)
-        lines[r] = line .. cell .. string.rep(" ", math.max(1, pad))
-      end
+local section_index
+--- seções definidas para o nível `prefix` (grupos.lua), ou nil
+local function sections_of(prefix)
+  if not section_index then
+    section_index = {}
+    for k, v in pairs(Grupos.sections) do
+      section_index[norm(k)] = v
     end
   end
-  if n == 0 then
+  return section_index[prefix]
+end
+
+--- separa os itens nas seções do grupo: { { título, itens }, ... }, ou nil
+local function split_sections(items, prefix)
+  local defs = sections_of(prefix)
+  if not defs then
+    return nil
+  end
+  local by_key, blocks, used = {}, {}, {}
+  for _, it in ipairs(items) do
+    by_key[it.key] = it
+  end
+  for _, d in ipairs(defs) do
+    local list = {}
+    for _, k in ipairs(d[2]) do
+      if by_key[k] and not used[k] then
+        used[k] = true
+        list[#list + 1] = by_key[k]
+      end
+    end
+    if #list > 0 then
+      blocks[#blocks + 1] = { d[1], list }
+    end
+  end
+  local rest = vim.tbl_filter(function(it)
+    return not used[it.key]
+  end, items)
+  if #rest > 0 then
+    blocks[#blocks + 1] = { "Outros", rest }
+  end
+  return #blocks > 1 and blocks or nil
+end
+
+--- distribui as seções em até `cols` colunas sem partir nenhuma, na menor
+--- altura possível. nil = não cabe (aí o painel pagina a lista simples).
+local function pack(blocks, cols, max_rows)
+  for rows = 2, max_rows do
+    local out, col, fits = {}, nil, true
+    for _, b in ipairs(blocks) do
+      local need = #b[2] + 1
+      if need > rows then
+        fits = false
+        break
+      end
+      if not col or #col + 1 + need > rows then
+        col = {}
+        out[#out + 1] = col
+      else
+        col[#col + 1] = false -- linha em branco entre seções
+      end
+      col[#col + 1] = { header = b[1] }
+      vim.list_extend(col, b[2])
+    end
+    if fits and #out <= cols then
+      return out
+    end
+  end
+end
+
+--- desenha os itens, em seções quando o grupo tem; pagina quando não cabem na
+--- altura do terminal. `page` é 0-base. Devolve o nº de páginas.
+local function render(all_items, exact, prefix, page)
+  local dw = vim.fn.strdisplaywidth
+  -- larguras do nível: ícone só se houver grupo; teclas alinhadas pela mais larga
+  local iconw, keyw = 0, 1
+  for _, it in ipairs(all_items) do
+    if it.kind == "group" then
+      iconw = 3
+    end
+    keyw = math.max(keyw, dw(keylabel(it.key)))
+  end
+  local cellw = 20
+  for _, it in ipairs(all_items) do
+    cellw = math.max(cellw, iconw + keyw + 2 + dw(it.desc) + (it.kind == "group" and 2 or 0))
+  end
+  cellw = math.min(cellw + 3, 46)
+  local n_all = #all_items
+  local cols = math.max(1, math.min(math.max(n_all, 1), math.floor((vim.o.columns - 6) / cellw)))
+  -- altura útil: tira bordas (2), barra de status, linha de comando e a paginação
+  local rows_fit = math.max(1, vim.o.lines - 7)
+
+  local blocks = split_sections(all_items, prefix)
+  local columns = blocks and pack(blocks, cols, rows_fit)
+  local npages = 1
+  if not columns then
+    local per_page = cols * rows_fit
+    npages = math.max(1, math.ceil(n_all / per_page))
+    page = math.max(0, math.min(page or 0, npages - 1))
+    local items = vim.list_slice(all_items, page * per_page + 1, math.min(n_all, (page + 1) * per_page))
+    local rows = math.max(1, math.ceil(#items / cols))
+    columns = {}
+    for i, it in ipairs(items) do
+      local c = math.floor((i - 1) / rows) + 1
+      columns[c] = columns[c] or {}
+      table.insert(columns[c], it)
+    end
+  end
+  cols = math.max(1, #columns)
+
+  local nrows = 1
+  for _, c in ipairs(columns) do
+    nrows = math.max(nrows, #c)
+  end
+  local lines, hls = {}, {}
+  for r = 1, nrows do
+    local line = "  " -- margem esquerda; os offsets de destaque já contam com ela
+    for _, col in ipairs(columns) do
+      local it = col[r]
+      local text = ""
+      if it and it.header then
+        text = it.header
+        hls[#hls + 1] = { r - 1, #line, #line + #text, "AtalhosSecao" }
+      elseif it then
+        local group = it.kind == "group"
+        local glyph = group and ((it.icon or "") ~= "" and it.icon or "+") or ""
+        local icon = glyph .. (" "):rep(math.max(0, iconw - dw(glyph)))
+        local key = keylabel(it.key)
+        local head = icon .. key .. (" "):rep(keyw - dw(key) + 2)
+        local room = cellw - 1 - dw(head) - (group and 2 or 0)
+        local desc = it.desc
+        if dw(desc) > room then
+          desc = vim.fn.strcharpart(desc, 0, room - 1) .. "…"
+        end
+        text = head .. desc .. (group and " ›" or "")
+        local at = #line
+        if group then
+          hls[#hls + 1] = { r - 1, at, at + #glyph, Grupos.hl(it.color) }
+          hls[#hls + 1] = { r - 1, at + #head, at + #head + #desc, "AtalhosGroup" }
+          hls[#hls + 1] = { r - 1, at + #head + #desc, at + #text, "AtalhosSep" }
+        end
+        hls[#hls + 1] = { r - 1, at + #icon, at + #icon + #key, "AtalhosKey" }
+      end
+      line = line .. text .. (" "):rep(math.max(0, cellw - dw(text)))
+    end
+    lines[r] = line
+  end
+  if n_all == 0 then
     lines = { exact and "  <CR> executa este atalho · <Esc> fecha" or "  (sem atalhos aqui)" }
   end
   -- rodapé só quando há mais de uma página (terminal baixo com muitos atalhos)
@@ -242,7 +321,7 @@ local function render(all_items, exact, prefix, page)
 
   -- trilha: nome do grupo atual (ou ␣ na raiz do <leader>)
   local g = groups()[prefix]
-  local crumb = g and g[1] or (prefix:gsub(leader(), "␣", 1):gsub("%s", "␣"))
+  local crumb = prefix == leader() and "Atalhos" or g and g[1] or (prefix:gsub(leader(), "␣", 1):gsub("%s", "␣"))
   local title = (" %s%s "):format(crumb, exact and "  ·  <CR> executa" or "")
 
   local width = math.min(cols * cellw + 2, vim.o.columns - 4)
@@ -400,6 +479,11 @@ M._norm = norm
 function M.setup(opts)
   opts = opts or {}
   Grupos.setup_highlights()
+  -- trocar de tema limpa os destaques
+  api.nvim_create_autocmd("ColorScheme", {
+    group = api.nvim_create_augroup("custom_atalhos_cores", { clear = true }),
+    callback = Grupos.setup_highlights,
+  })
   -- menu do <leader> em normal e visual
   vim.keymap.set("n", "<leader>", function()
     M.open({ mode = "n" })

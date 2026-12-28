@@ -52,11 +52,12 @@ function M.root(buf)
   local name = vim.bo[buf or 0].buftype == "" and vim.api.nvim_buf_get_name(buf or 0) or "" -- terminal/quickfix: usa o cwd
   local start = name ~= "" and name or (vim.fn.getcwd() .. "/_")
   local root
+  local home = vim.fs.normalize(vim.uv.os_homedir() or "~") -- $HOME não existe no Windows
   for dir in vim.fs.parents(start) do
     if exists(dir .. "/CMakeLists.txt") then
       root = dir
     end
-    if dir == vim.env.HOME then
+    if vim.fs.normalize(dir) == home then
       break
     end
   end

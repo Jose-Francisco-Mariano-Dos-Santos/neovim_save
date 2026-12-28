@@ -70,8 +70,12 @@ end
 function M.find(lines, is_comment)
   local blocks, i = {}, 1
   while i < #lines do
-    local pre, head = M.split(lines[i])
-    local pre2, delim = M.split(lines[i + 1])
+    local pre, head, pre2, delim
+    -- filtro barato: só vale dividir se a linha de baixo parece separadora (|--, | :-)
+    if lines[i + 1]:find("|[%s:]*%-") then
+      pre, head = M.split(lines[i])
+      pre2, delim = M.split(lines[i + 1])
+    end
     local aligns = pre and pre == pre2 and M.delimiter(delim)
     if aligns and is_comment(i - 1, #pre) then
       local b = { first = i - 1, prefix = pre, aligns = aligns, rows = { M.cells(head) } }
@@ -139,7 +143,7 @@ function M.layout(b)
   return lines
 end
 
-local function comment_checker(buf)
+local function new_checker(buf)
   local parser = vim.treesitter.get_parser(buf, nil, { error = false })
   if not parser then
     -- sem tree-sitter: o prefixo precisa ter algo além de espaços
@@ -159,6 +163,17 @@ local function comment_checker(buf)
       node = node:parent()
     end
     return false
+  end
+end
+
+--- O parse do arquivo inteiro (com as linguagens embutidas) é caro e roda a cada
+--- mudança: só acontece se M.find achar mesmo uma linha separadora (|---|).
+--- Ter "|" no texto (tipos, "a || b") não basta.
+local function comment_checker(buf)
+  local check
+  return function(row, col)
+    check = check or new_checker(buf)
+    return check(row, col)
   end
 end
 

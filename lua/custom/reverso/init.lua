@@ -127,11 +127,13 @@ function M.lines(ctx, width)
     return text .. string.rep(" ", math.max(1, col - vim.fn.strdisplaywidth(text)))
   end
   for _, section in ipairs(M.sections(ctx)) do
-    add("  " .. string.rep("─", width - 4), "Comment")
-    add("  " .. section.title, "Comment")
+    add("")
+    add("  " .. section.title, "Title")
     local acts = section.list
     for i = 1, #acts, 2 do
-      add("  " .. cell(acts[i]) .. (acts[i + 1] and (acts[i + 1][1] .. "  " .. acts[i + 1][2]) or ""))
+      local left = "  " .. cell(acts[i])
+      add(left .. (acts[i + 1] and (acts[i + 1][1] .. "  " .. acts[i + 1][2]) or ""))
+      hl[#hl + 1] = { #lines - 1, "PainelAcoes", colunas = { 2, acts[i + 1] and #left or nil } }
     end
   end
   return lines, hl

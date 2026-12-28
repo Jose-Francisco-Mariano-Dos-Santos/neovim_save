@@ -75,6 +75,23 @@ Seguir links markdown com o cursor em cima: [texto](#secao) título deste arquiv
   - `under_cursor()`: Link sob o cursor; se houver, segue e devolve true
   - `setup()`
 
+## `lua/custom/interface/paineis_ide.lua`
+
+PAINÉIS DE IDE: as janelas de ferramenta com a posição e as teclas do JetBrains, usando o que a config já tem. A mesma tecla abre e fecha.
+
+- **Quem usa:** `lua/plugins/aparencia.lua`
+- **Depende de:** `lua/custom/codigo/painel_do_projeto.lua`
+- **Testes que citam:** `tests/config_completa.lua`, `tests/interface.lua`
+- **Funções públicas:**
+  - `project()`
+  - `problems()`
+  - `structure()`
+  - `run()`
+  - `debug()`
+  - `git()`
+  - `terminal()`
+  - `keys()`: atalhos no formato do lazy.nvim (lua/plugins/aparencia.lua)
+
 ## `lua/custom/interface/tabelas_markdown.lua`
 
 Tabelas markdown dentro de comentários (e docstrings) de qualquer linguagem, desenhadas com bordas e colunas alinhadas:
@@ -106,3 +123,17 @@ Tela inicial (snacks.dashboard) em seções sem moldura: título + régua fina, 
   - `projects()`: Projetos: as teclas continuam a contagem de Recentes
   - `startup()`: rodapé: "⚡ Neovim carregou 4/52 plugins em 140ms" (versão em PT do section "startup")
   - `keys()`
+
+## `lua/custom/interface/tema_jetbrains.lua`
+
+TEMA JETBRAINS: as cores da interface escura das IDEs da JetBrains (a "New UI") aplicadas sobre o tokyonight, que já é carregado: só troca a paleta, sem plugin novo e sem custo na abertura.
+
+- **Quem usa:** `lua/plugins/aparencia.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/interface.lua`
+- **Funções públicas:**
+  - `is_transparent()`
+  - `opts()`: opções do tokyonight
+  - `toggle_transparent()`
+  - `lualine()`: barra de status plana, uma cor só, como a do JetBrains
+  - `bufferline()`: abas planas; a ativa tem o traço azul embaixo

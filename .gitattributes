@@ -1,0 +1,6 @@
+# LF em todos os sistemas: com CRLF (padrão do git no Windows) os scripts sh/bash quebram
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary

@@ -2,6 +2,23 @@
 local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))
 vim.opt.rtp:prepend(root)
 
+-- área de transferência só dos testes: a do sistema pode não responder (o xclip fica
+-- esperando o dono da seleção) e guarda o que a pessoa copiou
+do
+  local clip = { {}, "v" }
+  local function copy(lines, kind)
+    clip = { lines, kind }
+  end
+  local function paste()
+    return clip
+  end
+  vim.g.clipboard = {
+    name = "testes",
+    copy = { ["+"] = copy, ["*"] = copy },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
+end
+
 local H = { root = root, pass = 0, fail = 0 }
 H.O = require("custom.base.sistema_operacional")
 

@@ -7,7 +7,7 @@ name: portabilidade
 # minutos do GitHub Actions). Dá para rodar à mão na aba Actions.
 on:
   push:
-    paths: ["lua/**", "bin/**", "tests/**", "templates/**", "snippets/**", "init.lua", ".github/workflows/**"]
+    paths: ["lua/**", "bin/**", "tests/**", "templates/**", "snippets/**", "init.lua", "lazy-lock.json", ".github/workflows/**"]
   pull_request:
   workflow_dispatch:
 
@@ -53,6 +53,22 @@ jobs:
         env:
           NVIM_TESTE_LAB: ${{ runner.os == 'Linux' && '1' || '' }}
         run: nvim --headless -u NONE -l tests/run.lua
+
+      # a config inteira, com os plugins: instala do zero e abre um arquivo
+      - name: Config completa (plugins, tema, LSP, painéis)
+        shell: bash
+        timeout-minutes: 15
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: "true"
+        run: |
+          export XDG_CONFIG_HOME="${RUNNER_TEMP//\\//}/cfg"
+          mkdir -p "$XDG_CONFIG_HOME"
+          cp -r . "$XDG_CONFIG_HOME/nvim"
+          cd "$XDG_CONFIG_HOME/nvim"
+          nvim --headless "+Lazy! restore" +qa
+          nvim --headless -i NONE init.lua "+luafile tests/config_completa.lua"
 
       - name: DevCheck (lista o que este sistema teria que instalar)
         run: nvim -l lua/custom/manutencao/devcheck.lua --list

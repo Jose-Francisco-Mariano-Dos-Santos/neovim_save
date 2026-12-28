@@ -160,7 +160,10 @@ end
 local esp_keys, ed_keys = spec_keys("placas"), spec_keys("editor")
 ok(ed_keys["<leader>E"] and ed_keys["<leader>E"][2] == false, "editor.lua desliga o Explorer em <leader>E")
 for _, lhs in ipairs({ "<leader>E", "<leader>Ed", "<leader>Ev" }) do
-  ok(lhs == "<leader>E" and not esp_keys[lhs] or esp_keys[lhs], "placas.lua: " .. lhs .. (lhs == "<leader>E" and " solto não existe" or " existe"))
+  ok(
+    lhs == "<leader>E" and not esp_keys[lhs] or esp_keys[lhs],
+    "placas.lua: " .. lhs .. (lhs == "<leader>E" and " solto não existe" or " existe")
+  )
 end
 local Esp = require("custom.codigo.placas")
 ok(type(Esp.detectar) == "function" and type(Esp.usb) == "function", "esp tem detectar() e usb()")
@@ -175,3 +178,52 @@ for _, s in ipairs(dofile(H.root .. "/lua/plugins/placas.lua")) do
   end
 end
 ok(#rep == 0, "placas.lua sem tecla repetida", table.concat(rep, " "))
+
+section("Atalhos: seções dos grupos grandes")
+do
+  local bad = {}
+  for prefix, defs in pairs(G.sections) do
+    local seen = {}
+    for _, def in ipairs(defs) do
+      for _, key in ipairs(def[2]) do
+        if seen[key] then
+          bad[#bad + 1] = prefix .. key
+        end
+        seen[key] = true
+      end
+    end
+    if prefix ~= "<leader>" and not G.groups[prefix] then
+      bad[#bad + 1] = prefix .. " (grupo não existe)"
+    end
+  end
+  ok(#bad == 0, "nenhuma tecla repetida e todo grupo existe", table.concat(bad, " "))
+
+  -- nada pode sumir da tela: tecla fora das seções cai em "Outros"
+  local keys = { "b", "m", "n", "Z" }
+  for _, k in ipairs(keys) do
+    vim.keymap.set("n", "<leader>E" .. k, function() end, { desc = "Item " .. k })
+  end
+  -- guarda o que o painel escreve na janela dele
+  local shown, set_lines = "", vim.api.nvim_buf_set_lines
+  vim.api.nvim_buf_set_lines = function(b, first, last, strict, lines)
+    shown = shown .. table.concat(lines, "\n")
+    return set_lines(b, first, last, strict, lines)
+  end
+  vim.api.nvim_feedkeys(tc("<Esc>"), "nt", false)
+  local good, why = pcall(A.open, { prefix = "<leader>E", mode = "n" })
+  vim.api.nvim_buf_set_lines = set_lines
+  ok(good, "o painel abre", why)
+  local all = true
+  for _, k in ipairs(keys) do
+    all = all and shown:find("Item " .. k, 1, true) ~= nil
+  end
+  ok(all, "todos os atalhos do grupo aparecem", shown)
+  ok(
+    shown:find("Compilar e gravar", 1, true) and shown:find("Outros", 1, true),
+    "com os títulos das seções e 'Outros'",
+    shown
+  )
+  for _, k in ipairs(keys) do
+    vim.keymap.del("n", "<leader>E" .. k)
+  end
+end

@@ -220,7 +220,9 @@ function M.lines(ctx, width)
     return text .. string.rep(" ", math.max(1, col - vim.fn.strdisplaywidth(text)))
   end
   for i = 1, #acts, 2 do
-    add("  " .. cell(acts[i]) .. (acts[i + 1] and (acts[i + 1][1] .. "  " .. acts[i + 1][2]) or ""))
+    local left = "  " .. cell(acts[i])
+    add(left .. (acts[i + 1] and (acts[i + 1][1] .. "  " .. acts[i + 1][2]) or ""))
+    hl[#hl + 1] = { #lines - 1, "PainelAcoes", colunas = { 2, acts[i + 1] and #left or nil } }
   end
   return lines, hl
 end
@@ -284,13 +286,17 @@ function M.set_input(ctx)
   local s = R.settings(ctx.key)
   local dir = ctx.root or vim.fs.dirname(ctx.file)
   local items = { "(nenhuma: digitar no terminal)" }
-  vim.list_extend(items, M.input_candidates(dir))
+  local is_file = {} -- só os arquivos (no Windows o caminho começa com "C:", não com "/")
+  for _, f in ipairs(M.input_candidates(dir)) do
+    items[#items + 1] = f
+    is_file[f] = true
+  end
   items[#items + 1] = "Criar input.txt…"
   vim.ui.select(items, {
     prompt = "Entrada do programa",
     format_item = function(p)
       local cur = (p == s.input) or (not s.input and p == items[1])
-      return (cur and "● " or "  ") .. (p:sub(1, 1) == "/" and vim.fs.relpath(dir, p) or p)
+      return (cur and "● " or "  ") .. ((is_file[p] and vim.fs.relpath(dir, p)) or p)
     end,
   }, function(p, idx)
     if not p then

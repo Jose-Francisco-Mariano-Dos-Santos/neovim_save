@@ -80,7 +80,7 @@ precisa de um compilador C: o DevCheck instala o **WinLibs** (gcc/make/gdb).
 |---|---|
 | **Fonte** | uma **Nerd Font** (o DevCheck instala a *JetBrainsMono Nerd Font*) escolhida nas preferências do terminal; sem ela, os ícones viram quadrados |
 | **Terminal** | Windows: Windows Terminal · macOS: iTerm2, WezTerm ou Ghostty · Linux: qualquer um moderno |
-| **Fundo** | o tema é transparente e usa o fundo do terminal: escuro, ou com imagem/blur, fica melhor |
+| **Fundo** | sólido por padrão; com `<leader>uB` fica transparente e usa o fundo do terminal (escuro, ou com imagem/blur) |
 | **Área de transferência** | Linux: xclip/wl-clipboard · macOS: nativo · Windows: win32yank (o DevCheck instala) |
 
 ## DevCheck: o que falta instalar

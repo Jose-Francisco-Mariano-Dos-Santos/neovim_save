@@ -4,6 +4,18 @@
 
 [Índice](00-indice.md)
 
+## `lua/custom/base/abertura_rapida.lua`
+
+ABERTURA RÁPIDA: mostra o arquivo primeiro e liga o resto em seguida.
+
+- **Quem usa:** `lua/plugins/abertura.lua`
+- **Depende de:** nenhum módulo da config
+- **Testes que citam:** `tests/interface.lua`
+- **Funções públicas:**
+  - `defer_heavy_colors()`: Na primeira vez que uma linguagem pesada aparece, o texto é mostrado com a cor
+  - `setup()`
+  - `reuse_mason_list()`: Guarda a lista de pacotes já lida enquanto o arquivo do catálogo não mudar.
+
 ## `lua/custom/base/arquivos_repetidos.lua`
 
 REPETIDOS: junta arquivos idênticos de pastas que trazem o mesmo conteúdo (hardlink: o arquivo continua em cada pasta, mas ocupa o disco uma vez só).
@@ -48,7 +60,7 @@ LISTA: janela flutuante genérica com itens, teclas e atualização. Usada pelas
 
 - **Quem usa:** `lua/custom/codigo/painel_do_projeto.lua`, `lua/custom/manutencao/espaco_em_disco.lua`, `lua/custom/rede/chisel.lua`, `lua/custom/rede/conexao_atual.lua`, `lua/custom/rede/hotspot.lua`, `lua/custom/rede/proxy.lua`, `lua/custom/rede/tor.lua`, `lua/custom/rede/vpn.lua`, `lua/custom/reverso/init.lua`, `lua/custom/servidores/este_pc/chaves_ssh.lua`, `lua/custom/servidores/gerenciar_servidores.lua`, `lua/custom/servidores/monitor.lua`, `lua/custom/servidores/painel_geral.lua`, `lua/custom/servidores/portas_e_rede_local.lua`, `lua/custom/servidores/seguranca/init.lua`, `lua/custom/servidores/servicos.lua`, `lua/custom/servidores/tuneis_ssh.lua`
 - **Depende de:** nenhum módulo da config
-- **Testes que citam:** nenhum pelo nome
+- **Testes que citam:** `tests/interface.lua`
 - **Funções públicas:**
   - `view(opts)`
 

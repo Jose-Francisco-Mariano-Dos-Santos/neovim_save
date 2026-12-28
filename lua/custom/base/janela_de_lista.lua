@@ -10,6 +10,14 @@
 --     fit = true,   -- altura acompanha o conteúdo
 --   })
 --   v.refresh() · v.item() · v.close()
+--
+-- Aparência (igual em todas as telas, a partir do destaque que cada uma já dá):
+--   "Title"         seção, com uma régua até a borda
+--   "Diagnostic*"   a cor vai só no sinal de estado (● ○ ◐ ◌ ✓ ✗) quando a linha
+--                   começa por um; sem sinal, na linha toda
+--   "PainelAcoes"   linha de ações: { linha, "PainelAcoes", colunas = {2, 34} }
+--                   põe a tecla que começa em cada coluna (em bytes) em destaque
+--   "?"             lista todas as teclas (se a tela não usar "?" para ajuda)
 ------------------------------------------------------------------
 local M = {}
 local api, uv = vim.api, vim.uv
@@ -28,7 +36,81 @@ local api, uv = vim.api, vim.uv
 
 local ns = api.nvim_create_namespace("custom_lista")
 
+-- cores: o tema define (interface/tema_jetbrains.lua); com outro tema valem estas
+local links = {
+  PainelSecao = "Title",
+  PainelRegua = "WinSeparator",
+  PainelTexto = "NormalFloat",
+  PainelApagado = "Comment",
+  PainelTecla = "Special",
+  PainelCursor = "CursorLine",
+  PainelOk = "DiagnosticOk",
+  PainelAviso = "DiagnosticWarn",
+  PainelErro = "DiagnosticError",
+}
+local state_hl = { DiagnosticOk = "PainelOk", DiagnosticWarn = "PainelAviso", DiagnosticError = "PainelErro" }
+local signs = {}
+for _, c in ipairs({ "●", "○", "◐", "◌", "✓", "✗", "✔", "✘", "⚠", "󰄬", "󰅖" }) do
+  signs[c] = true
+end
+
+--- pinta a linha `row` (0-based) conforme o destaque pedido pela tela
+local function paint(buf, row, line, h, width)
+  local group = h[2]
+  if group == "PainelAcoes" then
+    for _, col in ipairs(h.colunas or {}) do
+      local key = line:sub(col + 1):match("^%S+")
+      if key then
+        api.nvim_buf_set_extmark(buf, ns, row, col, { end_col = col + #key, hl_group = "PainelTecla" })
+      end
+    end
+    return
+  end
+  if group == "Title" then
+    local fill = width - vim.fn.strdisplaywidth(line) - 3
+    api.nvim_buf_set_extmark(buf, ns, row, 0, {
+      end_col = #line,
+      hl_group = "PainelSecao",
+      virt_text = fill > 3 and { { ("─"):rep(fill), "PainelRegua" } } or nil,
+      virt_text_pos = "eol",
+      hl_mode = "combine",
+    })
+    return
+  end
+  if line:find("^%s*─+%s*$") then
+    group = "PainelRegua"
+  elseif group == "Comment" then
+    group = "PainelApagado"
+  elseif state_hl[group] then
+    local indent, sign = line:match("^(%s*)([^%s\128-\191][\128-\191]*)")
+    group = state_hl[group]
+    if signs[sign] then
+      api.nvim_buf_set_extmark(buf, ns, row, #indent, { end_col = #indent + #sign, hl_group = group })
+      return
+    end
+  end
+  api.nvim_buf_set_extmark(buf, ns, row, 0, { line_hl_group = group })
+end
+
+--- rodapé com a tecla em destaque: { "d remover", ... } → { {" d ", tecla}, {"remover ", texto} }
+local function footer_chunks(help)
+  local out = { { " ", "FloatFooter" } }
+  for _, h in ipairs(help) do
+    local key, text = h:match("^(%S+) ([^=].*)$")
+    if key then
+      out[#out + 1] = { key, "PainelTecla" }
+      out[#out + 1] = { " " .. text .. "  ", "FloatFooter" }
+    else
+      out[#out + 1] = { h .. "  ", "FloatFooter" }
+    end
+  end
+  return out
+end
+
 function M.view(opts)
+  for name, link in pairs(links) do
+    api.nvim_set_hl(0, name, { link = link, default = true })
+  end
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].filetype = "servers"
@@ -36,7 +118,14 @@ function M.view(opts)
   local height = math.min(32, vim.o.lines - 6)
   -- refresh_key = false: a letra "r" fica livre para os atalhos da tela
   local refresh_key = opts.refresh_key == nil and "r" or opts.refresh_key
+  local own_help = false
+  for _, k in ipairs(opts.keys or {}) do
+    own_help = own_help or k[1] == "?"
+  end
   local help = { "q sair" }
+  if not own_help and #(opts.keys or {}) > 0 and not opts.footer then
+    help[2] = "? teclas"
+  end
   if refresh_key then
     help[#help + 1] = refresh_key .. " atualizar"
   end
@@ -65,11 +154,12 @@ function M.view(opts)
     style = "minimal",
     title = " " .. opts.title .. " ",
     title_pos = "center",
-    footer = " " .. table.concat(help, " · ") .. " ",
+    footer = footer_chunks(help),
     footer_pos = "center",
   })
   vim.wo[win].cursorline = true
   vim.wo[win].wrap = false
+  vim.wo[win].winhl = "CursorLine:PainelCursor"
 
   local v = { buf = buf, win = win, items = {} }
   local timer, placed
@@ -105,10 +195,13 @@ function M.view(opts)
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
     for _, h in ipairs(hl or {}) do
       if h[1] < #lines then
-        api.nvim_buf_set_extmark(buf, ns, h[1], 0, { line_hl_group = h[2] })
+        paint(buf, h[1], lines[h[1] + 1], h, width)
       end
     end
     v.items = items or {}
+    if api.nvim_win_is_valid(win) then
+      vim.wo[win].cursorline = next(v.items) ~= nil -- sem itens não há o que escolher
+    end
     -- na primeira carga, o cursor vai para o primeiro item (pula o cabeçalho)
     if not placed and next(v.items) and api.nvim_win_is_valid(win) then
       placed = true
@@ -142,6 +235,24 @@ function M.view(opts)
   for _, k in ipairs(opts.keys or {}) do
     map(k[1], function()
       k[2](v.item(), v)
+    end)
+  end
+  if not own_help then
+    map("?", function()
+      local all = { { "q", "sair" } }
+      if refresh_key then
+        all[#all + 1] = { refresh_key, "atualizar" }
+      end
+      if opts.every then
+        all[#all + 1] = { "a", "atualizar sozinho (liga/desliga)" }
+      end
+      for _, k in ipairs(opts.keys or {}) do
+        all[#all + 1] = { k[1], k[3] or "" }
+      end
+      local text = vim.tbl_map(function(k)
+        return ("%-6s %s"):format(k[1], k[2])
+      end, all)
+      vim.notify(table.concat(text, "\n"), vim.log.levels.INFO, { title = opts.title .. " · teclas" })
     end)
   end
   if opts.every then
