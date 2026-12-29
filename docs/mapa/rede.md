@@ -6,7 +6,7 @@
 
 ## `lua/custom/rede/chisel.lua`
 
-REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia SSH e até o cloudflared, o chisel costuma passar porque parece tráfego web comum. Precisa de um SERVIDOR chisel seu (numa VPS pública): no servidor: chisel server --port 8080 --reverse neste PC: chisel client https://vps:8080…
+REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia SSH e até o cloudflared, o chisel costuma passar porque parece tráfego web comum. Precisa de um SERVIDOR chisel seu (numa VPS pública): no servidor: AUTH=usuario:senha chisel server --port 8080 --reverse neste PC: AUTH=usuari…
 
 - **Quem usa:** `lua/custom/rede/init.lua`, `lua/custom/rede/publicar_de_qualquer_rede.lua`, `lua/custom/servidores/compartilhar/init.lua`, `lua/custom/servidores/este_pc/acesso_remoto.lua`
 - **Depende de:** `lua/custom/base/avisos_e_perguntas.lua`, `lua/custom/base/janela_de_lista.lua`, `lua/custom/base/sistema_operacional.lua`, `lua/custom/manutencao/devcheck.lua`, `lua/custom/servidores/executar_com_previa.lua`, `lua/custom/servidores/seguranca/acessos_abertos.lua`

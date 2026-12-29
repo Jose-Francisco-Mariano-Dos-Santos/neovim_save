@@ -41,6 +41,7 @@ return {
       { "<leader>Ud", call("custom.projetos.executar_e_compactar", "decompress"), desc = "Descompactar" },
       { "<leader>Ue", call("custom.projetos.executar_e_compactar", "send_file"), desc = "Enviar (scp/cp)" },
       { "<leader>Ug", call("custom.interface.guias", "open"), desc = "Guias (como fazer)" },
+      { "<leader>Um", call("custom.interface.guias", "manual"), desc = "Manual (cada ferramenta a fundo)" },
     },
     opts = {
       picker = {

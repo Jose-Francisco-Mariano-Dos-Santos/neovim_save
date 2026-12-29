@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** Node/npm para projetos JS (`:DevCheck` grupo Essencial);
 > Chrome/Chromium ou Firefox para o debug (grupo Web). Site estático não precisa de nada.
 > **No fim você sabe:** editar um site vendo o resultado a cada `:w`, abrir no
@@ -79,12 +80,13 @@ Para testar no celular **da mesma rede Wi-Fi**, sem servidor nenhum:
 
 O que fica aberto aparece em `<leader>kz` (Segurança), com prazo para fechar.
 
+> [!WARNING]
 > Não confunda com o "IP:porta" do deploy: aquele publica **num servidor** para a
 > internet ([Publicar](06-publicar.md#as-5-formas-de-publicar)). Este é **o seu PC na sua rede**.
 
 ## Debug no navegador
 
-Num arquivo JS/TS/HTML/Vue/Svelte, `F5` (ou `<leader>dc`) oferece:
+Num arquivo JS/TS/HTML/Vue/Svelte, `<leader>dc` oferece:
 - **Chrome/Chromium**, com o site aberto e **parando nos breakpoints** que você marcou com `<leader>db`;
 - **anexar** a um Chrome já aberto com depuração na porta 9222;
 - **Firefox**.
@@ -93,7 +95,7 @@ Em HTML puro, o Live Server sobe sozinho. No macOS os navegadores são procurado
 em `/Applications`; no Windows, em Arquivos de Programas.
 
 **Exemplo:** num `app.js`, marque `<leader>db` dentro do `addEventListener("click", …)`,
-`F5` → Chrome, clique no botão da página: o Neovim para na linha, com as variáveis à mostra.
+`<leader>dc` → Chrome, clique no botão da página: o Neovim para na linha, com as variáveis à mostra.
 
 ## APIs: testar sem sair do editor
 
@@ -157,7 +159,7 @@ que furam o bloqueio ([Independência de rede](18-independencia-de-rede.md)).
 | Sintoma | O que fazer |
 |---|---|
 | Celular não abre | a app escuta em `127.0.0.1`? (tabela acima) · firewall: `l` no `<leader>ks` · mesma rede? |
-| `F5` não acha o navegador | `:DevCheck` → Web instala Chrome/Firefox |
+| `<leader>dc` não acha o navegador | `:DevCheck` → Web instala Chrome/Firefox |
 | `<leader>Ra` não achou rotas | o framework está na tabela acima? rotas montadas em tempo de execução não são lidas |
 | CSS não atualiza | confira se o Live Server está ligado (`󰖟` na barra) e se o arquivo está dentro da pasta servida |
 
@@ -167,6 +169,16 @@ que furam o bloqueio ([Independência de rede](18-independencia-de-rede.md)).
   apresentação de uma API em 1 minuto: `<CR>`, `<CR>`, `<CR>`.
 - Site + API no celular durante uma apresentação impressiona mais que no notebook.
 - Grave a tela do celular usando o site: vira GIF no README.
+
+## Pratique
+
+- [ ] Suba o `html/site-basico` com `<leader>Ws`, mude uma cor e salve: a página se atualiza?
+- [ ] Abra a mesma página no celular com `<leader>Wl`
+- [ ] Gere o `http/api.http` de uma API com `<leader>Ra` e mande uma requisição com erro de propósito
+- [ ] Pare no clique de um botão com `<leader>db` e `<leader>dc`
+
+> [!TIP]
+> **A fundo, no manual:** [Requisições HTTP](../manual/web/01-http.md) · [Navegador e npm](../manual/web/02-navegador-e-npm.md)
 
 ---
 

@@ -150,6 +150,9 @@ Passo a passo em [Docker e Kubernetes](13-docker-e-kubernetes.md#receita-uma-app
 
 **Entregável:** o repositório do curso, com o `PLANO.md` marcando o caminho.
 
+> [!TIP]
+> **A fundo, no manual:** [GitHub Actions](../manual/servidores/07-github-actions.md) · [Caddy e HTTPS](../manual/servidores/06-caddy-e-https.md) · [Git](../manual/editor/04-git.md)
+
 ---
 
 [← Anterior: IA e estudo](08-ia-e-estudo.md) · [Índice](00-indice.md) · [Próximo: Bancos de dados →](10-bancos-de-dados.md)

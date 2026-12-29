@@ -143,7 +143,7 @@ return {
     },
   },
 
-  -- Debug no navegador: F5 / <leader>dc num arquivo JS/TS/HTML/Svelte/Vue
+  -- Debug no navegador: <leader>dc num arquivo JS/TS/HTML/Svelte/Vue
   -- abre o site no Chrome/Chromium (se instalado) ou no Firefox e para nos
   -- breakpoints. O adaptador do Chrome já vem do extra lang.typescript.
   {

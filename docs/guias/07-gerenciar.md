@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `ssh` neste PC e uma chave SSH autorizada no servidor
 > (`:DevCheck` grupo Servidores e rede). Para ver bancos: as telas do grupo Back-end.
 > **No fim você sabe:** ver de uma vez o que está no ar, mexer no servidor sem
@@ -38,6 +39,7 @@ No painel de atalhos, os de `<leader>k` aparecem agrupados por assunto (**Este P
 | Túneis | `<CR>` liga/desliga, `A` novo, `o` abre, `d` remove |
 | Portas de um servidor remoto | `t` cria túnel para a porta, `c` testa daqui, `o` abre |
 
+> [!NOTE]
 > **Rede que bloqueia tudo?** Os itens de conexão (rede local `<leader>kin`,
 > túneis `<leader>kit`, firewall `<leader>kif`, compartilhar `<leader>kie`) ficam
 > reunidos no subgrupo `<leader>ki`, junto com proxy, VPN, Tor, hotspot e chisel.
@@ -135,7 +137,7 @@ Menu do servidor (`<leader>kr` → servidor, ou `Enter` nele no painel):
 |---|---|
 | `df -h` | espaço em disco |
 | `docker ps` | containers rodando |
-| `tail -n 50 /var/log/syslog` | últimas linhas do log do sistema |
+| `journalctl -n 50 --no-pager` | últimas linhas do log do sistema |
 | `free -h` | memória |
 | `docker system prune -f` | limpar imagens e containers parados |
 
@@ -215,6 +217,34 @@ aparece em `localhost:15432` aqui. Em `<leader>kit`: `A` cria, `<CR>` liga/desli
 | `host:porta` | a porta TCP aceita a conexão |
 
 Sem o `curl` neste PC, de uma URL só dá para conferir a porta (a tela diz isso).
+
+## Receita: a app caiu, do aviso ao conserto
+
+Um servidor `vps` com a app `api` publicada, e a checagem já criada como acima.
+
+1. O aviso chega: a barra mostra `󰒍 1 fora`. Abra `<leader>ks`.
+2. Leia o ícone, que já separa os casos:
+
+   | No painel | Onde está o problema | Vá para |
+   |---|---|---|
+   | servidor `○` | a máquina ou a rede | o painel do provedor: ela está ligada? |
+   | servidor `◐` (1 de 2 rodando) | um container parou | passo 3 |
+   | servidor `●`, app com HTTP 502 | o proxy não alcança a app | passo 3 |
+   | servidor `●`, app com HTTP 500 | erro no código | passo 3, e depois o deploy |
+
+3. `Enter` no servidor → **Docker** → o container da `api` → **logs**. Leia a **última**
+   mensagem antes de parar, não a primeira.
+4. Conserte a causa que o log mostrou:
+
+   | O log diz | Conserto |
+   |---|---|
+   | variável de ambiente faltando | `<leader>kw` → **Editar .env de produção** e **Deploy agora** (reiniciar não relê o `.env`) |
+   | não conecta no banco | `<leader>kx` → **Status**: o banco está de pé? |
+   | `no space left on device` | `<leader>ko` → `df -h` e depois `docker system prune -f` |
+   | erro do seu código | corrija aqui e `<leader>kw` → **Deploy agora** |
+
+5. Sem deploy no passo 4? No mesmo menu do Docker, **reiniciar**. `r` no painel: a app volta a `●` e o monitor avisa.
+6. Anote em duas linhas o que caiu e por quê. Na segunda vez, você já sabe onde olhar.
 
 ## O que este PC está expondo
 
@@ -297,6 +327,7 @@ ssh -o ProxyCommand="openssl s_client -quiet -connect HOST:443 -servername HOST"
 Passa pela 443, então funciona em rede que bloqueia a 22. O SSH continua cifrado de
 ponta a ponta. Só funciona **com chave** e aparece em `<leader>kz` como risco alto.
 
+> [!WARNING]
 > **Não abra o SSH de casa para a internet pelo roteador.** Para uso eventual, o
 > acesso de outra rede; para algo fixo, uma VPS.
 
@@ -335,6 +366,17 @@ Os servidores, checagens, túneis e deploys ficam fora do git (têm IPs). Para l
   que você sabe operar, não só programar.
 - Escreva um "runbook" em markdown (o que fazer quando a app cai) com os atalhos
   acima: é o tipo de documento que equipes de verdade mantêm.
+
+## Pratique
+
+- [ ] Ache em `<leader>kp` uma porta aberta na rede e descubra de qual programa é
+- [ ] Cadastre uma checagem de um site em `<leader>km` e outra de uma porta que não existe: leia os dois motivos
+- [ ] Com um servidor (vale outro PC da casa): rode `df -h` nele com `<leader>ko`
+- [ ] Pare um container de teste e siga a [receita](#receita-a-app-caiu-do-aviso-ao-conserto) até ele voltar
+- [ ] Faça a rotina de 5 minutos uma vez, marcando o que encontrou
+
+> [!TIP]
+> **A fundo, no manual:** [SSH](../manual/servidores/01-ssh.md) · [systemd e logs](../manual/servidores/02-systemd-e-logs.md) · [Docker](../manual/servidores/03-docker.md) · [Diagnóstico](../manual/rede/01-diagnostico.md)
 
 ---
 

@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** o Claude Code instalado e com login (`claude` no terminal).
 > **No fim você sabe:** pedir ao Claude para explicar, corrigir, revisar, testar e
 > documentar um trecho, aceitar ou recusar o que ele propõe, e montar um curso
@@ -143,6 +144,16 @@ funcionam com `<CR>`. Tabelas nos comentários dos exercícios também aparecem 
   e os exercícios resolvidos mostram a evolução, aula a aula.
 - Ao fim de cada módulo, um projeto pequeno que usa só o que foi aprendido (veja
   [Ideias de projetos](09-ideias-de-projetos.md)).
+
+## Pratique
+
+- [ ] Peça `<leader>ae` numa função e confira a explicação linha a linha no código
+- [ ] Num erro, escreva a sua hipótese **antes** do `<leader>ax` e compare
+- [ ] Gere testes com `<leader>aT` e quebre a função: algum teste falha? Se não, eles não testam nada
+- [ ] Recuse uma mudança com `<leader>ad` e peça de novo, dizendo o que faltou
+
+> [!TIP]
+> **A fundo, no manual:** [Claude Code](../manual/ia/01-claude-code.md)
 
 ---
 

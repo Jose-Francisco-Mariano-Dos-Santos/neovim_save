@@ -2,21 +2,16 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
+> **Você vai precisar:** nada para abrir o painel. Para instalar, o gerenciador de pacotes do
+> sistema ou `go`, `cargo`, `pipx`: o painel escolhe o que já funciona neste PC. As que
+> olham o sistema inteiro (Lynis, NetHogs…) pedem a senha de administrador.
+> **No fim você sabe:** tirar uma nota de segurança do seu PC e o que melhorar, ver qual
+> programa está falando com a internet agora e achar dependências com falha conhecida.
+
 O outro lado do [Red Team](19-red-team.md): auditar e endurecer o seu PC,
 detectar invasão, vigiar a rede, ler logs, investigar um incidente e achar falhas
 no seu próprio código. Abre com `<leader>A` ou `:BlueTeam`.
-
-## Você vai precisar
-
-- Nada para abrir o painel. Para instalar, o gerenciador de pacotes do sistema
-  ou `go`, `cargo`, `pipx`: o painel escolhe o que já funciona neste PC.
-- Senha de administrador para as que olham o sistema inteiro (Lynis, NetHogs…).
-
-## No fim você sabe
-
-- tirar uma nota de segurança do seu PC e o que melhorar;
-- ver qual programa está falando com a internet agora;
-- achar dependências com falha conhecida no seu projeto.
 
 ## Atalhos
 
@@ -85,4 +80,4 @@ programa e endereço).
 
 ---
 
-[← Red Team](19-red-team.md) · [Índice](00-indice.md) · [Primeiros passos →](01-primeiros-passos.md)
+[← Anterior: Red Team](19-red-team.md) · [Índice](00-indice.md)

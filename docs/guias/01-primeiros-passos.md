@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** a config instalada e aberta uma vez ([Instalação](15-instalacao-e-manutencao.md)).
 > **No fim você sabe:** achar qualquer atalho sem decorar, usar a tela inicial, andar
 > pelos arquivos, ler e mudar código, e o que cada parte da tela está mostrando.
@@ -52,7 +53,8 @@ aparecem como "Ligar …" / "Desligar …" (ex.: `<leader>uw` = Ligar Quebra de 
 | `<leader>g` | git | `<leader>w` | janelas |
 | `<leader>j` | Java (só em `.java`) | `<leader>W` | web (Live Server) |
 | `<leader>k` | servidores, rede, publicar, cloud | `<leader>x` | erros e avisos (diagnósticos) |
-| `<leader><tab>` | abas | | |
+| `<leader><tab>` | abas | `<leader>i` | painéis de IDE (executar, git, terminal…) |
+| `<leader>H` | Red Team (abre direto) | `<leader>A` | Blue Team (abre direto) |
 
 Alguns grupos só aparecem quando fazem sentido: `<leader>m` com `cmake` instalado,
 `<leader>j` em arquivos `.java` com `java` instalado.
@@ -121,6 +123,7 @@ resultado** dizendo qual é. `Esc` limpa o realce.
 | `Esc` `Esc` | **sair do modo terminal** e voltar a usar os atalhos |
 | `<leader>n` | histórico de avisos (o que apareceu no canto e sumiu) |
 
+> [!TIP]
 > **Atalhos pararam de funcionar depois de rodar um programa?** O terminal de baixo
 > ficou com o teclado, porque o programa ainda está rodando (talvez esperando você
 > digitar algo). `Esc` `Esc` devolve o teclado para o editor. Quando o programa
@@ -142,11 +145,12 @@ resultado** dizendo qual é. `Esc` limpa o realce.
 
 ### Que linguagens ligam sozinhas
 
-Sempre ligados: C/C++ (clangd), CMake, TypeScript, Angular, Svelte, Tailwind, JSON,
-YAML, SQL, ESLint, Prettier, depurador, testes e o Claude.
+Sempre ligados: C/C++ (clangd), CMake, JavaScript/TypeScript, HTML, CSS, Angular, Svelte,
+Tailwind, JSON, YAML, TOML, SQL, Lua, Shell, depurador, testes e o Claude.
 
 Estes só ligam **se o programa existir no seu sistema** (assim o Neovim não carrega
-o que você não usa):
+o que você não usa). Python, Rust, Zig, R e Julia seguem a mesma ideia: a ferramenta é
+instalada quando a linguagem existe no PC ou quando você abre um arquivo dela.
 
 | Linguagem | Liga quando existe |
 |---|---|
@@ -232,12 +236,13 @@ ou `main.cpp:42`), pastas e URLs. `<C-o>` volta.
 | Atalho | Faz | Exemplo |
 |---|---|---|
 | `<leader>Ux` | roda um comando de shell na pasta do arquivo, em segundo plano, e avisa quando termina | `npm audit`, `make clean` |
-| `<leader>Uv` | confere se uma dependência existe | `bin:git`, `npm:axios`, `pip:requests`, `cargo:ripgrep`, `apt:curl`, `plugin:telescope` |
+| `<leader>Uv` | confere se uma dependência existe | `bin:git`, `npm:axios`, `pip:requests`, `cargo:ripgrep`, `apt:curl`, `plugin:snacks.nvim` |
 | `<leader>Ucz` | compacta o arquivo/pasta atual em `.zip` (sem `zip` instalado, usa o `tar`) | mandar um trabalho por e-mail |
 | `<leader>Ucg` | compacta em `.tar.gz` | levar para um servidor Linux |
 | `<leader>Ud` | descompacta | abrir um `.zip` baixado |
 | `<leader>Ue` | envia para outro lugar: `usuario@host:/caminho/` usa `scp`; caminho local usa `cp` | `ubuntu@1.2.3.4:~/backup/` |
 | `<leader>Ug` | abre estes guias | |
+| `<leader>Um` | abre o [Manual](../manual/00-indice.md): cada ferramenta a fundo | |
 
 ## Plugins que esta config desligou (e o que usar no lugar)
 
@@ -261,7 +266,7 @@ Se um atalho reclamar que falta algo (`clangd`, `docker`, `strace`…), rode
 serve, e instala o que falta com `i` (Linux, macOS e Windows). Detalhes em
 [Instalação e manutenção](15-instalacao-e-manutencao.md#devcheck-o-que-falta-instalar).
 
-## Exercício: 10 minutos de reconhecimento
+## Pratique: 10 minutos de reconhecimento
 
 1. Abra `nvim` sem arquivo e leia a seção **Máquina** da tela inicial.
 2. `h` → este guia. Siga o link [Projetos](02-projetos.md) com `<CR>` e volte com `<C-o>`.
@@ -278,6 +283,9 @@ serve, e instala o que falta com `i` (Linux, macOS e Windows). Detalhes em
 4. `<leader>gg` para revisar e commitar (lazygit).
 5. Quer mostrar? [Web e APIs](05-web-e-apis.md#mostrar-no-celular) (rede local)
    ou [Publicar](06-publicar.md) (internet).
+
+> [!TIP]
+> **A fundo, no manual:** [Mover e editar](../manual/editor/01-mover-e-editar.md) · [Registros e macros](../manual/editor/02-registros-e-macros.md) · [Buscar e trocar](../manual/editor/03-buscar-e-trocar.md) · [Ler código](../manual/editor/05-ler-codigo.md) · [Terminal e shell](../manual/editor/06-terminal.md)
 
 ---
 

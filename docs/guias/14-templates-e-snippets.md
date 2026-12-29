@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** nada além da config; cada template diz o que precisa (o
 > `:DevCheck` instala o compilador/runtime).
 > **No fim você sabe:** escolher entre os mais de 60 templates, criar o seu (de um
@@ -250,6 +251,16 @@ descrição. No corpo:
 - Um repositório "meus templates" com os `.tree` que você usa: mostra que você
   padroniza projetos, coisa que equipes valorizam.
 - Template com `# @escolha`: o mesmo esqueleto para duas stacks, gerado sob medida.
+
+## Pratique
+
+- [ ] Transforme um trecho que você repete em snippet com `<leader>Ts` e use-o noutro arquivo
+- [ ] Dê a ele dois campos (`$1` e `$2`) e pule de um para o outro com `Tab`
+- [ ] Exporte uma pasta sua com `<leader>Te` e crie um projeto novo a partir dela
+- [ ] Troque o nome fixo do `.tree` por `{{_ask:Projeto_}}`
+
+> [!TIP]
+> **A fundo, no manual:** [Registros e macros](../manual/editor/02-registros-e-macros.md)
 
 ---
 

@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** para link temporário, nada (o `cloudflared` é instalado na
 > hora). Para servidor fixo: uma VPS Linux com SSH (a da Oracle é grátis), `rsync`
 > ou `tar` neste PC (`:DevCheck` grupo Servidores e rede).
@@ -108,9 +109,9 @@ Oracle) e marca com **✓** os passos já feitos. Rode na ordem:
 | 1. Usuário com sudo + chave | cria o seu usuário, soma as suas chaves às que ele já tiver, **testa o login** e pergunta se passa a usá-lo | não trabalhar como root; **diga sim** |
 | 2. Endurecer SSH | desliga login por senha e de root; só deixa rodar se você já entra com outro usuário; se o `sshd` recusar a configuração, volta a anterior | robôs param de tentar; você nunca fica trancado para fora |
 | 3. Firewall | escolha "SSH + 80/443" se vai ter sites (ufw no Ubuntu/Debian, firewalld no Oracle Linux). Lista as portas em uso que vão fechar; marque as que continuam abertas | só o necessário aberto |
-| 4. fail2ban | bloqueia por 1 h quem erra o login 5 vezes; um `jail.local` seu não é alterado | |
+| 4. fail2ban | bloqueia por 1 h quem erra o login 5 vezes; um `jail.local` seu não é alterado | menos tentativas e menos lixo no log |
 | 5. Docker + Compose | instala e limita os logs dos containers (10 MB × 3); um `daemon.json` seu não é alterado, e reiniciar com containers rodando é perguntado | onde tudo vai rodar |
-| 6. SSH também na 443 | entrar de redes que só liberam sites (escola, empresa) | a porta antiga continua valendo; se o SSH recusar a mudança, volta tudo como estava. Não serve para servidor com sites em HTTPS: a 443 é do proxy |
+| 6. SSH também na 443 | o SSH passa a atender nas duas portas; se recusar a mudança, volta tudo como estava. Não serve para servidor com sites em HTTPS: a 443 é do proxy | entrar de redes que só liberam sites (escola, empresa) |
 
 Na Oracle, abra 80/443 **também** na Security List: menu do servidor →
 **Oracle Cloud: abrir portas**.
@@ -165,6 +166,7 @@ Com banco relacional, também `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` (Spring)
 (Laravel). Com mais de um relacional, `DATABASE_URL` aponta para o primeiro nesta
 ordem: Postgres, MySQL, Oracle, SQL Server. Trocar: `<leader>kw` → **Bancos desta app**.
 
+> [!WARNING]
 > **A app precisa escutar em `0.0.0.0`** (não só `localhost`) na porta configurada,
 > ou ler a variável `PORT`. Os templates já fazem isso.
 
@@ -283,6 +285,16 @@ do painel (onde clicar, o que escolher). Depois cadastre em `<leader>kr`.
 - Mesma VPS, várias apps: portfólio, API, painel privado. Cada uma com uma forma
   de publicar diferente, todas no `<leader>ks`.
 - Página de status: veja [Ideias de projetos](09-ideias-de-projetos.md#página-de-status-dos-seus-serviços).
+
+## Pratique
+
+- [ ] Mostre uma app sua por link temporário e feche em `<leader>kz` antes do prazo
+- [ ] Compartilhe uma pasta e confira que um arquivo oculto dentro dela dá 404
+- [ ] Passe a lista [Antes de publicar, confira](#antes-de-publicar-confira) num projeto seu
+- [ ] Com uma VPS: publique, mude uma palavra na página e faça o deploy de novo
+
+> [!TIP]
+> **A fundo, no manual:** [Caddy e HTTPS](../manual/servidores/06-caddy-e-https.md) · [Compose](../manual/servidores/04-compose.md) · [SSH](../manual/servidores/01-ssh.md) · [GitHub Actions](../manual/servidores/07-github-actions.md)
 
 ---
 

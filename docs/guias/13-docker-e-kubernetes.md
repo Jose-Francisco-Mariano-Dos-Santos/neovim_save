@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `:DevCheck` grupo **Cloud native** (docker ou podman,
 > lazydocker; para Kubernetes: kubectl, k9s, helm). Os atalhos só aparecem com a ferramenta instalada.
 > **No fim você sabe:** escrever um Dockerfile e um `compose.yaml` bons a partir de
@@ -41,6 +42,7 @@ Também: `:Kubectl`, `:Kubectx`, `:Kubens`. Nos YAML dentro de `k8s/`, `kube/`,
 `manifests/` e `deploy/`, o editor valida com o schema do Kubernetes (erro de campo
 aparece sublinhado, e `K` mostra a documentação do campo).
 
+> [!NOTE]
 > Ligar containers numa rede que bloqueia tudo? Veja
 > [Independência de rede](18-independencia-de-rede.md) (túnel, proxy, chisel).
 
@@ -157,6 +159,16 @@ item a item. **Nada é apagado sem confirmar.**
 
 - Um projeto com `Dockerfile` multi-stage e uma tabela "imagem antes × depois" (tamanho).
 - App em Kubernetes local com o GIF do pod morrendo e voltando ([Ideias de projetos](09-ideias-de-projetos.md#app-em-kubernetes-local)).
+
+## Pratique
+
+- [ ] Ponha um projeto seu num container com um dos modelos de `docker/` e veja o `healthy`
+- [ ] Mude uma linha do código e reconstrua: o que veio do cache?
+- [ ] Pare o banco pelo `<leader>kdd` e leia o que a app diz nos logs
+- [ ] Num cluster local, mate um pod no `<leader>kk9` e veja outro nascer
+
+> [!TIP]
+> **A fundo, no manual:** [Docker](../manual/servidores/03-docker.md) · [Compose](../manual/servidores/04-compose.md) · [Kubernetes](../manual/servidores/05-kubernetes.md)
 
 ---
 

@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `:DevCheck` grupo **Java / Spring Boot** (JDK, Maven, Gradle).
 > O suporte a Java só liga com `java` instalado; os atalhos `<leader>j` só aparecem em arquivos `.java`.
 > **No fim você sabe:** criar e rodar um projeto Maven/Gradle/Spring, gerar e
@@ -72,8 +73,8 @@ Repository, Service**. Snippets: `restcontroller`, `dto` (record com validação
 3. `<leader>rr`: compila e sobe (`spring-boot:run`). O Flyway cria as tabelas.
 4. `<leader>je`: a lista de rotas; `<CR>` numa leva ao método.
 5. `<leader>Ra` gera o `http/api.http`; `<CR>` numa requisição `POST` cria uma tarefa.
-6. Abra o controller, ponha o cursor num método e `<leader>jn`: roda só aquele teste.
-7. `<leader>jp` vai para a classe de teste; `<leader>jt` roda todos dela.
+6. Abra o controller e `<leader>jp`: vai para a classe de teste dele.
+7. Com o cursor num método de teste, `<leader>jn` roda só aquele; `<leader>jt` roda todos da classe.
 
 ## Receita: gerar e reorganizar código
 
@@ -132,6 +133,16 @@ CREATE TABLE produto (
 - API Spring publicada com HTTPS ([Ideias de projetos](09-ideias-de-projetos.md#api-com-banco-publicada-com-https)).
 - Testes de integração com Testcontainers passando: mostra que você testa com banco de verdade.
 - Um `README` com a lista do `<leader>je` (rotas) e o `.http` de exemplo.
+
+## Pratique
+
+- [ ] Crie o `java/projeto-spring-boot`, rode e liste as rotas com `<leader>je`
+- [ ] Escreva um teste que falha, rode só ele com `<leader>jn` e corrija
+- [ ] Extraia um método com `<leader>jm` e uma variável com `<leader>jv`
+- [ ] No `projeto-spring-postgres`, crie a migration `V2` e veja a tabela em `<leader>Dd`
+
+> [!TIP]
+> **A fundo, no manual:** [Maven, Gradle e JVM](../manual/java/01-maven-e-gradle.md) · [Depurador](../manual/codigo/01-depurador.md)
 
 ---
 

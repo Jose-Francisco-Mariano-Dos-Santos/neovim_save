@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** o compilador/runtime da linguagem (`:DevCheck` mostra e instala).
 > **No fim você sabe:** criar um projeto pronto para rodar, rodar com argumentos e
 > arquivo de entrada, ler os erros de compilação, testar, depurar e refatorar.
@@ -131,7 +132,7 @@ print(sum(int(x) for x in sys.argv[1:]))
 ## Depurar
 
 1. `<leader>db` marca um breakpoint na linha (aparece um ponto vermelho).
-2. `<leader>dc` (ou `F5`) começa. Em C/C++ avulso, `<leader>rd` compila com `-g` e já abre o debugger.
+2. `<leader>dc` começa. Em C/C++ avulso, `<leader>rd` compila com `-g` e já abre o debugger.
 3. Na pausa, o painel mostra variáveis, pilha e breakpoints:
 
 | Atalho | Faz |
@@ -141,7 +142,7 @@ print(sum(int(x) for x in sys.argv[1:]))
 | `<leader>dw` | valor da expressão sob o cursor |
 | `<leader>dt` | encerrar |
 
-Em CMake: `<leader>md` depura o alvo; em web: `F5` abre o navegador parando nos
+Em CMake: `<leader>md` depura o alvo; em web: `<leader>dc` abre o navegador parando nos
 breakpoints ([Web e APIs](05-web-e-apis.md#debug-no-navegador)).
 
 ## Refatorar e print-debug
@@ -206,7 +207,7 @@ Daqui, o próximo passo natural é [publicar](06-publicar.md#receita-vps-do-zero
 
 2. Crie a pasta `casos/` com entradas e as saídas esperadas:
 
-   ```
+   ```text
    casos/vazio.in        (arquivo vazio)        casos/vazio.out      → "0 linhas, 0 palavras"
    casos/uma-linha.in    "ola mundo"            casos/uma-linha.out  → "1 linhas, 2 palavras"
    ```
@@ -214,7 +215,7 @@ Daqui, o próximo passo natural é [publicar](06-publicar.md#receita-vps-do-zero
 3. `<leader>rI` → `casos/uma-linha.in` → `<leader>rr`: sai `1 linhas, 2 palavras`.
    Troque o arquivo com `<leader>rI` e repita, sem redigitar nada.
 4. Para conferir de uma vez contra a saída esperada: `<leader>rc` →
-   `python contador.py < casos/uma-linha.in | diff - casos/uma-linha.out` (sem
+   `python3 contador.py < casos/uma-linha.in | diff - casos/uma-linha.out` (sem
    diferença = passou; o `diff` não imprime nada).
 
 ## Problemas comuns
@@ -233,6 +234,17 @@ Daqui, o próximo passo natural é [publicar](06-publicar.md#receita-vps-do-zero
   te dá as rotas) deixa o repositório apresentável.
 - `<leader>rt` verde + um print do `<leader>ts` vale como prova de que funciona.
 - A pasta `casos/` com entradas e saídas esperadas mostra que você testa casos de borda.
+
+## Pratique
+
+- [ ] Crie um projeto com `<leader>Tn`, rode com `<leader>rr` e teste com `<leader>rt`
+- [ ] Apague um `;` ou um `)`, rode e chegue ao erro com `<leader>re` e `]q`
+- [ ] Pare num laço com `<leader>db` e `<leader>dc`, e leia o valor de uma variável com `<leader>dw`
+- [ ] Extraia uma função com `<leader>cxf` e rode os testes: continuam passando?
+- [ ] Ponha um print com `<leader>cxp` e tire todos com `<leader>cxc`
+
+> [!TIP]
+> **A fundo, no manual:** [Depurador](../manual/codigo/01-depurador.md) · [Git](../manual/editor/04-git.md) · [Python](../manual/codigo/04-python.md) · [Go e Rust](../manual/codigo/05-go-e-rust.md)
 
 ---
 

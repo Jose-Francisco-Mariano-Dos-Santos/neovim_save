@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `:DevCheck` grupo **Engenharia reversa** (binutils, file, xxd,
 > radare2, patchelf, cfr; strace/ltrace/GEF no Linux). No macOS/Windows, Docker para o laboratório.
 > **No fim você sabe:** ver o que um binário contém sem executá-lo, acompanhar o que
@@ -14,10 +15,11 @@ que ele contém (parado) e o que ele faz (rodando). No topo aparecem o tipo
 **Qual arquivo ele analisa:** o arquivo aberto, se for um binário; com um `.c`/`.cpp`
 aberto, o programa que o `<leader>r` compilou dele; senão, pergunta. `o` troca o arquivo.
 
+> [!WARNING]
 > **Só rode o que é seu ou de confiança.** As ações de "Parado" nunca executam o
 > arquivo. As de "Rodando" executam, e o painel pergunta antes (com "Não" na frente)
-> quando o binário não veio do seu `<leader>r`. Programa de origem duvidosa: rode no
-> laboratório Linux (container), mais abaixo.
+> quando o binário não veio do seu `<leader>r`. Programa de origem duvidosa: só numa
+> **máquina virtual** sem rede. O laboratório em container, mais abaixo, não isola o bastante.
 
 ## O que cada letra mostra
 
@@ -98,7 +100,11 @@ A pasta do arquivo é montada no container e o registro volta para o mesmo lugar
 Precisa do Docker ou do Podman (o `:DevCheck` instala). A imagem é construída na
 primeira vez (alguns minutos). Anexar a processos (`P`) continua só no Linux.
 
-Também serve no Linux para rodar algo **de origem duvidosa** isolado do seu sistema.
+> [!WARNING]
+> **O laboratório é para depurar, não para conter um vírus.** Ele tem internet, escreve na
+> pasta que você montou e roda com proteções desligadas (`seccomp`, `ptrace`), porque o gdb e o
+> strace precisam disso. Para algo suspeito, use uma máquina virtual sem rede e sem pasta
+> compartilhada; ou fique só nas ações de "Parado", que não executam nada.
 
 ## Receita: do seu código ao binário
 
@@ -120,7 +126,7 @@ O jeito mais rápido de aprender a ler assembly é ler o do **seu** código.
 3. `<leader>rf` para compilar e rodar.
 4. `<leader>B`:
    - `i`: veja quais proteções ficaram **desligadas** e o porquê de cada uma;
-   - `d` → `main`: ache o seu `if` (um `cmp` seguido de um salto `je`/`jne`);
+   - `d` → `main`: ache o seu `if`: um `cmp` com 5 seguido de um salto. O salto é o **contrário** do que você escreveu: `n > 5` vira `jle` (pula para o `else` se for menor ou igual);
    - `c`: o descompilador reconstrói o C. Compare com o original: o que se perdeu? (nomes de variáveis locais, tipos)
 5. Troque o perfil para **Release** e repita: a função pequena pode **sumir** (virou parte do `main`).
 
@@ -208,16 +214,9 @@ int main(void) {
 2. `p` (patchelf) → rpath → aponte para uma pasta com uma versão sua da biblioteca.
 3. Rode de novo: o programa carrega a sua. O `.bak` guarda o original.
 
-## Outros formatos
+## Receita: comparar o seu Java com o descompilado
 
-| Arquivo | `c` usa |
-|---|---|
-| `.jar` / `.class` | CFR (fonte Java) ou `javap` |
-| `.pyc` | `pycdc` ou `dis` |
-| `.apk` / `.dex` | jadx |
-| `.wasm` | `wasm-decompile` / `wasm2wat` |
-
-Exemplo rápido com Java: compile um `.java` seu, abra o `.class` e `<leader>B` → `c`
+Compile um `.java` seu, abra o `.class` e `<leader>B` → `c`
 → CFR. Compare o fonte gerado com o original: `for` com iterador vira `while`,
 strings concatenadas viram `StringBuilder`/`invokedynamic`.
 
@@ -234,6 +233,16 @@ Escreva um **relatório de análise** em markdown (a tabela fica desenhada no ed
 
 Um repositório com 3 ou 4 relatórios desses ("crackme", "vazamento", "o que o
 programa X faz no sistema") mostra raciocínio, não só código.
+
+## Pratique
+
+- [ ] Compile o crackme do guia e ache a senha só com a letra `s` do `<leader>B`
+- [ ] Mude a comparação da senha no código e ache a diferença no assembly (`d`)
+- [ ] Esqueça um `free` de propósito e chegue à linha com `v`
+- [ ] Veja com `t` que arquivos um programa seu abre
+
+> [!TIP]
+> **A fundo, no manual:** [Binário parado](../manual/reverso/01-binario-parado.md) · [gdb e GEF](../manual/reverso/02-gdb-e-gef.md) · [strace e ltrace](../manual/reverso/03-strace-e-ltrace.md) · [valgrind](../manual/reverso/04-valgrind.md) · [radare2 e Ghidra](../manual/reverso/05-radare2-e-ghidra.md)
 
 ---
 

@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `:DevCheck` grupo **C++** (g++, cmake, ninja, gdb, valgrind); para jogos, grupo **Gráficos**.
 > **No fim você sabe:** compilar e rodar um arquivo sozinho, achar bugs de memória
 > com sanitizers, ler o assembly que o compilador gera, organizar um projeto CMake
@@ -224,6 +225,16 @@ Falta biblioteca gráfica? `:DevCheck`, grupo "Gráficos".
 - Biblioteca com presets e CI: o mesmo `<leader>mt` passando em `debug` e `asan`.
 - Jogo: grave a tela, e publique o executável com um link temporário
   (`<leader>kie` → Pasta), como em [Publicar](06-publicar.md#receita-link-temporário-em-2-minutos).
+
+## Pratique
+
+- [ ] Rode o exemplo do `v[3]` com `<leader>rf` e com `<leader>rx`: só um acusa
+- [ ] Na corrida entre threads, troque por `std::atomic<int>` e veja o `<leader>rX` calar
+- [ ] Compare o assembly da mesma função em **Padrão** e em **Release** (`<leader>rA`)
+- [ ] Crie o `cpp/projeto-biblioteca`, acrescente um teste que falha e faça-o passar
+
+> [!TIP]
+> **A fundo, no manual:** [CMake e testes](../manual/codigo/02-cmake-e-testes.md) · [Depurador](../manual/codigo/01-depurador.md) · [Desempenho](../manual/codigo/03-desempenho.md) · [valgrind](../manual/reverso/04-valgrind.md)
 
 ---
 

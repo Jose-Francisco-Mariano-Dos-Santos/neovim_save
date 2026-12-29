@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** nada para começar (o link pela internet instala o
 > `cloudflared` sozinho). Para o resto, `:DevCheck` oferece o que faltar:
 > wireguard-tools, openvpn, tailscale, tor, torsocks, proxychains-ng, chisel,
@@ -57,13 +58,20 @@ use uma VPS: [Publicar](06-publicar.md) (`<leader>kw`).
 Quando a rede bloqueia SSH e o cloudflared, o chisel costuma passar porque
 parece tráfego web. Precisa de uma VPS sua rodando o servidor:
 
-```
+```sh
 # na VPS (uma vez):
-chisel server --port 8080 --reverse
+chisel server --port 8080 --reverse --auth usuario:senha
+# neste PC, antes de abrir o nvim: o chisel lê a senha daqui
+export AUTH=usuario:senha
 ```
 
-No `<leader>kic`: tecla `S` grava a URL (`https://suavps:8080`), `A` abre o túnel
-(porta da sua app → porta no servidor). O binário se instala sozinho em
+> [!WARNING]
+> Sem `--auth`, qualquer pessoa que ache a porta usa a sua VPS como saída.
+
+No `<leader>kic`: tecla `S` grava a URL, `A` abre o túnel (porta da sua app → porta no
+servidor). A URL é `http://suavps:8080`: o chisel já cifra o que passa por dentro. Use
+`https://` só se houver um HTTPS na frente dele, como o
+[Caddy](../manual/servidores/06-caddy-e-https.md), que também disfarça melhor o tráfego. O binário se instala sozinho em
 `~/.local/bin` se faltar.
 
 ## Fazer o editor sair por um proxy: `<leader>kip`
@@ -129,7 +137,8 @@ em uso, ou quando você está por SSH, é preciso digitar `ok` no prazo. A volta
 fechada depende do systemd (Linux); no macOS ela só vale com o terminal aberto. O OpenVPN fica
 de fora: `Ctrl+C` no terminal dele desliga.
 
-> Dica: no celular, ligue por cabo e ative **ancoragem USB** (USB tethering) —
+> [!TIP]
+> No celular, ligue por cabo e ative **ancoragem USB** (USB tethering) —
 > costuma ser mais estável que o Wi-Fi do hotspot.
 
 ## Ver por onde você sai (e se vaza): `<leader>kis`
@@ -161,6 +170,7 @@ com endereço público. Para abrir um programa só pelo túnel: `tunel abrir nvi
 Servidor atrás de outro (`ProxyJump` ou `ProxyCommand` no `~/.ssh/config`): o teste antes do
 deploy já passa pelo mesmo caminho.
 
+> [!WARNING]
 > Use só onde você tem permissão: escola ou empresa pode proibir túnel.
 
 ## Qual usar quando a rede bloqueia
@@ -174,6 +184,31 @@ deploy já passa pelo mesmo caminho.
 | bloqueia **tudo** | **internet do celular** (`<leader>kih`) |
 | você quer trocar/esconder o IP de saída | **VPN** (`<leader>kiv`) ou **Tor** (`<leader>kio`) + conferir em `<leader>kis` |
 | um CLI ignora o proxy | **proxychains** (`<leader>kip` → `p`) |
+
+## Receita: descobrir o que a rede bloqueia e publicar assim mesmo
+
+1. Tenha algo para mostrar, só neste PC: `python3 -m http.server 8000 --bind 127.0.0.1`
+   numa pasta com um `index.html`.
+2. Teste três portas de saída (`Ctrl+C` encerra cada um):
+
+   ```sh
+   curl -v --connect-timeout 5 telnet://github.com:22
+   curl -v --connect-timeout 5 telnet://ssh.github.com:443
+   curl -v --connect-timeout 5 telnet://region1.v2.argotunnel.com:7844
+   ```
+
+3. `Connected to` é porta aberta; `timed out` ou `refused` é bloqueio:
+
+   | 22 | 443 | 7844 | O que esperar |
+   |---|---|---|---|
+   | abre | abre | abre | rede livre: o cloudflared funciona |
+   | não | abre | abre | o link funciona; `git push` e deploy por SSH, não |
+   | não | abre | não | a cascata cai no pinggy, pela 443 |
+   | não | não | não | só pela internet do celular (`<leader>kih`) |
+
+4. `<leader>kiP` → link automático → porta 8000 → prazo de 1 hora.
+5. Abra o link no celular **fora** do Wi-Fi: é a prova de que passou pela internet.
+6. `<leader>kz` mostra por qual caminho subiu. Terminou, `x` fecha.
 
 ## Problemas comuns
 
@@ -193,6 +228,16 @@ deploy já passa pelo mesmo caminho.
 - **Antes/depois do IP**: abra `<leader>kis`, ligue uma VPN ou o Tor, e mostre o
   IP e o país mudando — com o teste de vazamento confirmando.
 
+## Pratique
+
+- [ ] Rode os três testes de porta em casa e em outra rede, e compare as linhas da tabela
+- [ ] Publique uma página e abra pelo celular fora do Wi-Fi
+- [ ] Veja o IP em `<leader>kis`, ligue o Tor ou uma VPN e confira se mudou
+- [ ] Feche tudo que abriu em `<leader>kz`
+
+> [!TIP]
+> **A fundo, no manual:** [Diagnóstico](../manual/rede/01-diagnostico.md) · [Túneis](../manual/rede/02-tuneis.md) · [VPN e Tor](../manual/rede/03-vpn-e-tor.md)
+
 ---
 
-[← Gerenciar](07-gerenciar.md) · [Índice](00-indice.md) · [Publicar →](06-publicar.md)
+[← Anterior: Quando algo dá errado](17-quando-algo-da-errado.md) · [Índice](00-indice.md) · [Próximo: Red Team →](19-red-team.md)

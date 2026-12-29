@@ -2,8 +2,8 @@
 -- REDE · CHISEL: túnel TCP/HTTP por cima de HTTP(S). Quando a rede bloqueia
 -- SSH e até o cloudflared, o chisel costuma passar porque parece tráfego web
 -- comum. Precisa de um SERVIDOR chisel seu (numa VPS pública):
---     no servidor:  chisel server --port 8080 --reverse
---     neste PC:     chisel client https://vps:8080 R:80:localhost:3000
+--     no servidor:  AUTH=usuario:senha chisel server --port 8080 --reverse
+--     neste PC:     AUTH=usuario:senha chisel client http://vps:8080 R:80:127.0.0.1:3000
 -- Assim a porta 3000 deste PC aparece na porta 80 do servidor.
 -- Instala o binário se faltar: ~/.local/bin no Linux, Homebrew no macOS.
 ------------------------------------------------------------------
@@ -209,7 +209,7 @@ function M.open()
       {
         "S",
         function(_, v)
-          ui.input("URL do seu servidor chisel (ex.: https://vps.exemplo:8080): ", load().server or "", function(url)
+          ui.input("URL do seu servidor chisel (ex.: http://vps.exemplo:8080): ", load().server or "", function(url)
             if url == "" then
               return
             end

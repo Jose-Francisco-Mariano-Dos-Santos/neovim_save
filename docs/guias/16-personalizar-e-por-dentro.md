@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** saber abrir os arquivos da config (`c` na tela inicial, ou `<leader>fc`).
 > **No fim você sabe:** onde fica cada coisa, como mudar ou desfazer qualquer
 > personalização, acrescentar uma ferramenta ao DevCheck, medir o desempenho e
@@ -18,7 +19,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | `lua/plugins/` | **quais** plugins e **quais atalhos** (um arquivo por área); só descrevem |
 | `lua/custom/` | a **lógica** própria; cada módulo só é carregado quando você usa um atalho ou comando dele |
 | `templates/`, `snippets/` | conteúdo seu, editável à mão |
-| `docs/guias/` | estes guias |
+| `docs/guias/`, `docs/manual/` | estes guias e o manual de cada ferramenta |
 | `treesitter/`, `queries/` | consultas do tree-sitter (desempenho e refatoração em Go) |
 | `bin/` | scripts usados fora do Neovim (`esp`) |
 | `tests/` | testes automáticos |
@@ -30,10 +31,12 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 ├── docs/
 │   ├── ARQUITETURA.md           onde fica cada coisa + convenções
 │   ├── guias/                   guias "como fazer" (:Guias, <leader>Ug)
+│   ├── manual/                  cada ferramenta a fundo (:Manual, <leader>Um)
+│   ├── mapa/                    um resumo por módulo (gerado; não edite)
 │   └── TESTES_PENDENTES.txt     o que ainda falta testar
 ├── lua/
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/inicializacao.lua)
-│   ├── plugins/                 aparencia, atalhos, banco_de_dados, claude, cmake, codigo, desativados,
+│   ├── plugins/                 abertura, aparencia, arsenal, atalhos, banco_de_dados, claude, cmake, codigo, desativados,
 │   │                            editor, formatacao, java, kubernetes, markdown, mensagens, placas,
 │   │                            projetos, rede, refatorar, reverso, servidores, web
 │   └── custom/                  (resumo de cada arquivo em docs/mapa/)
@@ -46,6 +49,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 │       ├── projetos/            templates, snippets, buscar_e_substituir, executar_e_compactar
 │       ├── web/                 live_server, depurar_no_navegador, requisicoes_http
 │       ├── reverso/             engenharia reversa (índice no init.lua)
+│       ├── arsenal/             catálogo do Red Team e do Blue Team
 │       ├── manutencao/          devcheck (dependências do sistema, script avulso), espaco_em_disco
 │       ├── rede/                VPN, Tor, hotspot, chisel, saída para a internet (índice no init.lua)
 │       └── servidores/          painel_geral, ssh, tuneis_ssh, monitor... (índice no init.lua),
@@ -84,6 +88,32 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 | acrescentar uma linguagem | uma entrada em `M.languages`, em `lua/custom/codigo/ferramentas_de_linguagem.lua` |
 | um atalho seu | `lua/config/keymaps.lua` (ex.: `vim.keymap.set("n", "<leader>Uh", "<cmd>echo 'oi'<cr>", { desc = "Diz oi" })`) |
 
+## Receita: um atalho seu, do zero
+
+O exemplo abre as anotações de hoje, num arquivo por dia.
+
+1. Veja se a tecla está livre: `<leader>sk` e digite o que quer usar. Aqui é Espaço, `U`, `h`.
+2. Abra `lua/config/keymaps.lua` (`<leader>fc` acha) e acrescente no fim:
+
+   ```lua
+   vim.keymap.set("n", "<leader>Uh", function()
+     local dir = vim.fn.expand("~/notas")
+     vim.fn.mkdir(dir, "p")
+     vim.cmd.edit(dir .. "/" .. os.date("%Y-%m-%d") .. ".md")
+   end, { desc = "Anotações de hoje" })
+   ```
+
+3. Salve e rode `:luafile %`: vale já, sem reabrir.
+4. Aperte Espaço, `U`, `h`: abre `~/notas/` com a data de hoje. O texto do `desc`
+   aparece no painel de atalhos.
+5. Não gostou? Apague o bloco e reabra o Neovim.
+
+| Peça | Para quê |
+|---|---|
+| `"n"` | modo normal; `{ "n", "x" }` vale também na seleção |
+| função ou texto | `"<cmd>w<cr>"` serve para um comando só |
+| `desc` | o nome no painel; sem ele, ninguém lembra o que a tecla faz |
+
 ## Acrescentar uma ferramenta ao DevCheck
 
 Em `lua/custom/manutencao/devcheck.lua`, na tabela `M.groups`, cada ferramenta é uma entrada:
@@ -105,10 +135,33 @@ Um teste confere que nenhuma ferramenta obrigatória fica com "instale manualmen
 
 1. Crie `docs/guias/NN-tema.md` seguindo a estrutura: título → `[← Índice]` → bloco
    "Você vai precisar / No fim você sabe" → atalhos → receitas → problemas comuns →
-   ideias para mostrar → rodapé de navegação.
+   ideias para mostrar → `## Pratique` → "A fundo, no manual" → rodapé de navegação.
 2. Ponha o link no `00-indice.md` e ajuste o rodapé do guia anterior.
 3. `nvim --headless -u NONE -l tests/run.lua interface` confere links, âncoras,
    atalhos citados e o índice.
+
+### Guia ou manual?
+
+| | Guia (`docs/guias/`) | Manual (`docs/manual/<assunto>/`) |
+|---|---|---|
+| responde | "como faço isto?" | "o que mais esta ferramenta sabe fazer?" |
+| começa por | um objetivo | uma ferramenta |
+| tem | atalhos, receita do zero ao resultado, ideias para mostrar, **Pratique** | comandos, casos avançados, tabela de erros, **Pratique** |
+| abre com | `:Guias` | `:Manual` |
+
+**Página nova no manual:** crie `docs/manual/<assunto>/NN-tema.md` (título → `[← Manual]` e o
+guia do assunto → nota do que é → comandos → receitas → erros → `## Pratique` → rodapé),
+ponha o link no `00-indice.md` do manual e aponte para ela no fim do guia ("A fundo, no manual").
+
+**Blocos de destaque**, desenhados aqui e no GitHub:
+
+| Escreva na primeira linha | Use para |
+|---|---|
+| `> [!NOTE]` | contexto: do que precisa, para que serve |
+| `> [!TIP]` | um caminho mais curto |
+| `> [!WARNING]` | perda de dados, risco de segurança |
+
+Um `|` dentro de uma célula de tabela vai com barra (`\|`).
 
 ## Desempenho
 
@@ -161,7 +214,7 @@ nvim --headless -i NONE init.lua "+luafile tests/config_completa.lua"
 | Engenharia reversa | proteções lidas de um programa compilado na hora; hex com ida e volta e `.bak`; descompilador certo para cada tipo |
 | Windows/macOS simulados | `mvnw.cmd` via `cmd.exe`, `build\app.exe`, cópia do `compile_commands.json`, `/var` → `/private/var` |
 | Placas | o script `bin/esp` nos três sistemas com um `pio` de mentira |
-| Guias | todo link e âncora existe, todo atalho citado existe, todo guia está no índice |
+| Guias e manual | todo link, âncora e atalho citado existe; toda página está no índice; tabelas com colunas iguais; guias e manual têm exercícios; toda página do manual é apontada por um guia |
 
 **Testes com Docker** (nada instalado no PC):
 
@@ -185,7 +238,8 @@ ainda falta testar está em `TESTES_PENDENTES.txt`.
 **CI no GitHub:** roda os testes no Ubuntu, macOS e Windows (mais o `DevCheck --list`
 de cada um) a cada push que muda código, testes ou templates; mudar só a
 documentação não gasta minutos. Resultado na aba **Actions**; para rodar à mão,
-Actions → *portabilidade* → **Run workflow**. Situação atual: ✔ Ubuntu · ✔ macOS · ✔ Windows.
+Actions → *portabilidade* → **Run workflow**. O selo no topo do README
+mostra a situação de agora.
 
 O workflow *mason* faz o papel de uma máquina nova: abre o Neovim com o Mason vazio, espera
 ele instalar tudo sozinho e confere, num arquivo de cada linguagem, se o servidor liga, se
@@ -195,6 +249,16 @@ dela também reprova aqui; o motivo aparece logo abaixo da falha.
 
 Se o GitHub avisar de Node.js em desuso numa action, troque a versão dela em
 `.github/workflows/portabilidade.yml` pela mais nova; não afeta os testes.
+
+## Pratique
+
+- [ ] Crie um atalho seu pela [receita](#receita-um-atalho-seu-do-zero)
+- [ ] Mude uma cor em `M.palette`, veja o resultado e desfaça
+- [ ] Meça a abertura com `:Lazy profile` e ache o plugin mais lento
+- [ ] Rode os testes de uma área: `nvim --headless -u NONE -l tests/run.lua interface`
+
+> [!TIP]
+> **A fundo, no manual:** [GitHub Actions](../manual/servidores/07-github-actions.md) · [Git](../manual/editor/04-git.md)
 
 ---
 

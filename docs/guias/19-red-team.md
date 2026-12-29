@@ -2,28 +2,22 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
+> **Você vai precisar:** nada para abrir o painel. Para instalar, o gerenciador de pacotes do
+> sistema ou `go`, `cargo`, `pipx`, `gem`, conforme a ferramenta. No **Windows**, a maioria
+> roda pela WSL (Linux); o painel marca essas com `◌`.
+> **No fim você sabe:** ver num lugar só o que está instalado e o que falta, instalar de
+> fonte oficial conferindo o código antes, e abrir cada ferramenta dentro do Neovim.
+
 Um painel que reúne ferramentas de pentest conhecidas e de código aberto —
-varredura, web, senhas, exploração e Wi‑Fi — mostrando quais já estão neste PC
+varredura, web, senhas, exploração e Wi-Fi — mostrando quais já estão neste PC
 e instalando as que faltam **de fonte oficial**. Abre com `<leader>H` ou
 `:RedTeam`.
 
+> [!WARNING]
 > **Use só onde você tem autorização**: seu próprio laboratório, um CTF ou um
 > pentest contratado por escrito. Mirar sistemas de terceiros sem permissão é
 > crime, mesmo "só para testar".
-
-## Você vai precisar
-
-- Nada para abrir o painel. Para instalar as ferramentas, conforme a escolhida:
-  o gerenciador de pacotes do sistema (apt/brew/choco), ou `go`, `cargo`,
-  `pipx` ou `gem`. O painel escolhe o caminho que já funciona neste PC, avisa
-  quando falta algo e mostra o comando antes de rodar.
-- No **Windows**, a maioria roda pela WSL (Linux); o painel marca essas com `◌`.
-
-## No fim você sabe
-
-- ver, num lugar só, o que está instalado e o que falta;
-- instalar uma ferramenta de fonte oficial, conferindo o código antes;
-- abrir a TUI/console de cada uma dentro do Neovim.
 
 ## Atalhos
 
@@ -44,8 +38,8 @@ Dentro do painel (`<leader>H`):
 | `?` | lista todas as teclas · `q` fecha |
 
 O sinal na frente diz o estado: `✓` pronta · `○` dá para instalar aqui · `◌`
-sem instalação neste sistema (no Windows, use a WSL). À direita de cada categoria, quantas já estão prontas (`2/7`). Na linha do
-cursor aparece por onde a ferramenta será instalada (`apt`, `go`, `pipx`…).
+sem instalação neste sistema (no Windows, use a WSL). À direita de cada categoria,
+quantas já estão prontas (`2/7`). Na linha do cursor aparece por onde a ferramenta será instalada (`apt`, `go`, `pipx`…).
 
 ## As ferramentas
 
@@ -58,11 +52,11 @@ As categorias seguem a ordem de um teste: reconhecer, entrar, avançar.
 | Web: descobrir conteúdo | ffuf, feroxbuster, Gobuster, dirsearch, Arjun |
 | Web: vulnerabilidades | Nuclei, OWASP ZAP, Nikto, WPScan, sqlmap, dalfox (XSS) |
 | OSINT, vazamentos e nuvem | TruffleHog, gitleaks, cloud_enum, S3Scanner, Sherlock |
-| Interceptação: proxy e pacotes | mitmproxy, wuzz, termshark, tshark, tcpdump, bettercap, Responder, proxychains‑ng |
-| Wi‑Fi | Aircrack‑ng, Wifite2, hcxdumptool |
+| Interceptação: proxy e pacotes | mitmproxy, wuzz, termshark, tshark, tcpdump, bettercap, Responder, proxychains-ng |
+| Wi-Fi | Aircrack-ng, Wifite2, hcxdumptool |
 | Senhas, cripto e wordlists | hashcat, John the Ripper, Hydra, hashID, CyberChef, SecLists |
-| Active Directory | BloodHound, enum4linux‑ng, smbmap, kerbrute, Impacket, Certipy |
-| Exploração e pós-exploração | Metasploit, Sliver, NetExec, Evil‑WinRM |
+| Active Directory | BloodHound, enum4linux-ng, smbmap, kerbrute, Impacket, Certipy |
+| Exploração e pós-exploração | Metasploit, Sliver, NetExec, Evil-WinRM |
 
 São 60 ferramentas. O CyberChef é um site: abre no navegador.
 
@@ -81,7 +75,8 @@ São 60 ferramentas. O CyberChef é um site: abre no navegador.
 
 **Mapear o que um alvo expõe (recon).** `<leader>H` → em "Reconhecimento",
 `<CR>` em Nmap (ou instale com `i`). No terminal: `nmap -sV -p- <alvo>`.
-Para subdomínios, `subfinder -d exemplo.com | httpx`.
+Para subdomínios, `subfinder -d exemplo.com | httpx` (o `httpx` da ProjectDiscovery; veja
+[Problemas comuns](#problemas-comuns)).
 
 **Procurar vulnerabilidades conhecidas num site.** Instale `nuclei`, depois
 `nuclei -u https://exemplo.com`. Para achar diretórios escondidos, `ffuf` ou
@@ -117,4 +112,4 @@ repositório oficial no navegador.
 
 ---
 
-[← Analisar programas](04-analisar-programas.md) · [Índice](00-indice.md) · [Blue Team →](20-blue-team.md)
+[← Anterior: Independência de rede](18-independencia-de-rede.md) · [Índice](00-indice.md) · [Próximo: Blue Team →](20-blue-team.md)

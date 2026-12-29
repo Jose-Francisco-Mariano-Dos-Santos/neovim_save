@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** Docker para subir bancos locais; as telas e os clientes de
 > cada banco vêm do `:DevCheck` (grupo Back-end). SQLite não precisa de nada.
 > **No fim você sabe:** criar um banco para o projeto, ligar a app a ele pelo `.env`,
@@ -42,6 +43,7 @@ O menu de uma conexão (`<leader>Dd` → escolha) tem:
 | Rodar `arquivo.sql` nesta conexão | igual ao `<leader>Dr`, e passa a ser a conexão padrão dele |
 | Copiar a URL | para colar num `.env` ou noutra ferramenta (tem a senha: cuidado onde cola) |
 
+> [!NOTE]
 > Na lista, cada conexão diz de onde veio: `[.env]`, `[compose]`, `[sqlite]`,
 > `[stack]` (servidor) ou `[sessão]` (colada). Senha nenhuma é gravada pela config:
 > as coladas e as do servidor somem quando o Neovim fecha.
@@ -176,16 +178,48 @@ inteiro no Neovim · `Ctrl-D` apaga · `?` ajuda.
 **iredis** (Redis): escreva o comando (`GET`, `HGETALL`, `KEYS user:*`…); o
 `Tab` completa e a ajuda do comando aparece embaixo. `Ctrl-D` sai.
 
-## Ideias para mostrar
+## Receita: uma loja, da tabela à cópia de segurança
 
-- **Loja com estoque:** `go/api-postgres` + migration `002_produto.sql` + `http/api.http`
-  para criar pedidos; mostre no lazysql o estoque caindo a cada pedido.
-- **Mesmo app, dois bancos:** um template `servidor/*` criado duas vezes (Postgres e
-  MongoDB), as mesmas rotas, e as duas telas lado a lado.
-- **Cache que dá para ver:** `servidor/node-api-redis`; no iredis, `MONITOR` mostra
-  cada leitura e gravação do cache enquanto você chama a API.
-- **Relatório em SQL:** um `relatorios.sql` com `GROUP BY` e `JOIN` rodado com
-  `<leader>Dr`, publicado junto com o projeto como "consultas de exemplo".
+Com SQLite, sem servidor nem Docker: só o `sqlite3` do `:DevCheck`.
+
+1. Numa pasta vazia, crie o banco: `:call writefile([], "loja.db")`.
+2. Crie `loja.sql`:
+
+   ```sql
+   CREATE TABLE IF NOT EXISTS produto (
+     id INTEGER PRIMARY KEY,
+     nome TEXT NOT NULL UNIQUE,
+     estoque INTEGER NOT NULL CHECK (estoque >= 0)
+   );
+   CREATE TABLE IF NOT EXISTS venda (
+     id INTEGER PRIMARY KEY,
+     produto_id INTEGER NOT NULL REFERENCES produto(id),
+     qtd INTEGER NOT NULL,
+     total REAL NOT NULL
+   );
+   INSERT INTO produto (nome, estoque) VALUES ('Caneca', 10), ('Camiseta', 4);
+   INSERT INTO venda (produto_id, qtd, total) VALUES (1, 2, 50), (2, 1, 60), (1, 3, 75);
+   ```
+
+3. `<leader>Dr` → escolha `loja.db`.
+4. Crie `relatorio.sql` e `<leader>Dr` nele:
+
+   ```sql
+   SELECT p.nome, sum(v.qtd) AS vendidos, sum(v.total) AS faturou
+   FROM venda v JOIN produto p ON p.id = v.produto_id
+   GROUP BY p.nome ORDER BY faturou DESC;
+   ```
+
+   Deve sair Caneca com 5 vendidos e 125, e Camiseta com 1 e 60.
+5. **Veja o banco se defender.** Rode só esta linha, selecionada com `V`:
+   `UPDATE produto SET estoque = estoque - 99 WHERE nome = 'Caneca';`. A resposta é
+   `CHECK constraint failed`, e o estoque não muda.
+6. **Cópia:** `:!sqlite3 loja.db ".backup copia.db"`.
+7. **Estrago e conserto:** `:!sqlite3 loja.db "DELETE FROM venda"` e rode o relatório (vazio).
+   Depois `:!sqlite3 loja.db ".restore copia.db"` e rode de novo: as vendas voltaram.
+
+Rodar o `loja.sql` uma segunda vez dá `UNIQUE constraint failed`: é o `UNIQUE` do nome
+impedindo produto repetido.
 
 ## Problemas comuns
 
@@ -198,6 +232,27 @@ inteiro no Neovim · `Ctrl-D` apaga · `?` ajuda.
 | Mudanças no lazysql não aparecem no banco | faltou o `Ctrl-S` (grava as mudanças pendentes) |
 | MongoDB cai com "Illegal instruction" | a CPU não tem AVX: use a imagem `mongo:4.4` neste PC |
 | Oracle/SQL Server/Cassandra demoram | normal na primeira vez (1 a 2 minutos, ~2 GB de RAM cada) |
+
+## Ideias para mostrar
+
+- **Loja com estoque:** `go/api-postgres` + migration `002_produto.sql` + `http/api.http`
+  para criar pedidos; mostre no lazysql o estoque caindo a cada pedido.
+- **Mesmo app, dois bancos:** um template `servidor/*` criado duas vezes (Postgres e
+  MongoDB), as mesmas rotas, e as duas telas lado a lado.
+- **Cache que dá para ver:** `servidor/node-api-redis`; no iredis, `MONITOR` mostra
+  cada leitura e gravação do cache enquanto você chama a API.
+- **Relatório em SQL:** um `relatorios.sql` com `GROUP BY` e `JOIN` rodado com
+  `<leader>Dr`, publicado junto com o projeto como "consultas de exemplo".
+
+## Pratique
+
+- [ ] Faça a [receita da loja](#receita-uma-loja-da-tabela-à-cópia-de-segurança) até a restauração
+- [ ] Acrescente um terceiro produto e uma venda, e confira o relatório
+- [ ] Edite uma célula no lazysql e feche **sem** `Ctrl-S`: mudou no banco?
+- [ ] Suba um Postgres pelo Compose e abra-o em `<leader>Dd` sem publicar a porta
+
+> [!TIP]
+> **A fundo, no manual:** [PostgreSQL](../manual/bancos/01-postgresql.md) · [MySQL e SQLite](../manual/bancos/02-mysql-e-sqlite.md) · [MongoDB e Redis](../manual/bancos/03-mongodb-e-redis.md)
 
 ---
 

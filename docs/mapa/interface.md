@@ -68,7 +68,9 @@ GUIAS: páginas "como fazer" por objetivo (docs/guias/*.md desta config), do zer
 - **Testes que citam:** `tests/interface.lua`
 - **Funções públicas:**
   - `list()`: os guias, em ordem (nomes de arquivo)
+  - `manual_list()`: as páginas do manual, o índice primeiro (caminho a partir de docs/manual/: "rede/02-tuneis.md")
   - `open(name)`: abre um guia (sem nome = o índice) numa aba nova
+  - `manual(name)`: abre uma página do manual (sem nome = o índice) numa aba nova
 
 ## `lua/custom/interface/links_markdown.lua`
 

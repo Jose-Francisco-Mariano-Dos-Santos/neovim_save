@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** só deste guia.
 > **No fim você sabe:** onde olhar primeiro, como achar a causa por sintoma e
 > como voltar a um estado que funciona.
@@ -14,7 +15,7 @@
 | `:messages` | as mensagens do Neovim desta sessão |
 | `:DevCheck` | programas do sistema que faltam (com ✗) |
 | `:checkhealth` | diagnóstico geral; `:checkhealth vim.lsp` só dos servidores de linguagem |
-| `:LspInfo` | quais servidores de linguagem estão ligados neste arquivo |
+| `:Ferramentas` | o servidor, o formatador e o linter de cada linguagem, e o que falta |
 | `:Mason` | servidores de linguagem e formatadores instalados |
 | `:Lazy` | plugins (com erro aparecem em vermelho) |
 
@@ -39,7 +40,7 @@
 
 | Sintoma | O que fazer |
 |---|---|
-| Sem autocompletar, sem `gd` | `:LspInfo`: nada ligado? `:Mason` (está instalado?) e `:checkhealth vim.lsp`. Java, Go, PHP, Docker e Terraform só ligam com o programa no PATH |
+| Sem autocompletar, sem `gd` | `:checkhealth vim.lsp` (há um servidor ligado neste arquivo?) e `:Ferramentas` (está instalado?). Java, Go, PHP, Docker e Terraform só ligam com o programa no PATH |
 | C++: autocompletar errado, `#include` não encontrado | falta o `compile_commands.json`: `<leader>mg` (CMake) ou `<leader>Ec` (placas) |
 | Java: erros que não existem | `<leader>ju` (atualiza o projeto), depois `<leader>jr`; em último caso `<leader>jW` |
 | Formatar não faz nada | o formatador da linguagem não está instalado (`:Mason`) |
@@ -97,6 +98,34 @@
 | Windows: ação de firewall/SSH não fez nada | aceite a janela de administrador (UAC) |
 | macOS: firewall não libera a porta | o firewall do macOS é por aplicativo: `<leader>kif` → permitir o programa |
 
+## Dois casos resolvidos, para treinar
+
+Provoque os dois de propósito: na vez de verdade, você já conhece o caminho.
+
+### "Address already in use"
+
+1. Num terminal, `python3 -m http.server 8000`. Em outro, o mesmo comando: ele falha
+   com `Address already in use`.
+2. **Leia a mensagem:** ela fala da porta, não do seu código.
+3. **Ache quem usa:** `<leader>kp` mostra a 8000 e o programa (`python3`).
+4. **Decida:** é uma cópia velha sua? `K` encerra, com confirmação. É algo que você
+   quer manter? Rode o novo em outra porta: `python3 -m http.server 8001`.
+5. **Confirme:** `r` atualiza a tela; rode o segundo comando de novo.
+
+### O Neovim abre com erro depois de uma mudança
+
+1. No fim de `lua/config/keymaps.lua`, escreva uma linha sem fechar o parêntese:
+   `vim.keymap.set("n", "<leader>Uz"`. Salve e reabra.
+2. Aparece `Failed loading config.keymaps`. Se sumiu, está em `<leader>n`.
+3. **Leia arquivo e linha:** `keymaps.lua:12: ')' expected … near '<eof>'`. O número diz
+   onde ele **percebeu** o erro; a causa costuma estar ali ou logo acima.
+4. Apague a linha e reabra. Não achou? `git diff` na pasta da config mostra o que mudou
+   desde o último commit.
+
+> [!TIP]
+> O Neovim nem abre direito? `nvim --clean arquivo` ignora a config inteira: dá para
+> editar e consertar. Se o problema some com `--clean`, a causa está na config.
+
 ## Pedir ajuda bem
 
 Se nada resolveu, junte:
@@ -108,6 +137,16 @@ Se nada resolveu, junte:
 Com isso, `<leader>ap` no arquivo que deu problema ("este erro aparece quando faço X")
 costuma achar a causa rápido.
 
+## Pratique
+
+- [ ] Resolva o caso da porta ocupada sem olhar os passos
+- [ ] Quebre e conserte o `keymaps.lua`, lendo só a mensagem de erro
+- [ ] Abra um arquivo com `nvim --clean` e diga três coisas que somem
+- [ ] Escreva um pedido de ajuda com os quatro itens de [Pedir ajuda bem](#pedir-ajuda-bem) para um erro que você já teve
+
+> [!TIP]
+> **A fundo, no manual:** [Depurador](../manual/codigo/01-depurador.md) · [Diagnóstico](../manual/rede/01-diagnostico.md) · [systemd e logs](../manual/servidores/02-systemd-e-logs.md)
+
 ---
 
-[← Anterior: Personalizar e por dentro](16-personalizar-e-por-dentro.md) · [Índice](00-indice.md)
+[← Anterior: Personalizar e por dentro](16-personalizar-e-por-dentro.md) · [Índice](00-indice.md) · [Próximo: Independência de rede →](18-independencia-de-rede.md)

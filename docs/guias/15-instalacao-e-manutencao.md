@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** Linux, macOS ou Windows, `git` e acesso à internet.
 > **No fim você sabe:** instalar a config numa máquina nova, deixar o terminal
 > bonito e funcional, instalar o que falta com o DevCheck, levar seus dados para
@@ -23,7 +24,8 @@
 arquivos a cada abertura e deixa o início ~100 ms mais lento:
 
 ```bash
-cd /tmp && ./nvim.appimage --appimage-extract
+cd /tmp && curl -fLO https://github.com/neovim/neovim/releases/download/v0.12.5/nvim-linux-x86_64.appimage
+chmod +x nvim-linux-x86_64.appimage && ./nvim-linux-x86_64.appimage --appimage-extract
 sudo mv /tmp/squashfs-root /opt/nvim-0.12.5
 sudo ln -sf /opt/nvim-0.12.5/usr/bin/nvim /usr/local/bin/nvim
 nvim --version
@@ -263,6 +265,16 @@ Teste com `ssh -T git@github.com`. Para um push avulso, sem mexer em nada:
 | macOS: `gcc`/`g++` não encontrados | `xcode-select --install` |
 | Plugins quebrados depois de atualizar | `:Lazy restore` |
 | Mais | [Quando algo dá errado](17-quando-algo-da-errado.md) |
+
+## Pratique
+
+- [ ] Rode `:DevCheck` e explique para que serve um item que falta
+- [ ] Veja em `:Ferramentas` o que está ligado na linguagem que você mais usa
+- [ ] Exporte seus servidores com `:Servers exportar` e guarde fora do git
+- [ ] Atualize os plugins em `:Lazy` e volte com `:Lazy restore`
+
+> [!TIP]
+> **A fundo, no manual:** [Terminal e shell](../manual/editor/06-terminal.md)
 
 ---
 

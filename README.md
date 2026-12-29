@@ -12,6 +12,7 @@ o que existe. O caminho completo de cada tarefa, com exemplos, está nos
 **[guias por objetivo](docs/guias/00-indice.md)**, que também abrem dentro do Neovim
 (`:Guias`, `<leader>Ug` ou `h` na tela inicial).
 
+> [!TIP]
 > **Tecla líder (`<leader>`) = Espaço.** `<leader>rr` = `Espaço`, `r`, `r`.
 
 **Nesta página:** [Instalação](#instalação-rápida) · [O que dá para fazer](#o-que-dá-para-fazer) ·
@@ -122,8 +123,8 @@ o que muda em cada sistema e como levar seus dados para outra máquina:
 → [Analisar programas](docs/guias/04-analisar-programas.md)
 
 **Ferramentas de segurança — `<leader>H`, `<leader>A`**
-- **Red Team:** cerca de 60 ferramentas de teste de intrusão, para usar só em alvos que você tem autorização para testar.
-- **Blue Team:** cerca de 40 ferramentas de defesa: auditar o PC, detectar invasão, vigiar a rede, ler logs, investigar.
+- **Red Team:** 60 ferramentas de teste de intrusão, para usar só em alvos que você tem autorização para testar.
+- **Blue Team:** 43 ferramentas de defesa: auditar o PC, detectar invasão, vigiar a rede, ler logs, investigar.
 - Os dois painéis mostram o comando antes de instalar e só usam fontes oficiais.
 
 → [Red Team](docs/guias/19-red-team.md) · [Blue Team](docs/guias/20-blue-team.md)
@@ -158,6 +159,10 @@ Comece pelo **[índice](docs/guias/00-indice.md)**: ele tem trilhas prontas para
 | **Analisar e proteger** | [Analisar programas](docs/guias/04-analisar-programas.md) · [Red Team](docs/guias/19-red-team.md) · [Blue Team](docs/guias/20-blue-team.md) |
 | **Aprender** | [IA e estudo](docs/guias/08-ia-e-estudo.md) · [Ideias de projetos](docs/guias/09-ideias-de-projetos.md) |
 | **Mexer na config** | [Personalizar e por dentro](docs/guias/16-personalizar-e-por-dentro.md) |
+
+Os guias mostram **como fazer**. O **[Manual](docs/manual/00-indice.md)** (`:Manual`, `<leader>Um`)
+ensina **cada ferramenta a fundo**, numa pasta por assunto: editor, código, reverso, web, bancos,
+servidores, rede, placas, Java e IA.
 
 ---
 
@@ -266,7 +271,7 @@ Em cada linha, o primeiro atalho vem inteiro e os seguintes sem o `<leader>`:
 |---|---|
 | `<leader>Tn` `Ta` `Te` `To` | template: novo · aplicar · exportar · pasta |
 | `<leader>Ts` `Tl` `TS` | snippet: novo · listar · pasta |
-| `<leader>Ux` `Uv` `Ucz` `Ucg` `Ud` `Ue` `Ug` | comando · dependência · zip · tar.gz · descompactar · enviar · guias |
+| `<leader>Ux` `Uv` `Ucz` `Ucg` `Ud` `Ue` `Ug` `Um` | comando · dependência · zip · tar.gz · descompactar · enviar · guias · manual |
 
 ---
 
@@ -274,7 +279,7 @@ Em cada linha, o primeiro atalho vem inteiro e os seguintes sem o `<leader>`:
 
 | Tema | Comandos |
 |---|---|
-| Ajuda e manutenção | `:Guias` · `:DevCheck` · `:Ferramentas` · `:Espaco` |
+| Ajuda e manutenção | `:Guias` · `:Manual` · `:DevCheck` · `:Ferramentas` · `:Espaco` |
 | Projetos | `:Projeto` · `:Template` `:TemplateApply` `:TemplateExport` · `:SnippetNew` `:Snippets` |
 | Web | `:LiveServer` `:LiveServerOpen` `:LiveServerRede` · `:Requests` `:RequestsFromRoutes` |
 | Servidores e rede | `:Servers` · `:Rede` · `:Kubectl` `:Kubectx` `:Kubens` |
@@ -293,7 +298,7 @@ O que cada um faz está no [índice dos guias](docs/guias/00-indice.md#os-comand
 | `lua/custom/<área>/` | a lógica de cada área (código, projetos, rede, servidores, web…) |
 | `templates/` · `snippets/` | os modelos de projeto e de código |
 | `tests/` | um arquivo de testes por área |
-| `docs/guias/` | os guias; também abrem com `:Guias` |
+| `docs/guias/` · `docs/manual/` | os guias (`:Guias`) e o manual de cada ferramenta (`:Manual`) |
 
 Onde fica cada coisa e as convenções: [docs/ARQUITETURA.md](docs/ARQUITETURA.md). Módulo
 por módulo: [docs/mapa](docs/mapa/00-indice.md). Para mudar ou desligar algo:

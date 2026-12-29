@@ -70,10 +70,8 @@ ok(L.under_cursor() and vim.fn.expand("%:t") == "b.md" and vim.fn.line(".") == 3
 vim.cmd("%bwipeout!")
 
 ---------------------------------------------------------------
-section("Guias (docs/guias/*.md): links, índice e atalhos citados")
+section("Guias e manual (docs/guias, docs/manual): links, índice e atalhos citados")
 local G = require("custom.interface.guias")
-local names = G.list()
-ok(#names >= 10 and names[1] == G.index, "guias encontrados, o índice primeiro", table.concat(names, " "))
 local function read_lines(f)
   return vim.fn.filereadable(f) == 1 and vim.fn.readfile(f) or nil
 end
@@ -82,43 +80,116 @@ local known = table.concat(vim.fn.readfile(H.root .. "/README.md"), "\n")
 for _, f in ipairs(vim.fn.glob(H.root .. "/lua/**/*.lua", false, true)) do
   known = known .. table.concat(vim.fn.readfile(f), "\n")
 end
--- atalhos padrão do LazyVim (não estão no README desta config)
-local LAZYVIM = { ["<leader>,"] = true }
-local index = table.concat(read_lines(G.dir .. "/" .. G.index), "\n")
-local broken, unknown, missing = {}, {}, {}
-for _, name in ipairs(names) do
-  local lines = read_lines(G.dir .. "/" .. name)
-  local fence = false
-  for _, l in ipairs(lines) do
-    if l:match("^%s*```") then
-      fence = not fence
-    elseif not fence then
-      for target in l:gmatch("%]%(([^%)%s]+)%)") do
-        if not target:match("^%a+://") then
-          local path, anchor = target:match("^([^#]*)#?(.*)$")
-          local file = path == "" and (G.dir .. "/" .. name) or vim.fs.normalize(G.dir .. "/" .. path)
-          local tl = read_lines(file)
-          if not tl or (anchor ~= "" and not L.heading(tl, anchor)) then
-            broken[#broken + 1] = name .. " → " .. target
+-- atalhos padrão do LazyVim e dos extras ligados (não estão no README desta config)
+local LAZYVIM = {}
+for key in
+  ([[
+    , fg fr sg sw sB sb sC sh sR sj sm su xq
+    ghp ghs ghr ghS ghR ghb ghd gl gf gb gs gd gB gY
+    cd uh uf dB dC dk dj dg de dr du dl da dP td tT tl tw to tO
+    Rr Rn Rp Rt RS Ri Re Rc RC Rb Rq
+  ]]):gmatch("%S+")
+do
+  LAZYVIM["<leader>" .. key] = true
+end
+for what, set in pairs({
+  guias = { dir = G.dir, names = G.list() },
+  manual = { dir = G.manual_dir, names = G.manual_list() },
+}) do
+  local names = set.names
+  ok(
+    #names >= 10 and names[1] == G.index,
+    what .. ": páginas encontradas, o índice primeiro",
+    table.concat(names, " ")
+  )
+  local index = table.concat(read_lines(set.dir .. "/" .. G.index), "\n")
+  local broken, unknown, missing, uneven = {}, {}, {}, {}
+  for _, name in ipairs(names) do
+    local lines = read_lines(set.dir .. "/" .. name)
+    local here = vim.fs.dirname(set.dir .. "/" .. name)
+    local fence, columns = false, nil
+    for n, l in ipairs(lines) do
+      if l:match("^%s*```") then
+        fence = not fence
+      elseif not fence then
+        for target in l:gmatch("%]%(([^%)%s]+)%)") do
+          if not target:match("^%a+://") then
+            local path, anchor = target:match("^([^#]*)#?(.*)$")
+            local file = path == "" and (set.dir .. "/" .. name) or vim.fs.normalize(here .. "/" .. path)
+            local tl = read_lines(file)
+            if not tl or (anchor ~= "" and not L.heading(tl, anchor)) then
+              broken[#broken + 1] = name .. " → " .. target
+            end
           end
         end
-      end
-      for key in l:gmatch("`(<leader>[%w,/]+)") do
-        -- o README lista em sequência: `<leader>rr` `rb` `rt` `rT` (o resto vem sem o <leader>)
-        local tail = key:gsub("^<leader>", "")
-        if not known:find(key, 1, true) and not known:find("`" .. tail .. "`", 1, true) and not LAZYVIM[key] then
-          unknown[#unknown + 1] = name .. ": " .. key
+        for key in l:gmatch("`(<leader>[%w,/]+)") do
+          -- o README lista em sequência: `<leader>rr` `rb` `rt` `rT` (o resto vem sem o <leader>)
+          local tail = key:gsub("^<leader>", "")
+          if not known:find(key, 1, true) and not known:find("`" .. tail .. "`", 1, true) and not LAZYVIM[key] then
+            unknown[#unknown + 1] = name .. ": " .. key
+          end
         end
+        -- tecla de função citada (`F5`) tem de estar mapeada em algum lugar
+        for key in l:gmatch("`(F%d+)`") do
+          if not known:find('"<' .. key .. '>"', 1, true) then
+            unknown[#unknown + 1] = name .. ": " .. key
+          end
+        end
+        -- um `|` sem barra dentro de uma célula parte a tabela: toda linha tem as colunas do cabeçalho
+        local cells = l:match("^%s*|.*|%s*$") and #T.cells(vim.trim(l))
+        if cells and columns and cells ~= columns then
+          uneven[#uneven + 1] = name .. ":" .. n
+        end
+        columns = cells and (columns or cells) or nil
       end
     end
+    if name ~= G.index and not index:find("(" .. name .. ")", 1, true) then
+      missing[#missing + 1] = name
+    end
   end
-  if name ~= G.index and not index:find("(" .. name .. ")", 1, true) then
-    missing[#missing + 1] = name
+  ok(#broken == 0, what .. ": todo link aponta para arquivo e seção que existem", table.concat(broken, " | "))
+  ok(#unknown == 0, what .. ": todo atalho citado existe no README ou no código", table.concat(unknown, " | "))
+  ok(#missing == 0, what .. ": toda página está no índice", table.concat(missing, " "))
+  ok(#uneven == 0, what .. ": toda linha de tabela tem as colunas do cabeçalho", table.concat(uneven, " "))
+end
+-- toda página do manual ensina e pede prática; o guia aponta para onde aprofundar
+local no_practice, no_bridge = {}, {}
+for _, name in ipairs(G.manual_list()) do
+  if name ~= G.index and not vim.tbl_contains(read_lines(G.manual_dir .. "/" .. name), "## Pratique") then
+    no_practice[#no_practice + 1] = name
   end
 end
-ok(#broken == 0, "todo link dos guias aponta para arquivo e seção que existem", table.concat(broken, " | "))
-ok(#unknown == 0, "todo atalho citado nos guias existe no README ou no código", table.concat(unknown, " | "))
-ok(#missing == 0, "todo guia está no índice", table.concat(missing, " "))
+ok(#no_practice == 0, "manual: toda página tem a seção Pratique", table.concat(no_practice, " "))
+local guides, idle = {}, {}
+-- 09 já é uma lista de ideias para praticar; Red e Blue Team ainda vão ganhar as páginas do manual
+local NO_EXERCISE = { [G.index] = true }
+for _, prefix in ipairs({ "09", "19", "20" }) do
+  NO_EXERCISE[prefix] = true
+end
+for _, name in ipairs(G.list()) do
+  local text = table.concat(read_lines(G.dir .. "/" .. name), "\n")
+  guides[#guides + 1] = text
+  if not NO_EXERCISE[name] and not NO_EXERCISE[name:sub(1, 2)] and not text:find("\n## Pratique", 1, true) then
+    idle[#idle + 1] = name
+  end
+end
+ok(#idle == 0, "guias: todo guia tem a seção Pratique", table.concat(idle, " "))
+guides = table.concat(guides, "\n")
+for _, name in ipairs(G.manual_list()) do
+  if not guides:find("../manual/" .. name, 1, true) then
+    no_bridge[#no_bridge + 1] = name
+  end
+end
+ok(#no_bridge == 0, "manual: toda página é apontada por algum guia", table.concat(no_bridge, " "))
+G.manual()
+ok(
+  vim.fs.normalize(vim.api.nvim_buf_get_name(0)):find("docs/manual/" .. G.index, 1, true),
+  ":Manual sem nome abre o índice do manual"
+)
+vim.cmd("tabclose")
+G.manual("reverso/02-gdb-e-gef")
+ok(vim.fs.basename(vim.api.nvim_buf_get_name(0)) == "02-gdb-e-gef.md", ":Manual abre a página pelo caminho")
+vim.cmd("tabclose")
 G.open()
 ok(vim.fs.basename(vim.api.nvim_buf_get_name(0)) == G.index, ":Guias sem nome abre o índice")
 vim.cmd("tabclose")

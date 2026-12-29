@@ -6,7 +6,9 @@ completo do zero ao resultado com exemplos, os problemas comuns e ideias para
 transformar o resultado em algo que dá para **mostrar**.
 
 Dá para ler aqui no GitHub antes de instalar, ou dentro do Neovim com `:Guias`,
-`<leader>Ug` ou `h` na tela inicial. A vitrine e a cola de atalhos ficam no [README](../../README.md).
+`<leader>Ug` ou `h` na tela inicial. Para o uso completo de cada ferramenta (gdb, git, SSH,
+Docker, PostgreSQL…), veja o **[Manual](../manual/00-indice.md)** (`:Manual`, `<leader>Um`).
+A vitrine e a cola de atalhos ficam no [README](../../README.md).
 
 ## Como ler estes guias
 
@@ -17,12 +19,13 @@ Dá para ler aqui no GitHub antes de instalar, ou dentro do Neovim com `:Guias`,
 | `<leader>um` | liga/desliga o markdown desenhado (tabelas, títulos) |
 | `<leader>Ug` ou `h` na tela inicial | abre este índice |
 
+> [!TIP]
 > **Tecla líder = Espaço.** `<leader>rr` é: Espaço, `r`, `r`. Na dúvida, aperte
 > Espaço e **espere**: o painel mostra o que existe a partir dali.
 
-Todo guia tem a mesma forma: **Você vai precisar / No fim você sabe** → atalhos →
-receitas passo a passo → problemas comuns → ideias para mostrar → links para o
-anterior e o próximo.
+Quase todo guia tem a mesma forma: **Você vai precisar / No fim você sabe** → atalhos →
+receitas passo a passo → problemas comuns → ideias para mostrar → as páginas do
+manual sobre o assunto → links para o anterior e o próximo.
 
 ## Por onde começar
 
@@ -97,6 +100,8 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | `<leader>j` | Java/Spring | [Java e Spring](12-java-spring.md) |
 | `<leader>T` | templates e snippets | [Templates e snippets](14-templates-e-snippets.md) |
 | `<leader>U` | úteis (compactar, enviar, guias) | [Primeiros passos](01-primeiros-passos.md#ferramentas-rápidas-o-grupo-úteis) |
+| `<leader>H` · `<leader>A` | ferramentas de ataque · de defesa | [Red Team](19-red-team.md), [Blue Team](20-blue-team.md) |
+| `<leader>i` | painéis de IDE | [Primeiros passos](01-primeiros-passos.md#o-que-a-tela-mostra) |
 | `<leader>d` · `<leader>t` | depurar · testes | [Projetos](02-projetos.md#depurar) |
 | `<leader>s` · `<leader>f` · `<leader>x` | pesquisar · arquivos · erros e avisos | [Primeiros passos](01-primeiros-passos.md#andar-pelos-arquivos) |
 | `<leader>g` · `<leader>u` · `<leader>w` · `<leader><tab>` | git · liga/desliga · janelas · abas | [Primeiros passos](01-primeiros-passos.md#janelas-abas-e-terminal) |
@@ -106,7 +111,9 @@ Quase tudo começa num destes. Cada painel mostra as próprias teclas.
 | Comando | Faz | Guia |
 |---|---|---|
 | `:Guias [arquivo]` | abre estes guias | |
+| `:Manual [assunto/página]` | cada ferramenta a fundo (`<leader>Um`) | [Manual](../manual/00-indice.md) |
 | `:DevCheck` | dependências do sistema | [Instalação](15-instalacao-e-manutencao.md#devcheck-o-que-falta-instalar) |
+| `:Ferramentas` | servidor, formatador e linter de cada linguagem | [Instalação](15-instalacao-e-manutencao.md#servidores-formatadores-e-linters-ferramentas) |
 | `:Espaco` | espaço em disco | [Docker](13-docker-e-kubernetes.md#liberar-espaço-em-disco-espaco) |
 | `:Projeto` | painel do projeto (`<leader>r`) | [Projetos](02-projetos.md) |
 | `:Reverso [arquivo]` | engenharia reversa (`<leader>B`) | [Analisar programas](04-analisar-programas.md) |

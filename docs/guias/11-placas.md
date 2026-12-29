@@ -2,6 +2,7 @@
 
 [← Índice](00-indice.md)
 
+> [!NOTE]
 > **Você vai precisar:** `:DevCheck` grupo **Placas** (PlatformIO e Python). No Linux,
 > seu usuário no grupo `dialout` (`uucp` no Arch) para abrir a porta serial; no
 > Windows, o Git (traz o bash). Um cabo USB **de dados** (alguns só carregam).
@@ -203,6 +204,16 @@ Não deixe a senha do Wi-Fi no repositório: ponha num `include/segredos.h` list
 - Foto da montagem + GIF do monitor serial + esquema de ligação (pino → componente) numa tabela no README.
 - Estação de sensores com painel web: [Ideias de projetos](09-ideias-de-projetos.md#estação-de-sensores-com-painel).
 - O mesmo firmware em ESP32 e Uno, com a tabela de `<leader>Es` das duas: mostra que você pensa em recursos.
+
+## Pratique
+
+- [ ] Pisque o LED e mude o ritmo: `<leader>Eg` grava e abre o monitor
+- [ ] Sem placa: crie um projeto com `<leader>En`, compile com `<leader>Eb` e veja o tamanho com `<leader>Es`
+- [ ] Imprima um contador no monitor serial e feche com `<leader>Eq`
+- [ ] Acrescente uma segunda placa com `<leader>Ea` e compare o uso de memória
+
+> [!TIP]
+> **A fundo, no manual:** [PlatformIO](../manual/placas/01-platformio.md)
 
 ---
 

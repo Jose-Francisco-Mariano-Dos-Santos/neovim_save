@@ -217,6 +217,17 @@ end, {
   end,
   desc = "Guias: como fazer as coisas nesta config (<leader>Ug)",
 })
+cmd("Manual", function(o)
+  require("custom.interface.guias").manual(o.args)
+end, {
+  nargs = "?",
+  complete = function(typed)
+    return vim.tbl_filter(function(name)
+      return name:find(typed, 1, true) ~= nil
+    end, require("custom.interface.guias").manual_list())
+  end,
+  desc = "Manual: o uso completo de cada ferramenta (<leader>Um)",
+})
 cmd(
   "Espaco",
   call("custom.manutencao.espaco_em_disco", "open"),
