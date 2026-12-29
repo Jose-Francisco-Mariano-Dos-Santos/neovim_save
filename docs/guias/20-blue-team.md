@@ -78,6 +78,13 @@ programa e endereço).
 - Numa VM sua, ataque com o [Red Team](19-red-team.md) e veja o que o Suricata e o
   Fail2ban registram.
 
+> [!TIP]
+> **A fundo, no manual:** [Auditar e endurecer](../manual/blue-team/01-auditar-e-endurecer.md) · [Detectar invasão](../manual/blue-team/02-detectar-invasao.md) · [Vigiar a rede](../manual/blue-team/03-vigiar-a-rede.md) · [Logs e caça](../manual/blue-team/04-logs-e-caca.md)
+> · [Forense](../manual/blue-team/05-forense.md)
+> · [Análise de malware](../manual/blue-team/06-analise-de-malware.md)
+> · [Código e dependências](../manual/blue-team/07-codigo-e-dependencias.md)
+> · [Proteger segredos](../manual/blue-team/08-proteger-segredos.md)
+
 ---
 
 [← Anterior: Red Team](19-red-team.md) · [Índice](00-indice.md)

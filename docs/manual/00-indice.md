@@ -106,6 +106,36 @@ os comandos, as receitas avançadas e o jeito de ler cada erro.
 | [Maven, Gradle e a JVM](java/01-maven-e-gradle.md) | conflito de versões, JVM travada |
 | [Claude Code](ia/01-claude-code.md) | pedir bem, `CLAUDE.md`, automatizar |
 
+### Blue Team
+
+| Página | Você aprende a |
+|---|---|
+| [Auditar e endurecer](blue-team/01-auditar-e-endurecer.md) | medir e corrigir o PC, o SSH, o HTTPS e os binários |
+| [Detectar invasão](blue-team/02-detectar-invasao.md) | achar arquivo alterado, malware e quem insiste na senha |
+| [Vigiar a rede](blue-team/03-vigiar-a-rede.md) | ver quem usa a banda e escrever um alerta |
+| [Logs e caça a ameaças](blue-team/04-logs-e-caca.md) | investigar com SQL, painel e regras Sigma |
+| [Forense](blue-team/05-forense.md) | recuperar apagados, provar integridade, linha do tempo |
+| [Análise de malware](blue-team/06-analise-de-malware.md) | olhar um arquivo suspeito sem executá-lo |
+| [Código e dependências](blue-team/07-codigo-e-dependencias.md) | achar a falha no código, nas bibliotecas, na imagem e no CI |
+| [Proteger segredos](blue-team/08-proteger-segredos.md) | cifrar, guardar `.env` no git, assinar, cofre de senhas |
+
+### Red Team
+
+Só contra o que é seu ou com autorização por escrito.
+
+| Página | Você aprende a |
+|---|---|
+| [Portas e DNS](red-team/01-portas-e-dns.md) | listar máquinas, portas e nomes que existem |
+| [Mapear um site](red-team/02-mapear-web.md) | ver quem responde, com que tecnologia e que páginas |
+| [Descobrir conteúdo](red-team/03-descobrir-conteudo.md) | achar pastas, arquivos e parâmetros sem link |
+| [Vulnerabilidades web](red-team/04-vulnerabilidades-web.md) | achar uma falha, confirmar e corrigir o código |
+| [OSINT, segredos e nuvem](red-team/05-osint-segredos-e-nuvem.md) | procurar as suas chaves vazadas e buckets abertos |
+| [Proxy e pacotes](red-team/06-proxy-e-pacotes.md) | ver o que um programa seu manda pela rede |
+| [Wi-Fi](red-team/07-wifi.md) | por que a sua rede sem fio aguenta, ou não (só defesa) |
+| [Senhas e wordlists](red-team/08-senhas-e-wordlists.md) | o que torna uma senha cara de quebrar |
+| [Active Directory](red-team/09-active-directory.md) | o caminho até o administrador numa rede Windows (só defesa) |
+| [Exploração](red-team/10-exploracao.md) | o papel no pentest, a detecção e o relatório (só defesa) |
+
 ## Tenho um problema
 
 | Sintoma | Vá para |
@@ -123,9 +153,22 @@ os comandos, as receitas avançadas e o jeito de ler cada erro.
 | o programa está lento | [Desempenho](codigo/03-desempenho.md#que-ferramenta-usar) |
 | o certificado não sai | [Caddy: não funciona](servidores/06-caddy-e-https.md#não-funciona) |
 | o CI falha e aqui passa | [GitHub Actions](servidores/07-github-actions.md#falhou-lá-e-passa-aqui) |
+| o navegador recusa o certificado | [Certificado ou protocolo?](blue-team/01-auditar-e-endurecer.md#receita-certificado-ruim-ou-protocolo-ruim) |
+| o ssh-audit acusa algoritmo fraco | [Corrigir sem se trancar](blue-team/01-auditar-e-endurecer.md#corrigir-sem-se-trancar-do-lado-de-fora) |
+| apareceu um arquivo estranho | [AIDE e ClamAV](blue-team/02-detectar-invasao.md#receita-apareceu-um-arquivo-estranho) |
+| a internet está lenta | [Quem usa a banda](blue-team/03-vigiar-a-rede.md#receita-quem-está-usando-a-minha-banda) |
+| alguém insiste na tela de login | [Achar pelo log](blue-team/04-logs-e-caca.md#receita-achar-quem-tentou-adivinhar-a-senha) |
+| apaguei um arquivo do pendrive | [Recuperar pela imagem](blue-team/05-forense.md#receita-o-contrato-que-sumiu-do-pendrive) |
+| recebi um documento com macro | [oletools](blue-team/06-analise-de-malware.md#oletools) |
+| uma dependência tem falha conhecida | [OSV-Scanner](blue-team/07-codigo-e-dependencias.md#osv-scanner) |
+| alguém saiu da equipe e conhece os segredos | [Trocar a chave](blue-team/08-proteger-segredos.md#receita-a-bia-saiu-da-equipe) |
+| não sei o que está aberto na minha rede | [O servidor esquecido](red-team/01-portas-e-dns.md#receita-o-servidor-que-ninguém-lembrava) |
+| a varredura diz que tudo existe | [A página de erro que mente](red-team/03-descobrir-conteudo.md#receita-a-página-de-erro-que-mente) |
+| pus uma senha ou chave no git | [Achei um segredo: e agora?](red-team/05-osint-segredos-e-nuvem.md#achei-um-segredo-e-agora) |
+| quero ver o que um programa envia | [Proxy e pacotes](red-team/06-proxy-e-pacotes.md#mitmproxy) |
+| a senha fica guardada em MD5 | [Por que bcrypt vence o MD5](red-team/08-senhas-e-wordlists.md#receita-por-que-bcrypt-vence-o-md5) |
+| a minha rede Wi-Fi é segura? | [Revisar o seu roteador](red-team/07-wifi.md#receita-de-defesa-revisar-o-seu-roteador) |
+| vou autorizar um teste de intrusão | [Escopo e autorização](red-team/10-exploracao.md#antes-de-qualquer-teste-escopo-e-autorização) |
 | não conecta | [A escada](rede/01-diagnostico.md#a-escada) |
 | a API devolve erro | [Ler o código da resposta](web/01-http.md#ler-o-código-da-resposta) |
 | a placa reinicia sozinha | [Travamento do ESP32](placas/01-platformio.md#ler-um-travamento-do-esp32) |
-
-As ferramentas de [Red Team](../guias/19-red-team.md) e
-[Blue Team](../guias/20-blue-team.md) ainda não têm páginas aqui: por enquanto, veja os guias.

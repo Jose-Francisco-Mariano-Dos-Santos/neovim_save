@@ -119,4 +119,4 @@ claude -c            # continua a última conversa
 
 ---
 
-[← Maven, Gradle e JVM](../java/01-maven-e-gradle.md) · [Manual](../00-indice.md)
+[← Maven, Gradle e JVM](../java/01-maven-e-gradle.md) · [Manual](../00-indice.md) · [Auditar e endurecer →](../blue-team/01-auditar-e-endurecer.md)

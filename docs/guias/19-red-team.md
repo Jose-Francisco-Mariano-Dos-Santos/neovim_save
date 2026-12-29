@@ -110,6 +110,18 @@ repositório oficial no navegador.
 - Compare o resultado com o guia de [Analisar programas](04-analisar-programas.md)
   para entender o binário que você achou.
 
+> [!TIP]
+> **A fundo, no manual:** [Portas e DNS](../manual/red-team/01-portas-e-dns.md)
+> · [Mapear um site](../manual/red-team/02-mapear-web.md)
+> · [Descobrir conteúdo](../manual/red-team/03-descobrir-conteudo.md)
+> · [Vulnerabilidades web](../manual/red-team/04-vulnerabilidades-web.md)
+> · [OSINT, segredos e nuvem](../manual/red-team/05-osint-segredos-e-nuvem.md)
+> · [Proxy e pacotes](../manual/red-team/06-proxy-e-pacotes.md)
+> · [Wi-Fi](../manual/red-team/07-wifi.md)
+> · [Senhas e wordlists](../manual/red-team/08-senhas-e-wordlists.md)
+> · [Active Directory](../manual/red-team/09-active-directory.md)
+> · [Exploração](../manual/red-team/10-exploracao.md)
+
 ---
 
 [← Anterior: Independência de rede](18-independencia-de-rede.md) · [Índice](00-indice.md) · [Próximo: Blue Team →](20-blue-team.md)

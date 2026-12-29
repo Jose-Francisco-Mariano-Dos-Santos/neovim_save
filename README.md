@@ -162,7 +162,7 @@ Comece pelo **[índice](docs/guias/00-indice.md)**: ele tem trilhas prontas para
 
 Os guias mostram **como fazer**. O **[Manual](docs/manual/00-indice.md)** (`:Manual`, `<leader>Um`)
 ensina **cada ferramenta a fundo**, numa pasta por assunto: editor, código, reverso, web, bancos,
-servidores, rede, placas, Java e IA.
+servidores, rede, placas, Java, IA, Blue Team e Red Team.
 
 ---
 
