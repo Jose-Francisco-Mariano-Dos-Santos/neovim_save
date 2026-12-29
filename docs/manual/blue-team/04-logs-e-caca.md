@@ -249,7 +249,8 @@ o ritmo e o caminho antes de bloquear. Próximo passo: limitar tentativas na apl
 regra no Fail2ban ([Detectar invasão](02-detectar-invasao.md#fail2ban)). E procure um `200` ou `302`
 desse IP no `/login`: se houver, a senha pode ter sido descoberta.
 
-**Limpe:** `rm -r ~/lab/logs`.
+**Limpe:** `rm -r ~/lab/logs`. E se a senha **foi** descoberta? A continuação está em
+[O site amanheceu diferente](09-laboratorio.md#caso-1-o-site-amanheceu-diferente).
 
 ## Erros comuns
 

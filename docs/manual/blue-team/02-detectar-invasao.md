@@ -204,6 +204,9 @@ Troque o `logpath` pelo log do seu site: se o arquivo não existir, o Fail2ban r
 (`Have not found any log file`). Rode `sudo fail2ban-client -t` antes do `reload`. Para desfazer, apague os
 dois trechos e recarregue.
 
+Contra quem varre o site atrás de páginas que não existem, o filtro é `^<HOST> .* "[A-Z]+ [^"]*" 404`. Aí use
+`maxretry = 30`: um link quebrado seu também dá 404, e você bloquearia visitantes.
+
 ## CrowdSec
 
 Faz o papel do Fail2ban em duas peças: o `crowdsec` **detecta** e decide, e um *bouncer*
@@ -225,7 +228,8 @@ sudo cscli alerts list               # o que foi detectado
 | detectar sem bloquear, para avaliar | `sudo cscli simulation enable crowdsecurity/ssh-bf` e `sudo systemctl reload crowdsec` |
 
 Ele envia os IPs que atacaram você para a central e recebe a lista dos outros. Se a política do
-lugar não permite, use o Fail2ban.
+lugar não permite, use o Fail2ban. Para ver um ataque ser detectado e escrever o seu cenário:
+[O CrowdSec teria visto?](09-laboratorio.md#caso-2-o-crowdsec-teria-visto)
 
 ## Receita: apareceu um arquivo estranho
 

@@ -257,4 +257,4 @@ O mais eficaz é fazer antes o que o outro lado faria: guarde um `antes.xml` da 
 
 ---
 
-[← Proteger segredos](../blue-team/08-proteger-segredos.md) · [Manual](../00-indice.md) · [Mapear um site →](02-mapear-web.md)
+[← Laboratório](../blue-team/09-laboratorio.md) · [Manual](../00-indice.md) · [Mapear um site →](02-mapear-web.md)

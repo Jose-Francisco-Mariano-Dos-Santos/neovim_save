@@ -62,8 +62,7 @@ diff antes.txt depois.txt            # "<" sumiu, ">" é novo
 O "Install debsums" tem de sair da lista. Pode entrar outro `PKGS-7370`, pedindo para agendar a
 conferência: é o passo seguinte. Para desfazer: `sudo apt remove debsums` e `rm -r ~/lab/lynis`.
 
-**Cuidado ao ler:** a nota não é o objetivo. Partição separada para `/var` vale pouco num notebook e
-mais num servidor, e o Lynis não sabe qual é o seu. Anote por que ignorou um item.
+**Cuidado ao ler:** a nota não é o objetivo, e o Lynis não sabe se isto é notebook ou servidor. Anote por que ignorou.
 
 ## OpenSCAP
 
@@ -104,7 +103,7 @@ exigentes; os `level2` podem atrapalhar o uso diário.
 > [!WARNING]
 > Não use `--remediate` nem rode o `correcao.sh` inteiro na sua máquina: eles mudam login,
 > SSH e serviços de uma vez, e não há comando que desfaça. Teste numa VM com *snapshot*, ou
-> copie do script só a regra que você entendeu.
+> copie do script só a regra que você entendeu. Pratique em [Corrigir uma regra e provar](09-laboratorio.md#caso-3-corrigir-uma-regra-e-provar).
 
 ## ssh-audit
 
@@ -183,8 +182,7 @@ O endereço é sempre o último. E nota `A` fala só da criptografia, não da se
 
 ## sslscan
 
-Lista em segundos os protocolos e cifras aceitos e um resumo do certificado. Use para conferir
-rápido depois de mudar a configuração; para saber o que cada coisa causa, use o testssl.sh.
+Lista em segundos os protocolos, as cifras e o certificado. Bom para conferir depois de mudar algo.
 
 ```sh
 sslscan exemplo.com                  # troque pelo seu domínio
@@ -230,9 +228,8 @@ checksec --dir=.                     # na versão 3.x: checksec dir .
 O `protegido` tem de mostrar `Full RELRO`, `Canary found` e `PIE enabled`; o `exposto`,
 `No RELRO`, `No canary found` e `No PIE`. Os dois ficam com `NX enabled`, porque nada o desligou.
 
-**Falso positivo:** com `-fstack-protector-strong`, um programa sem vetor local pode aparecer sem
-canário: não há o que proteger. A falta importa mais em C e C++ que leem dados de fora. Limpe com
-`rm -r ~/lab/checksec`. À mão: [Binário parado](../reverso/01-binario-parado.md).
+**Falso positivo:** com `-fstack-protector-strong`, um programa sem vetor local aparece sem canário: não há
+o que proteger. Limpe com `rm -r ~/lab/checksec`. À mão: [Binário parado](../reverso/01-binario-parado.md).
 
 ## Receita: certificado ruim ou protocolo ruim?
 
@@ -286,6 +283,9 @@ site público, é um achado. Próximo passo num site real: renovar com o domíni
 | Lynis: a nota mudou sem você mexer em nada | a versão do Lynis mudou, ou um dos testes foi sem `sudo` |
 | `ssh-audit`: `did not receive banner` ou `Not allowed at this time` | o OpenSSH novo bloqueia por alguns segundos quem conecta e não entra: espere e repita |
 | `ssh-audit`: conexão recusada | não há servidor SSH nessa porta: `ss -tln` mostra as abertas |
+| `oscap`: `No profile matching suffix … was found` | o nome do perfil não existe nesse arquivo: veja com `oscap info` |
+| testssl.sh: `TCP connect problem` | nada responde nessa porta: confira o endereço e o firewall |
+| checksec: `Not an ELF file` | é um script, não um executável: não há o que conferir |
 | `Unable to negotiate … no matching key exchange method found` | o cliente é antigo e você tirou o que ele usava: atualize-o ou devolva o algoritmo |
 
 ## Pratique

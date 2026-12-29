@@ -144,13 +144,21 @@ photorec pendrive.img
 > Nunca salve o recuperado no **mesmo disco**: você grava por cima do que falta achar. E só use o
 > `Write` numa cópia, ou depois de ver os seus arquivos com o `P`.
 
+Treine sem risco em [A partição que sumiu](09-laboratorio.md#caso-4-a-partição-que-sumiu).
+
 ## ExifTool
 
 Mostra e altera os metadados: dados sobre o arquivo que o visualizador não exibe.
 
 ```sh
 exiftool foto.jpg                    # troque por uma foto do seu celular
-exiftool -gps:all foto.jpg           # só a localização
+exiftool -a -gps:all foto.jpg        # só a localização; sem o -a, faltam os números
+```
+
+Não tem uma com localização? Ponha a do Cristo Redentor numa **cópia** qualquer e confira de novo:
+
+```sh
+exiftool -GPSLatitude=22.9519 -GPSLatitudeRef=S -GPSLongitude=43.2105 -GPSLongitudeRef=W copia.jpg
 ```
 
 | Quero | Comando |
@@ -170,7 +178,7 @@ Ao alterar, ele guarda o original como `foto.jpg_original`. Para publicar, confi
 | foto enviada **como documento** num mensageiro | vai inteira |
 | foto no seu próprio site | vai inteira: limpe antes |
 
-**Cuidado ao ler:** qualquer um escreve o que quiser nesses campos, com esta mesma ferramenta. É
+**Cuidado ao ler:** qualquer um escreve o que quiser nesses campos, como você acabou de fazer. É
 indício, não prova.
 
 ## Plaso

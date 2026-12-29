@@ -218,4 +218,4 @@ pendrive ou para a nuvem. A senha-mestra não tem recuperação.
 
 ---
 
-[← Código e dependências](07-codigo-e-dependencias.md) · [Manual](../00-indice.md) · [Portas e DNS →](../red-team/01-portas-e-dns.md)
+[← Código e dependências](07-codigo-e-dependencias.md) · [Manual](../00-indice.md) · [Laboratório →](09-laboratorio.md)

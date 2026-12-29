@@ -240,8 +240,8 @@ repositório; com `{}`, não. É a mesma falha da `busca_ruim`: dado que vira in
 
 ## Um CI que junta tudo
 
-Salve como `.github/workflows/seguranca.yml`. Mais sobre o arquivo em
-[GitHub Actions](../servidores/07-github-actions.md).
+Salve como `.github/workflows/seguranca.yml` (mais em [GitHub Actions](../servidores/07-github-actions.md)). As
+outras cinco ferramentas entram em [Um CI com tudo](09-laboratorio.md#caso-6-um-ci-com-tudo).
 
 ```yaml
 name: seguranca

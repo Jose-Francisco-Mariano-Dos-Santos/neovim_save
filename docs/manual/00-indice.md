@@ -118,6 +118,7 @@ os comandos, as receitas avançadas e o jeito de ler cada erro.
 | [Análise de malware](blue-team/06-analise-de-malware.md) | olhar um arquivo suspeito sem executá-lo |
 | [Código e dependências](blue-team/07-codigo-e-dependencias.md) | achar a falha no código, nas bibliotecas, na imagem e no CI |
 | [Proteger segredos](blue-team/08-proteger-segredos.md) | cifrar, guardar `.env` no git, assinar, cofre de senhas |
+| [Laboratório: casos completos](blue-team/09-laboratorio.md) | juntar as ferramentas: do problema à decisão, em seis casos |
 
 ### Red Team
 
@@ -159,6 +160,8 @@ Só contra o que é seu ou com autorização por escrito.
 | a internet está lenta | [Quem usa a banda](blue-team/03-vigiar-a-rede.md#receita-quem-está-usando-a-minha-banda) |
 | alguém insiste na tela de login | [Achar pelo log](blue-team/04-logs-e-caca.md#receita-achar-quem-tentou-adivinhar-a-senha) |
 | apaguei um arquivo do pendrive | [Recuperar pela imagem](blue-team/05-forense.md#receita-o-contrato-que-sumiu-do-pendrive) |
+| o meu site foi alterado | [O site amanheceu diferente](blue-team/09-laboratorio.md#caso-1-o-site-amanheceu-diferente) |
+| o disco aparece vazio e pede para formatar | [A partição que sumiu](blue-team/09-laboratorio.md#caso-4-a-partição-que-sumiu) |
 | recebi um documento com macro | [oletools](blue-team/06-analise-de-malware.md#oletools) |
 | uma dependência tem falha conhecida | [OSV-Scanner](blue-team/07-codigo-e-dependencias.md#osv-scanner) |
 | alguém saiu da equipe e conhece os segredos | [Trocar a chave](blue-team/08-proteger-segredos.md#receita-a-bia-saiu-da-equipe) |
