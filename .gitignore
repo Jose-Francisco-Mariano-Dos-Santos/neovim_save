@@ -21,6 +21,8 @@ docs/mapa/
 scripts/mapa.lua
 scripts/atualizar-docs.sh
 tests/mapa.lua
+docs/HANDOFF_RED_TEAM.md
+docs/TESTES_PENDENTES.txt
 .obsidian/
 .vscode/
 .idea/

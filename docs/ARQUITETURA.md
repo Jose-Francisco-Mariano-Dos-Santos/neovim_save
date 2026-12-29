@@ -117,8 +117,6 @@ Regras desta pasta:
 - Ferramenta nova: um bloco em `M.tools` e o id em **uma** categoria de `M.sections` (o teste cobra). Time novo: um arquivo de dados e o id em `Catalogo.teams`.
 - Executável com nome comum: `native = true` ignora scripts homônimos (`httpx` do Python).
 
-Funções, histórico e pendências: `docs/HANDOFF_RED_TEAM.md`.
-
 ### Engenharia reversa: `lua/custom/reverso/` (`<leader>B`, `:Reverso`)
 
 | Assunto | Arquivo |
@@ -184,8 +182,6 @@ bash tests/linguagens.sh                              # templates ia/ dados/ sim
 bash tests/vps.sh parar                               # apaga os containers
 NVIM_TESTE_INTERNET=1 nvim --headless -u NONE -l tests/run.lua compartilhar   # link real da Cloudflare
 ```
-
-O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENTES.txt`.
 
 - `tests/<área>.lua`: um arquivo por área, na mesma divisão de `lua/custom/`.
 - `tests/helpers.lua`: `H.user({respostas}, fn)` simula a pessoa respondendo às perguntas (`H.ESC` = apertou Esc) e devolve os avisos mostrados. `H.with_data` usa um `servers.json` temporário.

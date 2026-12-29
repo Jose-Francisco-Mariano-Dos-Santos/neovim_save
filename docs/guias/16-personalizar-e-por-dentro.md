@@ -31,8 +31,7 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 ├── docs/
 │   ├── ARQUITETURA.md           onde fica cada coisa + convenções
 │   ├── guias/                   guias "como fazer" (:Guias, <leader>Ug)
-│   ├── manual/                  cada ferramenta a fundo (:Manual, <leader>Um)
-│   └── TESTES_PENDENTES.txt     o que ainda falta testar
+│   └── manual/                  cada ferramenta a fundo (:Manual, <leader>Um)
 ├── lua/
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/inicializacao.lua)
 │   ├── plugins/                 abertura, aparencia, arsenal, atalhos, banco_de_dados, claude, cmake, codigo, desativados,
@@ -231,8 +230,7 @@ nvim --headless -i NONE init.lua "+luafile tests/config_completa.lua"
 
 Também: `tests/celular.lua` (visto do celular, num container Termux),
 `tests/termux-servidor.sh` (no próprio celular: rede, SSH, sites, túnel) e
-`NVIM_TESTE_INTERNET=1 … run.lua compartilhar` (link da internet de verdade). O que
-ainda falta testar está em `TESTES_PENDENTES.txt`.
+`NVIM_TESTE_INTERNET=1 … run.lua compartilhar` (link da internet de verdade).
 
 **CI no GitHub:** roda os testes no Ubuntu, macOS e Windows (mais o `DevCheck --list`
 de cada um) a cada push que muda código, testes ou templates; mudar só a
