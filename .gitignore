@@ -16,6 +16,11 @@ task.md
 implementation_plan*.md
 *_analise.md
 graphify-out/
+.graphifyignore
+docs/mapa/
+scripts/mapa.lua
+scripts/atualizar-docs.sh
+tests/mapa.lua
 .obsidian/
 .vscode/
 .idea/

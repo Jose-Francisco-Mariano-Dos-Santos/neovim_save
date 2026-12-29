@@ -300,8 +300,8 @@ O que cada um faz está no [índice dos guias](docs/guias/00-indice.md#os-comand
 | `tests/` | um arquivo de testes por área |
 | `docs/guias/` · `docs/manual/` | os guias (`:Guias`) e o manual de cada ferramenta (`:Manual`) |
 
-Onde fica cada coisa e as convenções: [docs/ARQUITETURA.md](docs/ARQUITETURA.md). Módulo
-por módulo: [docs/mapa](docs/mapa/00-indice.md). Para mudar ou desligar algo:
+Onde fica cada coisa e as convenções: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+Para mudar ou desligar algo:
 [Personalizar e por dentro](docs/guias/16-personalizar-e-por-dentro.md).
 
 ## Testes

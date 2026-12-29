@@ -5,7 +5,7 @@ Mapa para quem vai mexer na config, seja pessoa ou IA. Regra geral: **uma pasta 
 - `lua/plugins/`: **quais** plugins e **quais atalhos**. Só descreve o que existe.
 - `lua/custom/`: **a lógica**. Cada módulo só é carregado (`require`) quando um atalho ou comando dele é usado.
 
-**Mapa gerado:** [`docs/mapa/`](mapa/00-indice.md) lista, por área, cada módulo com resumo, funções públicas, quem usa, de quem depende e quais testes o citam. Sai do próprio código (`nvim --headless -u NONE -l scripts/mapa.lua`), então não se edita à mão; `tests/mapa.lua` falha se ele ficar velho. Este arquivo aqui é o manual: decisões, convenções e onde mexer.
+Este arquivo é o manual: decisões, convenções e onde mexer.
 
 ## Quero mexer em…
 
@@ -190,7 +190,6 @@ O que ainda falta testar (e o que é preciso para isso) está em `TESTES_PENDENT
 - `tests/<área>.lua`: um arquivo por área, na mesma divisão de `lua/custom/`.
 - `tests/helpers.lua`: `H.user({respostas}, fn)` simula a pessoa respondendo às perguntas (`H.ESC` = apertou Esc) e devolve os avisos mostrados. `H.with_data` usa um `servers.json` temporário.
 - `tests/base.lua` confere que **toda referência a `lua/custom`** existe: `require`, `require(...).f`, `call("custom.x", "f")` e `X.f`. Isso pega nome antigo esquecido ao mover ou dividir arquivos.
-- `tests/mapa.lua` confere se `docs/mapa/` está em dia e se todo módulo começa com um comentário dizendo o que faz.
 - `tests/remoto.lua` só roda via `tests/vps.sh`: SSH, túneis e um **deploy de ponta a ponta** (site estático por IP:porta).
 - `tests/preparar.lua` só roda via `tests/vps.sh preparar`: os 5 passos do `<leader>kb` pelo menu, e os scripts de ligar/desligar o SSH deste PC.
 - `tests/escola.lua` só roda via `tests/vps.sh escola`: o que funciona numa rede que só deixa sair 80/443, e se as mensagens dizem que o bloqueio é da rede.

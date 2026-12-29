@@ -40,6 +40,12 @@ local areas = {
   "reverso",
   "arsenal",
 }
+-- "mapa" é ferramenta de quem desenvolve a config e fica fora do git (.gitignore)
+if not vim.uv.fs_stat(dir .. "/mapa.lua") then
+  areas = vim.tbl_filter(function(area)
+    return area ~= "mapa"
+  end, areas)
+end
 local only = arg and arg[1]
 for _, area in ipairs(areas) do
   if not only or only == area then

@@ -32,14 +32,13 @@ código novo estão em [ARQUITETURA.md](../ARQUITETURA.md).
 │   ├── ARQUITETURA.md           onde fica cada coisa + convenções
 │   ├── guias/                   guias "como fazer" (:Guias, <leader>Ug)
 │   ├── manual/                  cada ferramenta a fundo (:Manual, <leader>Um)
-│   ├── mapa/                    um resumo por módulo (gerado; não edite)
 │   └── TESTES_PENDENTES.txt     o que ainda falta testar
 ├── lua/
 │   ├── config/                  lazy.lua (bootstrap), options.lua (chama custom/base/inicializacao.lua)
 │   ├── plugins/                 abertura, aparencia, arsenal, atalhos, banco_de_dados, claude, cmake, codigo, desativados,
 │   │                            editor, formatacao, java, kubernetes, markdown, mensagens, placas,
 │   │                            projetos, rede, refatorar, reverso, servidores, web
-│   └── custom/                  (resumo de cada arquivo em docs/mapa/)
+│   └── custom/                  (o começo de cada arquivo diz o que ele faz)
 │       ├── base/                sistema_operacional, avisos_e_perguntas, janela_de_lista,
 │       │                        inicializacao, nucleos_cpu, arquivos_repetidos
 │       ├── interface/           tela_inicial, atalhos/, contador_de_busca, tabelas_markdown,
